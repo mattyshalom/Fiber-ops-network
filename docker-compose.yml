@@ -1,0 +1,231 @@
+# ThinkNet FiberOps — production-style stack.
+#
+#   database                PostgreSQL + PostGIS (port bound to 127.0.0.1 only)
+#   migrate                 one-shot: migrations, first-run admin, optional demo data
+#   app                     Next.js web app + API (health: /api/health)
+#   sla-notification-worker incident SLA alerts and reservation expiry
+#   p5-nightly-worker       nightly degradation / SLA forecasts
+#   webhook-worker          outbound webhook delivery
+#   backup                  nightly pg_dump to BACKUP_DIR, retention, copy-off hook
+#
+# Every service runs the same image, tagged APP_VERSION (scripts/deploy.sh sets
+# it so a rollback can return to the previous tag). Secrets come from .env.
+# Put a TLS-terminating reverse proxy in front of APP_PORT in production:
+# session cookies are marked Secure and are only sent over HTTPS.
+
+x-app: &app
+  image: thinknet-fiberops:${APP_VERSION:-local}
+  build: .
+  restart: unless-stopped
+
+x-db-url: &db-url
+  DATABASE_URL: postgresql://fiberops:${POSTGRES_PASSWORD:-fiberops-local}@database:5432/fiberops?schema=public
+
+x-after-migrate: &after-migrate
+  depends_on:
+    database:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  database:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: fiberops
+      POSTGRES_USER: fiberops
+      # Only applied when the volume is first created; set it before the first start in production.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fiberops-local}
+    ports:
+      # Localhost only: reachable from the server for backups and admin tools, never from the network.
+      - "127.0.0.1:${DB_PORT:-55433}:5432"
+    volumes:
+      - fiberops-postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: on first start the image's temporary init server answers on the
+      # Unix socket only, and a socket check would report healthy too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fiberops -d fiberops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    restart: "no"
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      <<: *db-url
+      # First administrator, created only if the email does not exist yet (scripts/bootstrap-admin.ts).
+      BOOTSTRAP_ORG_NAME: ${BOOTSTRAP_ORG_NAME:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Demo organization and accounts — for demos and staging only, never production.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      DEMO_EMAIL: ${DEMO_EMAIL:-demo@thinknet.local}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    command: ["sh", "-c", "npm run db:deploy && npm run bootstrap && if [ \"$$SEED_DEMO_DATA\" = \"true\" ]; then npm run db:seed; else echo '[migrate] Demo data not seeded (SEED_DEMO_DATA is not true).'; fi"]
+
+  app:
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+      NEXT_PUBLIC_BASEMAP_STYLE_URL: ${NEXT_PUBLIC_BASEMAP_STYLE_URL:-}
+      P5_DEGRADATION_JOB_ENABLED: ${P5_DEGRADATION_JOB_ENABLED:-false}
+      P5_SLA_FORECAST_ENABLED: ${P5_SLA_FORECAST_ENABLED:-false}
+      P5_OTDR_PARSER_ENABLED: ${P5_OTDR_PARSER_ENABLED:-false}
+      P5_ROI_REPORTS_ENABLED: ${P5_ROI_REPORTS_ENABLED:-false}
+      P5_WEBHOOKS_ENABLED: ${P5_WEBHOOKS_ENABLED:-false}
+      # 32 random bytes, base64. Encrypts stored webhook signing secrets; keep it stable.
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+      NMS_ENABLED: ${NMS_ENABLED:-false}
+      CHAT_ENABLED: ${CHAT_ENABLED:-false}
+      KPI_ENABLED: ${KPI_ENABLED:-false}
+      APP_URL: ${APP_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-twilio}
+      META_WHATSAPP_ACCESS_TOKEN: ${META_WHATSAPP_ACCESS_TOKEN:-}
+      META_WHATSAPP_PHONE_NUMBER_ID: ${META_WHATSAPP_PHONE_NUMBER_ID:-}
+      META_WHATSAPP_TEMPLATE_LANGUAGE: ${META_WHATSAPP_TEMPLATE_LANGUAGE:-en}
+      META_WHATSAPP_API_VERSION: ${META_WHATSAPP_API_VERSION:-v21.0}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      NMS_WHATSAPP_CONTENT_SID: ${NMS_WHATSAPP_CONTENT_SID:-}
+      NMS_WHATSAPP_TEMPLATE_NAME: ${NMS_WHATSAPP_TEMPLATE_NAME:-}
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 4
+
+  sla-notification-worker:
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-twilio}
+      META_WHATSAPP_ACCESS_TOKEN: ${META_WHATSAPP_ACCESS_TOKEN:-}
+      META_WHATSAPP_PHONE_NUMBER_ID: ${META_WHATSAPP_PHONE_NUMBER_ID:-}
+      META_WHATSAPP_TEMPLATE_NAME: ${META_WHATSAPP_TEMPLATE_NAME:-}
+      META_WHATSAPP_TEMPLATE_LANGUAGE: ${META_WHATSAPP_TEMPLATE_LANGUAGE:-en}
+      META_WHATSAPP_API_VERSION: ${META_WHATSAPP_API_VERSION:-v21.0}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      TWILIO_WHATSAPP_CONTENT_SID: ${TWILIO_WHATSAPP_CONTENT_SID:-}
+    command: ["npm", "run", "sla-notification-worker"]
+
+  p5-nightly-worker:
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      P5_DEGRADATION_JOB_ENABLED: ${P5_DEGRADATION_JOB_ENABLED:-false}
+      P5_SLA_FORECAST_ENABLED: ${P5_SLA_FORECAST_ENABLED:-false}
+      P5_SLA_HORIZON_DAYS: ${P5_SLA_HORIZON_DAYS:-90}
+      P5_NIGHTLY_AT: ${P5_NIGHTLY_AT:-02:00}
+      # P5_NIGHTLY_AT is in this time zone (containers default to UTC).
+      TZ: ${P5_TIME_ZONE:-Africa/Lagos}
+      P5_WEBHOOKS_ENABLED: ${P5_WEBHOOKS_ENABLED:-false}
+    command: ["npm", "run", "p5:nightly-worker"]
+
+  webhook-worker:
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      P5_WEBHOOKS_ENABLED: ${P5_WEBHOOKS_ENABLED:-false}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+      # Needed only if WEBHOOK_SECRET_KEY is unset (the key is then derived from it).
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+      WEBHOOK_POLL_MS: ${WEBHOOK_POLL_MS:-5000}
+    command: ["npm", "run", "webhook-worker"]
+
+  nms-poller:
+    # Polls routers, switches and OLTs (docs/p7-nms.md). The host running this
+    # service must reach the management network; containers reach it through
+    # the host's routes. SNMP credentials are decrypted with the same key as
+    # the app (WEBHOOK_SECRET_KEY, or derived from SESSION_SECRET).
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      NMS_ENABLED: ${NMS_ENABLED:-false}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+      NMS_CYCLE_MS: ${NMS_CYCLE_MS:-5000}
+      NMS_CONCURRENCY: ${NMS_CONCURRENCY:-16}
+      NMS_SAMPLE_RETENTION_HOURS: ${NMS_SAMPLE_RETENTION_HOURS:-48}
+      NMS_HOURLY_RETENTION_DAYS: ${NMS_HOURLY_RETENTION_DAYS:-90}
+      NMS_DAILY_RETENTION_DAYS: ${NMS_DAILY_RETENTION_DAYS:-730}
+      P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
+    command: ["npm", "run", "nms-poller"]
+
+  nms-notifier:
+    # Sends alarm alerts by e-mail, Telegram and WhatsApp, escalates
+    # unacknowledged alarms, and reads messages sent to the Telegram bot
+    # (long polling: no public URL needed). docs/p7-nms.md §17.
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      NMS_ENABLED: ${NMS_ENABLED:-false}
+      CHAT_ENABLED: ${CHAT_ENABLED:-false}
+      NMS_NOTIFY_MS: ${NMS_NOTIFY_MS:-5000}
+      P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
+      APP_URL: ${APP_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-twilio}
+      META_WHATSAPP_ACCESS_TOKEN: ${META_WHATSAPP_ACCESS_TOKEN:-}
+      META_WHATSAPP_PHONE_NUMBER_ID: ${META_WHATSAPP_PHONE_NUMBER_ID:-}
+      META_WHATSAPP_TEMPLATE_LANGUAGE: ${META_WHATSAPP_TEMPLATE_LANGUAGE:-en}
+      META_WHATSAPP_API_VERSION: ${META_WHATSAPP_API_VERSION:-v21.0}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      NMS_WHATSAPP_CONTENT_SID: ${NMS_WHATSAPP_CONTENT_SID:-}
+      NMS_WHATSAPP_TEMPLATE_NAME: ${NMS_WHATSAPP_TEMPLATE_NAME:-}
+    command: ["npm", "run", "nms-notifier"]
+
+  backup:
+    # Same image as the database, so pg_dump matches the server version.
+    image: postgis/postgis:16-3.5
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGHOST: database
+      PGUSER: fiberops
+      PGDATABASE: fiberops
+      PGPASSWORD: ${POSTGRES_PASSWORD:-fiberops-local}
+      BACKUP_AT: ${BACKUP_AT:-01:30}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      # Run after each successful backup with the new file as $1, e.g. cp "$1" /offsite/
+      # (mount the off-site target in docker-compose.override.yml; see docs/operations.md).
+      BACKUP_COPY_COMMAND: ${BACKUP_COPY_COMMAND:-}
+      TZ: ${P5_TIME_ZONE:-Africa/Lagos}
+    entrypoint: ["sh", "/opt/fiberops/db-backup.sh"]
+    command: ["loop"]
+    volumes:
+      - ./scripts/db-backup.sh:/opt/fiberops/db-backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    restart: unless-stopped
+
+volumes:
+  fiberops-postgres:

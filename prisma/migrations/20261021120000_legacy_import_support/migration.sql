@@ -1,0 +1,5 @@
+ALTER TYPE "Ownership" ADD VALUE 'UNKNOWN';
+
+ALTER TABLE "Project"
+ADD COLUMN "startDate" DATE,
+ADD COLUMN "targetDate" DATE;

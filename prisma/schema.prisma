@@ -1,0 +1,1709 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AssetStatus {
+  PLANNED
+  INSTALLED
+  COMMISSIONED
+  DAMAGED
+  RETIRED
+}
+
+enum Ownership {
+  OWNED
+  LEASED
+  PARTNER
+  UNKNOWN
+}
+
+enum ConnectionStatus {
+  PROPOSED
+  COMMISSIONED
+  RETIRED
+}
+
+enum SplitterStatus {
+  PROPOSED
+  COMMISSIONED
+  RETIRED
+}
+
+enum SurveyStatus {
+  ASSIGNED
+  IN_PROGRESS
+  SUBMITTED
+  VERIFIED
+  NEEDS_ATTENTION
+}
+
+enum AssetCondition {
+  GOOD
+  MINOR_ISSUE
+  MAJOR_ISSUE
+  INACCESSIBLE
+  NOT_FOUND
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  IN_PROGRESS
+  AWAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum IncidentTeam {
+  CUSTOMER_SUPPORT
+  NOC
+  ENGINEERING
+}
+
+enum IncidentCustomerStatus {
+  PENDING
+  WORKING
+  STILL_DOWN
+  NO_RESPONSE
+}
+
+enum IncidentCommunicationChannel {
+  PHONE
+  EMAIL
+  SMS
+  WHATSAPP
+  IN_PERSON
+  OTHER
+}
+
+enum IncidentCommunicationDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum IncidentCommunicationOutcome {
+  ATTEMPTED
+  NO_ANSWER
+  LEFT_MESSAGE
+  REACHED
+  FOLLOW_UP_REQUESTED
+  SERVICE_CONFIRMED
+  SERVICE_STILL_DOWN
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentCategory {
+  CABLE_DAMAGE
+  POWER_FAILURE
+  EQUIPMENT_FAILURE
+  SERVICE_OUTAGE
+  ACCESS_ISSUE
+  SAFETY
+  OTHER
+}
+
+enum IncidentSlaTier {
+  TOTAL_DOWNTIME
+  MINOR
+  BASIC_SUPPORT
+}
+
+enum IncidentSlaNotificationChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum IncidentSlaNotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  WAITING_CONFIGURATION
+  CANCELLED
+}
+
+enum InventoryLocationType {
+  WAREHOUSE
+  POP
+  FIELD_STORE
+  OTHER
+}
+
+enum InventoryMovementType {
+  RECEIPT
+  TRANSFER
+  ISSUE
+  RETURN
+  ADJUSTMENT
+}
+
+enum InventoryReservationStatus {
+  OPEN
+  RELEASED
+  ISSUED
+}
+
+enum PortReservationStatus {
+  OPEN
+  EXPIRED
+  CONVERTED
+  CANCELLED
+}
+
+enum ImportJobStatus {
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+enum TerminationType {
+  DOME
+  FAT
+  ODF
+  FDT
+  OLT
+  CUSTOMER_DEVICE
+}
+
+enum ConnectionSide {
+  A
+  B
+}
+
+model Organization {
+  kpiTargets               KpiTarget[]
+  kpiExclusions            KpiExclusion[]
+  kpiAppraisals            KpiAppraisal[]
+  chatChannels             ChatChannel[]
+  nmsAlertRules            NmsAlertRule[]
+  nmsAlertPreferences      NmsAlertPreference[]
+  nmsTelegramChats         NmsTelegramChat[]
+  nmsNotifications         NmsNotification[]
+  id                       String                    @id @default(uuid()) @db.Uuid
+  name                     String
+  settings                 Json                      @default("{}")
+  createdAt                DateTime                  @default(now())
+  users                    User[]
+  regions                  Region[]
+  projects                 Project[]
+  assets                   Asset[]
+  customers                Customer[]
+  surveys                  AssetSurvey[]
+  incidents                Incident[]
+  audit                    AuditEvent[]
+  portReservations         PortReservation[]
+  importJobs               ImportJob[]
+  incidentSlaPolicy        IncidentSlaPolicy?
+  incidentSlaNotifications IncidentSlaNotification[]
+  incidentCommunications   IncidentCommunication[]
+  inventoryItems           InventoryItem[]
+  inventoryLocations       InventoryLocation[]
+  inventoryBalances        InventoryBalance[]
+  inventoryMovements       InventoryMovement[]
+  inventoryReservations    InventoryReservation[]
+  inventorySerialBalances  InventorySerialBalance[]
+  otdrFaults               OtdrFault[]
+  otdrTraces               OtdrTrace[]
+  webhookSubscriptions     WebhookSubscription[]
+  webhookDeliveries        WebhookDelivery[]
+  nmsDevices               NmsDevice[]
+  nmsAlarms                NmsAlarm[]
+  nmsMaintenanceWindows    NmsMaintenanceWindow[]
+}
+
+model User {
+  /// Field engineers: the field supervisor who appraises them and whose team they count toward (docs/kpi.md).
+  supervisorId              String?                      @db.Uuid
+  supervisor                User?                        @relation("FieldSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisedEngineers       User[]                       @relation("FieldSupervisor")
+  kpiAppraisals             KpiAppraisal[]               @relation("KpiAppraisee")
+  kpiAppraisalsGiven        KpiAppraisal[]               @relation("KpiAppraiser")
+  kpiExclusions             KpiExclusion[]               @relation("KpiExcludedFor")
+  kpiExclusionsMade         KpiExclusion[]               @relation("KpiExcludedBy")
+  chatMemberships           ChatMember[]
+  chatMessages              ChatMessage[]
+  chatMentions              ChatMention[]
+  chatChannelsCreated       ChatChannel[]                @relation("ChatChannelCreator")
+  nmsAlertRecipients        NmsAlertRecipient[]
+  nmsAlertPreference        NmsAlertPreference?
+  nmsNotifications          NmsNotification[]
+  id                        String                       @id @default(uuid()) @db.Uuid
+  organizationId            String                       @db.Uuid
+  email                     String
+  displayName               String
+  passwordHash              String
+  role                      String                       @default("NETWORK_PLANNER")
+  phoneNumber               String?                      @db.VarChar(16)
+  whatsappOptIn             Boolean                      @default(false)
+  passwordChangedAt         DateTime?
+  passwordSetByAdmin        Boolean                      @default(false)
+  isActive                  Boolean                      @default(true)
+  sessionVersion            Int                          @default(0)
+  createdAt                 DateTime                     @default(now())
+  organization              Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  audit                     AuditEvent[]
+  createdSurveys            AssetSurvey[]                @relation("SurveyCreator")
+  assignedSurveys           AssetSurvey[]                @relation("SurveyAssignee")
+  reviewedSurveys           AssetSurvey[]                @relation("SurveyReviewer")
+  reportedIncidents         Incident[]                   @relation("IncidentReporter")
+  assignedIncidents         Incident[]                   @relation("IncidentAssignee")
+  previousNocIncidents      Incident[]                   @relation("IncidentPreviousNoc")
+  previousEngineerIncidents Incident[]                   @relation("IncidentPreviousEngineer")
+  customerConfirmations     IncidentCustomer[]           @relation("IncidentCustomerUpdater")
+  incidentRegionCoverage    UserIncidentRegionCoverage[]
+  incidentPopCoverage       UserIncidentPopCoverage[]
+  incidentSlaNotifications  IncidentSlaNotification[]
+  incidentCommunications    IncidentCommunication[]      @relation("IncidentCommunicationActor")
+  inventoryMovements        InventoryMovement[]
+  inventoryReservations     InventoryReservation[]
+  portReservations          PortReservation[]
+  otdrTraces                OtdrTrace[]
+  nmsAlarmsAcknowledged     NmsAlarm[]                   @relation("NmsAlarmAcknowledgedBy")
+  nmsAlarmsCleared          NmsAlarm[]                   @relation("NmsAlarmClearedBy")
+  nmsAlarmEvents            NmsAlarmEvent[]
+  nmsMaintenanceWindows     NmsMaintenanceWindow[]
+
+  @@unique([email])
+  @@unique([organizationId, email])
+  @@index([supervisorId])
+}
+
+model Region {
+  id                     String                       @id @default(uuid()) @db.Uuid
+  organizationId         String                       @db.Uuid
+  name                   String
+  organization           Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projects               Project[]
+  incidentRegionCoverage UserIncidentRegionCoverage[]
+  incidents              Incident[]
+
+  @@unique([organizationId, name])
+}
+
+model Project {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  organizationId        String                 @db.Uuid
+  regionId              String?                @db.Uuid
+  name                  String
+  code                  String
+  status                String                 @default("ACTIVE")
+  startDate             DateTime?              @db.Date
+  targetDate            DateTime?              @db.Date
+  /// P5 ROI forecast inputs saved by planners (lib/p5/roi.ts RoiAssumptions); null = defaults.
+  roiAssumptions        Json?
+  projectRevisions      ProjectRevision[]
+  projectApprovals      ProjectApproval[]
+  projectBoqs           ProjectBOQ[]
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  region                Region?                @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  assets                Asset[]
+  inventoryMovements    InventoryMovement[]
+  projectCloseout       ProjectCloseout?
+  punchItems            ProjectPunchItem[]
+  collaborators         ProjectCollaborator[]
+  communications        ProjectCommunication[]
+  stages                ProjectStage[]
+  inventoryReservations InventoryReservation[]
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, id])
+  @@index([regionId])
+}
+
+model ProjectRevision {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String   @db.Uuid
+  version        Int      @default(1)
+  status         String   @default("DRAFT")
+  description    String?
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  project Project @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, projectId, version])
+}
+
+model ProjectApproval {
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @db.Uuid
+  projectId           String    @db.Uuid
+  version             Int       @default(1)
+  status              String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  approvedById        String?   @db.Uuid
+  approvedAt          DateTime?
+  rejectionReason     String?
+  approvedAtTimestamp DateTime?
+
+  project Project @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, projectId, version])
+}
+
+model ProjectBOQ {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String   @db.Uuid
+  version        Int      @default(1)
+  items          Json     @default("{}") // { "cables": [...], "splitters": [...], "closures": [...], "laborHours": number, "materialCost": number, "totalCost": number }
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  project Project @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, projectId, version])
+}
+
+model ClosureInspection {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @db.Uuid
+  closureId        String    @db.Uuid
+  inspectedAt      DateTime  @default(now())
+  inspectedBy      String?   @db.Uuid
+  sealState        String
+  condition        String
+  traySummary      String?
+  splicesObserved  Int?
+  findings         String?
+  correctiveAction String?
+  photoUrls        Json      @default("[]")
+  nextDueAt        DateTime?
+  createdAt        DateTime  @default(now())
+  closure          Asset     @relation(fields: [closureId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, closureId, inspectedAt])
+  @@index([closureId, inspectedAt])
+}
+
+model ProjectCloseout {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  projectId      String    @db.Uuid
+  version        Int       @default(1)
+  status         String    @default("DRAFT")
+  gates          Json      @default("{}")
+  waivers        Json      @default("[]")
+  signoffs       Json      @default("{}")
+  snapshot       Json?
+  snapshotHash   String?
+  closedAt       DateTime?
+  closedBy       String?   @db.Uuid
+  reopenedAt     DateTime?
+  reopenedBy     String?   @db.Uuid
+  reopenReason   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  project        Project   @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, projectId])
+  @@unique([projectId])
+  @@index([organizationId, status])
+}
+
+model ProjectCollaborator {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String   @db.Uuid
+  partyType      String
+  name           String
+  contactEmail   String?
+  role           String?
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@index([organizationId, projectId])
+}
+
+model ProjectCommunication {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String   @db.Uuid
+  authorId       String?  @db.Uuid
+  channel        String   @default("NOTE")
+  subject        String?
+  body           String
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@index([organizationId, projectId, createdAt])
+}
+
+model ProjectStage {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  projectId      String    @db.Uuid
+  name           String
+  order          Int
+  status         String    @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETE
+  completedAt    DateTime?
+  completedBy    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  project        Project   @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, projectId, order])
+  @@index([organizationId, projectId])
+}
+
+model ProjectPunchItem {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  projectId      String    @db.Uuid
+  description    String
+  severity       String    @default("MEDIUM")
+  status         String    @default("OPEN")
+  assignedTo     String?   @db.Uuid
+  dueDate        DateTime? @db.Date
+  evidence       String?
+  waiverReason   String?
+  createdBy      String?   @db.Uuid
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  project        Project   @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+
+  @@index([organizationId, projectId, status])
+}
+
+model Asset {
+  id                    String                                  @id @default(uuid()) @db.Uuid
+  organizationId        String                                  @db.Uuid
+  projectId             String?                                 @db.Uuid
+  code                  String
+  name                  String
+  type                  String
+  status                AssetStatus                             @default(PLANNED)
+  ownership             Ownership                               @default(OWNED)
+  geometry              Json
+  geom                  Unsupported("geometry(Geometry,4326)")?
+  properties            Json                                    @default("{}")
+  strandCount           Int?
+  version               Int                                     @default(1)
+  createdAt             DateTime                                @default(now())
+  updatedAt             DateTime                                @updatedAt
+  organization          Organization                            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project               Project?                                @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  strands               FiberStrand[]
+  terminations          FiberEndpoint[]
+  splices               FiberConnection[]
+  ports                 FatPort[]
+  splitters             OpticalSplitter[]
+  portReservations      PortReservation[]
+  surveys               AssetSurvey[]
+  incidents             Incident[]
+  closureInspections    ClosureInspection[]
+  serviceIncidents      Incident[]                              @relation("IncidentServingPop")
+  incidentPopCoverage   UserIncidentPopCoverage[]
+  inventoryLocations    InventoryLocation[]                     @relation("InventoryLocationPop")
+  nmsDevices            NmsDevice[]
+  nmsMaintenanceWindows NmsMaintenanceWindow[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, type, status])
+  @@index([projectId])
+  @@index([geom], type: Gist, map: "Asset_geom_gix")
+}
+
+model FiberStrand {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  cableId        String          @db.Uuid
+  number         Int
+  tubeNumber     Int?
+  state          String          @default("AVAILABLE")
+  cable          Asset           @relation(fields: [cableId], references: [id], onDelete: Cascade)
+  endpoints      FiberEndpoint[]
+  ports          FatPort[]
+  dropPorts      FatPort[]       @relation("DropStrand")
+
+  @@unique([cableId, number])
+  @@index([organizationId, cableId])
+}
+
+model FiberEndpoint {
+  id                   String                    @id @default(uuid()) @db.Uuid
+  organizationId       String                    @db.Uuid
+  strandId             String                    @db.Uuid
+  end                  String
+  assetId              String?                   @db.Uuid
+  customerId           String?                   @db.Uuid
+  terminationType      TerminationType?
+  connectionA          FiberConnection[]         @relation("connectionA")
+  connectionB          FiberConnection[]         @relation("connectionB")
+  connectionSlot       FiberConnectionEndpoint?
+  strand               FiberStrand               @relation(fields: [strandId], references: [id], onDelete: Cascade)
+  asset                Asset?                    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  customer             Customer?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  splitterInput        OpticalSplitter[]         @relation("splitterInput")
+  splitterOutput       SplitterOutput[]          @relation("splitterOutput")
+  splitterReservations OpticalSplitterEndpoint[]
+
+  @@unique([strandId, end])
+  @@index([organizationId])
+  @@index([assetId])
+  @@index([customerId, strandId])
+}
+
+model FiberConnection {
+  id              String                    @id @default(uuid()) @db.Uuid
+  organizationId  String                    @db.Uuid
+  endpointAId     String                    @db.Uuid
+  endpointBId     String                    @db.Uuid
+  assetId         String?                   @db.Uuid
+  status          ConnectionStatus          @default(PROPOSED)
+  createdAt       DateTime                  @default(now())
+  endpointA       FiberEndpoint             @relation("connectionA", fields: [endpointAId], references: [id], onDelete: Cascade)
+  endpointB       FiberEndpoint             @relation("connectionB", fields: [endpointBId], references: [id], onDelete: Cascade)
+  asset           Asset?                    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  activeEndpoints FiberConnectionEndpoint[]
+
+  @@index([organizationId, status])
+  @@index([endpointAId])
+  @@index([endpointBId])
+  @@index([assetId])
+}
+
+model FiberConnectionEndpoint {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  connectionId   String          @db.Uuid
+  endpointId     String          @unique @db.Uuid
+  side           ConnectionSide
+  connection     FiberConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  endpoint       FiberEndpoint   @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, side])
+  @@index([organizationId, connectionId])
+}
+
+model Customer {
+  id               String                  @id @default(uuid()) @db.Uuid
+  organizationId   String                  @db.Uuid
+  accountRef       String
+  name             String
+  phone            String?
+  address          String?
+  latitude         Float?
+  longitude        Float?
+  status           String                  @default("ACTIVE")
+  createdAt        DateTime                @default(now())
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ports            FatPort[]
+  fiberEndpoints   FiberEndpoint[]
+  splitterOutputs  SplitterOutput[]
+  incidentLinks    IncidentCustomer[]
+  communications   IncidentCommunication[]
+  portReservations PortReservation[]
+  slaRiskScore     String                  @default("LOW") // LOW / MEDIUM / HIGH / CRITICAL (P5)
+
+  @@unique([organizationId, accountRef])
+}
+
+model FatPort {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  fatId          String       @db.Uuid
+  number         Int
+  customerId     String?      @db.Uuid
+  strandId       String?      @db.Uuid
+  dropStrandId   String?      @unique @db.Uuid
+  note           String?
+  updatedAt      DateTime     @updatedAt
+  fat            Asset        @relation(fields: [fatId], references: [id], onDelete: Cascade)
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  strand         FiberStrand? @relation(fields: [strandId], references: [id], onDelete: SetNull)
+  dropStrand     FiberStrand? @relation("DropStrand", fields: [dropStrandId], references: [id], onDelete: SetNull)
+
+  @@unique([fatId, number])
+  @@index([organizationId])
+  @@index([customerId])
+}
+
+model OpticalSplitter {
+  id              String                    @id @default(uuid()) @db.Uuid
+  organizationId  String                    @db.Uuid
+  boxId           String                    @db.Uuid
+  name            String
+  ratio           Int
+  status          SplitterStatus            @default(PROPOSED)
+  inputEndpointId String                    @db.Uuid
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  box             Asset                     @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  inputEndpoint   FiberEndpoint             @relation("splitterInput", fields: [inputEndpointId], references: [id], onDelete: Cascade)
+  outputs         SplitterOutput[]
+  activeEndpoints OpticalSplitterEndpoint[]
+
+  @@unique([boxId, name])
+  @@index([inputEndpointId])
+  @@index([organizationId, boxId])
+}
+
+model SplitterOutput {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  splitterId     String          @db.Uuid
+  number         Int
+  endpointId     String          @db.Uuid
+  customerId     String?         @db.Uuid
+  splitter       OpticalSplitter @relation(fields: [splitterId], references: [id], onDelete: Cascade)
+  endpoint       FiberEndpoint   @relation("splitterOutput", fields: [endpointId], references: [id], onDelete: Cascade)
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@unique([splitterId, number])
+  @@index([endpointId])
+  @@index([customerId])
+  @@index([organizationId, splitterId])
+}
+
+model OpticalSplitterEndpoint {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  splitterId     String          @db.Uuid
+  endpointId     String          @unique @db.Uuid
+  position       Int
+  splitter       OpticalSplitter @relation(fields: [splitterId], references: [id], onDelete: Cascade)
+  endpoint       FiberEndpoint   @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([splitterId, position])
+  @@index([organizationId, splitterId])
+}
+
+model AssetSurvey {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  organizationId        String                 @db.Uuid
+  assetId               String                 @db.Uuid
+  createdById           String?                @db.Uuid
+  assignedToId          String?                @db.Uuid
+  reviewedById          String?                @db.Uuid
+  title                 String
+  status                SurveyStatus           @default(ASSIGNED)
+  condition             AssetCondition?
+  observations          String?                @db.Text
+  reviewNote            String?                @db.Text
+  observedLatitude      Float?
+  observedLongitude     Float?
+  accuracyMeters        Float?
+  submittedAt           DateTime?
+  reviewedAt            DateTime?
+  version               Int                    @default(1)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  asset                 Asset                  @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  createdBy             User?                  @relation("SurveyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  assignedTo            User?                  @relation("SurveyAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  reviewedBy            User?                  @relation("SurveyReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  inventoryMovements    InventoryMovement[]
+  inventoryReservations InventoryReservation[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, assignedToId, status])
+  @@index([assetId, createdAt])
+}
+
+model Incident {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  organizationId        String                    @db.Uuid
+  assetId               String                    @db.Uuid
+  reportedById          String?                   @db.Uuid
+  assignedToId          String?                   @db.Uuid
+  previousNocId         String?                   @db.Uuid
+  previousEngineerId    String?                   @db.Uuid
+  regionId              String?                   @db.Uuid
+  servingPopId          String?                   @db.Uuid
+  title                 String
+  description           String                    @db.Text
+  category              IncidentCategory          @default(OTHER)
+  severity              IncidentSeverity          @default(MEDIUM)
+  status                IncidentStatus            @default(OPEN)
+  currentTeam           IncidentTeam              @default(CUSTOMER_SUPPORT)
+  resolutionNotes       String?                   @db.Text
+  acknowledgedAt        DateTime?
+  resolvedAt            DateTime?
+  closedAt              DateTime?
+  version               Int                       @default(1)
+  confirmationRound     Int                       @default(1)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  organization          Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  asset                 Asset                     @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  reportedBy            User?                     @relation("IncidentReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  assignedTo            User?                     @relation("IncidentAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  previousNoc           User?                     @relation("IncidentPreviousNoc", fields: [previousNocId], references: [id], onDelete: SetNull)
+  previousEngineer      User?                     @relation("IncidentPreviousEngineer", fields: [previousEngineerId], references: [id], onDelete: SetNull)
+  region                Region?                   @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  servingPop            Asset?                    @relation("IncidentServingPop", fields: [servingPopId], references: [id], onDelete: Restrict)
+  customers             IncidentCustomer[]
+  slaNotifications      IncidentSlaNotification[]
+  communications        IncidentCommunication[]
+  inventoryMovements    InventoryMovement[]
+  inventoryReservations InventoryReservation[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, currentTeam, status])
+  @@index([organizationId, assignedToId, status])
+  @@index([assetId, createdAt])
+  @@index([regionId, servingPopId])
+}
+
+model InventoryItem {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  sku            String
+  name           String
+  category       String
+  unit           String
+  description    String?                  @db.Text
+  serialized     Boolean                  @default(false)
+  trackLot       Boolean                  @default(false)
+  reorderLevel   Decimal                  @default(0) @db.Decimal(14, 3)
+  isActive       Boolean                  @default(true)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  balances       InventoryBalance[]
+  movements      InventoryMovement[]
+  reservations   InventoryReservation[]
+  serialBalances InventorySerialBalance[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, isActive, name])
+}
+
+model InventoryLocation {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  popAssetId     String?                  @db.Uuid
+  code           String
+  name           String
+  type           InventoryLocationType    @default(WAREHOUSE)
+  isActive       Boolean                  @default(true)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  popAsset       Asset?                   @relation("InventoryLocationPop", fields: [popAssetId], references: [id], onDelete: SetNull)
+  balances       InventoryBalance[]
+  movementsFrom  InventoryMovement[]      @relation("InventoryMovementFrom")
+  movementsTo    InventoryMovement[]      @relation("InventoryMovementTo")
+  reservations   InventoryReservation[]
+  serialBalances InventorySerialBalance[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive, type])
+}
+
+model InventoryBalance {
+  organizationId   String            @db.Uuid
+  itemId           String            @db.Uuid
+  locationId       String            @db.Uuid
+  quantity         Decimal           @default(0) @db.Decimal(14, 3)
+  reservedQuantity Decimal           @default(0) @db.Decimal(14, 3)
+  version          Int               @default(1)
+  updatedAt        DateTime          @updatedAt
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item             InventoryItem     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  location         InventoryLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, locationId])
+  @@index([organizationId, locationId])
+}
+
+model InventorySerialBalance {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  itemId         String             @db.Uuid
+  serialNumber   String
+  lotCode        String?
+  locationId     String?            @db.Uuid
+  updatedAt      DateTime           @updatedAt
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item           InventoryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  location       InventoryLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@unique([itemId, serialNumber])
+  @@index([organizationId, locationId, itemId])
+}
+
+model InventoryMovement {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  itemId         String                @db.Uuid
+  type           InventoryMovementType
+  quantity       Decimal               @db.Decimal(14, 3)
+  fromLocationId String?               @db.Uuid
+  toLocationId   String?               @db.Uuid
+  serialNumber   String?
+  lotCode        String?
+  incidentId     String?               @db.Uuid
+  surveyId       String?               @db.Uuid
+  projectId      String?               @db.Uuid
+  actorId        String?               @db.Uuid
+  notes          String?               @db.Text
+  createdAt      DateTime              @default(now())
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item           InventoryItem         @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  fromLocation   InventoryLocation?    @relation("InventoryMovementFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation     InventoryLocation?    @relation("InventoryMovementTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  incident       Incident?             @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  survey         AssetSurvey?          @relation(fields: [surveyId], references: [id], onDelete: SetNull)
+  project        Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actor          User?                 @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, itemId, createdAt])
+  @@index([incidentId])
+  @@index([surveyId])
+  @@index([projectId])
+}
+
+model InventoryReservation {
+  id             String                     @id @default(uuid()) @db.Uuid
+  organizationId String                     @db.Uuid
+  itemId         String                     @db.Uuid
+  locationId     String                     @db.Uuid
+  quantity       Decimal                    @db.Decimal(14, 3)
+  serialNumber   String?
+  lotCode        String?
+  incidentId     String?                    @db.Uuid
+  surveyId       String?                    @db.Uuid
+  projectId      String?                    @db.Uuid
+  reservedById   String?                    @db.Uuid
+  status         InventoryReservationStatus @default(OPEN)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  releasedAt     DateTime?
+  organization   Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item           InventoryItem              @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  location       InventoryLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  incident       Incident?                  @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  survey         AssetSurvey?               @relation(fields: [surveyId], references: [id], onDelete: SetNull)
+  project        Project?                   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  reservedBy     User?                      @relation(fields: [reservedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, itemId, locationId, status])
+}
+
+model IncidentCustomer {
+  organizationId    String                 @db.Uuid
+  incidentId        String                 @db.Uuid
+  customerId        String                 @db.Uuid
+  status            IncidentCustomerStatus @default(PENDING)
+  confirmationRound Int                    @default(1)
+  contactNotes      String?                @db.Text
+  contactedAt       DateTime?
+  updatedById       String?                @db.Uuid
+  updatedAt         DateTime               @updatedAt
+  incident          Incident               @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  customer          Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  updatedBy         User?                  @relation("IncidentCustomerUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@id([incidentId, customerId])
+  @@index([organizationId, customerId, status])
+}
+
+model IncidentCommunication {
+  id                String                         @id @default(uuid()) @db.Uuid
+  organizationId    String                         @db.Uuid
+  incidentId        String                         @db.Uuid
+  confirmationRound Int                            @default(1)
+  customerId        String?                        @db.Uuid
+  actorId           String?                        @db.Uuid
+  channel           IncidentCommunicationChannel
+  direction         IncidentCommunicationDirection
+  outcome           IncidentCommunicationOutcome
+  notes             String?                        @db.Text
+  occurredAt        DateTime                       @default(now())
+  createdAt         DateTime                       @default(now())
+  organization      Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incident          Incident                       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  customer          Customer?                      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  actor             User?                          @relation("IncidentCommunicationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, incidentId, occurredAt])
+}
+
+model IncidentSlaPolicy {
+  id                     String              @id @default(uuid()) @db.Uuid
+  organizationId         String              @unique @db.Uuid
+  enabled                Boolean             @default(false)
+  timeZone               String?             @db.VarChar(64)
+  workingDays            Int[]               @default([])
+  startTime              String?             @db.VarChar(5)
+  endTime                String?             @db.VarChar(5)
+  workerHeartbeatAt      DateTime?
+  workerTwilioConfigured Boolean             @default(false)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  organization           Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  targets                IncidentSlaTarget[]
+}
+
+model IncidentSlaTarget {
+  policyId      String            @db.Uuid
+  severity      IncidentSeverity
+  tier          IncidentSlaTier
+  targetMinutes Int
+  policy        IncidentSlaPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@id([policyId, severity])
+  @@unique([policyId, tier])
+}
+
+model IncidentSlaNotification {
+  id             String                         @id @default(uuid()) @db.Uuid
+  organizationId String                         @db.Uuid
+  incidentId     String                         @db.Uuid
+  recipientId    String                         @db.Uuid
+  channel        IncidentSlaNotificationChannel
+  status         IncidentSlaNotificationStatus  @default(PENDING)
+  attempts       Int                            @default(0)
+  createdAt      DateTime                       @default(now())
+  updatedAt      DateTime                       @updatedAt
+  lastSentAt     DateTime?
+  nextAttemptAt  DateTime?
+  lastError      String?                        @db.VarChar(240)
+  organization   Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incident       Incident                       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  recipient      User                           @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, recipientId, channel])
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+}
+
+model UserIncidentRegionCoverage {
+  userId   String @db.Uuid
+  regionId String @db.Uuid
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  region   Region @relation(fields: [regionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, regionId])
+}
+
+model UserIncidentPopCoverage {
+  userId     String @db.Uuid
+  popAssetId String @db.Uuid
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  popAsset   Asset  @relation(fields: [popAssetId], references: [id], onDelete: Cascade)
+
+  @@id([userId, popAssetId])
+}
+
+model AuditEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  actorId        String?      @db.Uuid
+  action         String
+  entityType     String
+  entityId       String
+  details        Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
+}
+
+model PortReservation {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  fatId          String                @db.Uuid
+  portNumber     Int
+  customerId     String?               @db.Uuid
+  reservedById   String?               @db.Uuid
+  status         PortReservationStatus @default(OPEN)
+  expiresAt      DateTime
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  convertedAt    DateTime?
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fat            Asset                 @relation(fields: [fatId], references: [id], onDelete: Cascade)
+  customer       Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  reservedBy     User?                 @relation(fields: [reservedById], references: [id], onDelete: SetNull)
+
+  @@unique([fatId, portNumber, status])
+  @@index([organizationId, status, expiresAt])
+  @@index([fatId, portNumber])
+}
+
+model ImportJob {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  createdById    String?         @db.Uuid
+  format         String
+  fileName       String?
+  rowCount       Int             @default(0)
+  appliedCount   Int             @default(0)
+  status         ImportJobStatus
+  summary        Json            @default("{}")
+  createdAt      DateTime        @default(now())
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+/// An external endpoint that receives signed event deliveries (P5 slice 4).
+model WebhookSubscription {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @db.Uuid
+  url             String
+  description     String?
+  /// Subscribed event names (lib/webhooks/events.ts WEBHOOK_EVENTS).
+  events          String[]
+  /// AES-256-GCM encrypted signing secret (lib/webhooks/crypto.ts). Never returned by the API.
+  secretEncrypted String
+  /// Last 4 characters of the secret, for display.
+  secretHint      String
+  active          Boolean           @default(true)
+  createdById     String?           @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries      WebhookDelivery[]
+
+  @@index([organizationId, active])
+}
+
+/// One event queued for one subscription; the webhook worker sends and retries it.
+model WebhookDelivery {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  subscriptionId String              @db.Uuid
+  /// Event id shared by every subscription's copy; receivers deduplicate on it.
+  eventId        String              @db.Uuid
+  event          String
+  payload        Json
+  status         String              @default("PENDING") // PENDING / SENDING / DELIVERED / FAILED
+  attempts       Int                 @default(0)
+  nextAttemptAt  DateTime            @default(now())
+  lastAttemptAt  DateTime?
+  responseStatus Int?
+  lastError      String?
+  deliveredAt    DateTime?
+  createdAt      DateTime            @default(now())
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription   WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([subscriptionId, createdAt])
+}
+
+/// One uploaded OTDR measurement and its analysis (P5 slice 3).
+model OtdrTrace {
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String       @db.Uuid
+  uploadedById     String?      @db.Uuid
+  fileName         String
+  format           String // TEXT | SOR
+  /// Strand end the OTDR was connected to.
+  launchEndpointId String?      @db.Uuid
+  wavelengthNm     Int?
+  /// Original file, kept so the trace can be re-analysed.
+  rawContent       Bytes
+  events           Json
+  /// Path, located events, faults and affected services at upload time.
+  analysis         Json
+  faultCount       Int          @default(0)
+  createdAt        DateTime     @default(now())
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy       User?        @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  faults           OtdrFault[]
+
+  @@index([organizationId, createdAt])
+}
+
+model OtdrFault {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @db.Uuid
+  traceId           String       @db.Uuid
+  /// Position of the event in the trace.
+  eventIndex        Int
+  reason            String // MARKED_FAULT / HIGH_LOSS / PREMATURE_END
+  detail            String?
+  distanceKm        Float
+  lossDb            Float
+  eventType         String // splice / connector / fault / end …
+  /// Located cable and strand (null when the position is beyond the records).
+  cableId           String?      @db.Uuid
+  strandId          String?      @db.Uuid
+  location          String?
+  geometry          Json? // GeoJSON Point when the position could be plotted
+  affectedCustomers Int          @default(0)
+  atRiskCustomers   Int          @default(0)
+  status            String       @default("PENDING") // PENDING / REVIEWED / RESOLVED
+  recordedAt        DateTime     @default(now())
+  reviewedBy        String?      @db.Uuid
+  reviewedAt        DateTime?
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trace             OtdrTrace    @relation(fields: [traceId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([organizationId, recordedAt])
+  @@index([traceId])
+}
+
+// ---------------------------------------------------------------------------
+// P7: network monitoring of active equipment (docs/p7-nms.md)
+// ---------------------------------------------------------------------------
+
+enum NmsDeviceKind {
+  ROUTER
+  SWITCH
+  OLT
+  OTHER
+}
+
+enum NmsDeviceState {
+  UNKNOWN
+  UP
+  DEGRADED
+  DOWN
+  PAUSED
+}
+
+enum SnmpVersion {
+  V2C
+  V3
+}
+
+model NmsDevice {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  organizationId     String                 @db.Uuid
+  name               String
+  kind               NmsDeviceKind
+  vendor             String?
+  model              String?
+  managementIp       String
+  pingEnabled        Boolean                @default(true)
+  /// Null = monitored by ping only.
+  snmpVersion        SnmpVersion?
+  snmpPort           Int                    @default(161)
+  /// Encrypted JSON (lib/nms/credentials.ts). Never returned by the API.
+  snmpCredentials    String?
+  snmpCredentialHint String?
+  pollIntervalSec    Int                    @default(60)
+  enabled            Boolean                @default(true)
+  /// PoP or box the device is installed in.
+  siteAssetId        String?                @db.Uuid
+  /// Upstream device: when it is down, this device's alarms are attributed to it (N2).
+  parentId           String?                @db.Uuid
+  state              NmsDeviceState         @default(UNKNOWN)
+  stateSince         DateTime               @default(now())
+  /// Consecutive failed polls; DOWN is confirmed after two.
+  failureCount       Int                    @default(0)
+  nextPollAt         DateTime               @default(now())
+  lastPolledAt       DateTime?
+  lastSeenAt         DateTime?
+  lastRttMs          Float?
+  lastError          String?
+  sysName            String?
+  sysDescr           String?
+  sysObjectId        String?
+  uptimeSeconds      Int?
+  /// HOST-RESOURCES-MIB: average processor load and RAM in use, when the device reports them.
+  cpuPct             Float?
+  memoryPct          Float?
+  /// Busiest single processor (0–100); an overloaded core can hide behind a normal average.
+  cpuMaxPct          Float?
+  /// Flash / disk in use (HOST-RESOURCES-MIB fixed disk). RouterOS upgrades fail when it is nearly full.
+  diskPct            Float?
+  /// Vendor health sensors, e.g. MikroTik [{ name, value, unit, verified }] (lib/nms/mikrotik.ts).
+  sensors            Json?
+  /// Conditions that must last before alarming: { "<type>[:<interfaceId>]": "<since ISO>" } (lib/nms/alarms.ts).
+  pendingConditions  Json?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  siteAsset          Asset?                 @relation(fields: [siteAssetId], references: [id], onDelete: SetNull)
+  parent             NmsDevice?             @relation("NmsDeviceParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children           NmsDevice[]            @relation("NmsDeviceParent")
+  interfaces         NmsInterface[]
+  samples            NmsSample[]
+  rollups            NmsSampleRollup[]
+  alarms             NmsAlarm[]
+  maintenanceWindows NmsMaintenanceWindow[]
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, managementIp, snmpPort])
+  @@index([organizationId, state])
+  @@index([enabled, nextPollAt])
+}
+
+model NmsInterface {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @db.Uuid
+  deviceId        String            @db.Uuid
+  ifIndex         Int
+  name            String
+  alias           String?
+  ifType          Int?
+  /// Detected medium (lib/nms/media.ts): OPTICAL / ELECTRICAL / VIRTUAL / UNKNOWN, and how it was decided.
+  media           String            @default("UNKNOWN")
+  mediaSource     String? // TRANSCEIVER / IF_TYPE / NAME
+  mediaDetail     String? // e.g. "10GBASE-LR", "SFP slot", "VLAN"
+  /// Set by NOC staff when detection is wrong (e.g. a copper module in an SFP slot); wins over detection.
+  mediaOverride   String?
+  speedMbps       Float?
+  adminStatus     String // up / down / testing / unknown
+  operStatus      String // up / down / testing / unknown / dormant / notPresent / lowerLayerDown
+  lastChangeAt    DateTime?
+  /// Monitored interfaces keep traffic history; all interfaces report state.
+  monitored       Boolean           @default(false)
+  inBps           Float?
+  outBps          Float?
+  inErrorsPerMin  Float?
+  outErrorsPerMin Float?
+  /// SFP diagnostics from the last poll (lib/nms/mikrotik.ts Optics): light levels, temperature, module.
+  optics          Json?
+  /// Last raw counters, for rates: { at, uptime, in, out, inErr, outErr } (64-bit values as strings).
+  counters        Json?
+  updatedAt       DateTime          @updatedAt
+  device          NmsDevice         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  samples         NmsSample[]
+  rollups         NmsSampleRollup[]
+  alarms          NmsAlarm[]
+
+  @@unique([deviceId, ifIndex])
+  @@index([organizationId])
+}
+
+/// Time series for graphs. Raw samples are kept NMS_SAMPLE_RETENTION_HOURS (default 48).
+model NmsSample {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  deviceId       String        @db.Uuid
+  interfaceId    String?       @db.Uuid
+  metric         String // rttMs / inBps / outBps / inErrorsPerMin / outErrorsPerMin
+  value          Float
+  at             DateTime      @default(now())
+  device         NmsDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  interface      NmsInterface? @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, metric, at])
+  @@index([interfaceId, metric, at])
+  @@index([at])
+}
+
+enum NmsAlarmSeverity {
+  CRITICAL
+  MAJOR
+  MINOR
+  WARNING
+}
+
+enum NmsAlarmState {
+  OPEN
+  ACKNOWLEDGED
+  CLEARED
+}
+
+/// An alarm raised by the poller (lib/nms/alarms.ts). At most one open alarm per
+/// device, interface and type (partial unique index in the migration).
+model NmsAlarm {
+  notifications    NmsNotification[]
+  id               String            @id @default(uuid()) @db.Uuid
+  organizationId   String            @db.Uuid
+  deviceId         String            @db.Uuid
+  interfaceId      String?           @db.Uuid
+  /// DEVICE_DOWN / DEVICE_DEGRADED / DEVICE_REBOOTED / INTERFACE_DOWN / HIGH_UTILIZATION / INTERFACE_ERRORS / HIGH_CPU / HIGH_MEMORY
+  type             String
+  severity         NmsAlarmSeverity
+  state            NmsAlarmState     @default(OPEN)
+  title            String
+  detail           String?
+  openedAt         DateTime          @default(now())
+  /// Last poll that still saw the condition.
+  lastSeenAt       DateTime          @default(now())
+  /// Times the same condition came back within the flap window (1 = once).
+  occurrences      Int               @default(1)
+  acknowledgedAt   DateTime?
+  acknowledgedById String?           @db.Uuid
+  clearedAt        DateTime?
+  /// Set when someone cleared it by hand; null when the condition ended by itself.
+  clearedById      String?           @db.Uuid
+  /// Recorded but not announced: MAINTENANCE or UPSTREAM_DOWN.
+  suppressedReason String?
+  /// Root-cause alarm when suppressed because an upstream device is down.
+  parentAlarmId    String?           @db.Uuid
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device           NmsDevice         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  interface        NmsInterface?     @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+  acknowledgedBy   User?             @relation("NmsAlarmAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  clearedBy        User?             @relation("NmsAlarmClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  parentAlarm      NmsAlarm?         @relation("NmsAlarmParent", fields: [parentAlarmId], references: [id], onDelete: SetNull)
+  childAlarms      NmsAlarm[]        @relation("NmsAlarmParent")
+  events           NmsAlarmEvent[]
+
+  @@index([organizationId, state, openedAt])
+  @@index([deviceId, type, state])
+  @@index([organizationId, clearedAt])
+}
+
+/// Timeline of every alarm, and the cursor browsers follow for live alerts.
+model NmsAlarmEvent {
+  id             BigInt   @id @default(autoincrement())
+  organizationId String   @db.Uuid
+  alarmId        String   @db.Uuid
+  /// OPENED / REOPENED / SURFACED / ACKNOWLEDGED / NOTE / CLEARED / SUPPRESSED
+  kind           String
+  at             DateTime @default(now())
+  actorId        String?  @db.Uuid
+  note           String?
+  alarm          NmsAlarm @relation(fields: [alarmId], references: [id], onDelete: Cascade)
+  actor          User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, id])
+  @@index([alarmId, at])
+}
+
+/// Planned work: alarms for the target are recorded but not announced.
+model NmsMaintenanceWindow {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @db.Uuid
+  /// Either a device (optionally with everything downstream of it) or a site.
+  deviceId          String?      @db.Uuid
+  includeDownstream Boolean      @default(true)
+  siteAssetId       String?      @db.Uuid
+  startsAt          DateTime
+  endsAt            DateTime
+  reason            String
+  createdById       String?      @db.Uuid
+  createdAt         DateTime     @default(now())
+  cancelledAt       DateTime?
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device            NmsDevice?   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  siteAsset         Asset?       @relation(fields: [siteAssetId], references: [id], onDelete: Cascade)
+  createdBy         User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, endsAt])
+}
+
+// ---------------------------------------------------------------------------
+// P7 N3: notifications — routing, escalation, Telegram / e-mail / WhatsApp
+// ---------------------------------------------------------------------------
+
+/// Who is told about which alarms. Level 1 is told at once; level 2 when nobody
+/// has acknowledged the alarm after escalateAfterMinutes.
+model NmsAlertRule {
+  id                   String              @id @default(uuid()) @db.Uuid
+  organizationId       String              @db.Uuid
+  name                 String
+  /// Alarms at this severity or worse (CRITICAL is worst).
+  minSeverity          NmsAlarmSeverity    @default(MAJOR)
+  escalateAfterMinutes Int?
+  notifyRecovery       Boolean             @default(true)
+  enabled              Boolean             @default(true)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipients           NmsAlertRecipient[]
+  notifications        NmsNotification[]
+
+  @@index([organizationId])
+}
+
+/// A person (on the channels they chose) or a linked Telegram group.
+model NmsAlertRecipient {
+  id             String           @id @default(uuid()) @db.Uuid
+  ruleId         String           @db.Uuid
+  level          Int              @default(1)
+  userId         String?          @db.Uuid
+  telegramChatId String?          @db.Uuid
+  rule           NmsAlertRule     @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  telegramChat   NmsTelegramChat? @relation(fields: [telegramChatId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+}
+
+/// Each person's channels and quiet hours. Critical alarms ignore quiet hours.
+model NmsAlertPreference {
+  userId           String       @id @db.Uuid
+  organizationId   String       @db.Uuid
+  email            Boolean      @default(true)
+  telegram         Boolean      @default(true)
+  whatsapp         Boolean      @default(false)
+  /// Private chat with the bot, set when the person sends /start <code>.
+  telegramChatId   String?
+  telegramUsername String?
+  quietStart       String?
+  quietEnd         String?
+  timeZone         String       @default("Africa/Lagos")
+  updatedAt        DateTime     @updatedAt
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// A Telegram group (e.g. the NOC group) linked with /link <code>.
+model NmsTelegramChat {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  chatId         String
+  title          String
+  linkedById     String?             @db.Uuid
+  createdAt      DateTime            @default(now())
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipients     NmsAlertRecipient[]
+
+  @@unique([organizationId, chatId])
+}
+
+/// One-time codes that link a person's Telegram, or a Telegram group, to the organization.
+model NmsLinkCode {
+  code           String    @id
+  organizationId String    @db.Uuid
+  userId         String    @db.Uuid
+  /// USER (a person's private chat) or GROUP
+  purpose        String
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId])
+}
+
+/// Outbox: one message per alarm occurrence, kind, channel and address.
+model NmsNotification {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  alarmId        String        @db.Uuid
+  ruleId         String?       @db.Uuid
+  /// OPENED / ESCALATED / CLEARED
+  kind           String
+  level          Int
+  occurrence     Int
+  /// EMAIL / TELEGRAM / WHATSAPP
+  channel        String
+  userId         String?       @db.Uuid
+  telegramChatId String?       @db.Uuid
+  /// Where it went: e-mail address, Telegram chat id or phone number.
+  address        String
+  /// PENDING / SENT / FAILED / SKIPPED / WAITING_CONFIGURATION
+  status         String        @default("PENDING")
+  attempts       Int           @default(0)
+  nextAttemptAt  DateTime      @default(now())
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  alarm          NmsAlarm      @relation(fields: [alarmId], references: [id], onDelete: Cascade)
+  rule           NmsAlertRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([alarmId, occurrence, kind, channel, address])
+  @@index([status, nextAttemptAt])
+  @@index([alarmId])
+}
+
+/// Small key/value store for workers (e.g. the Telegram update offset).
+/// Hourly and daily summaries of NmsSample for long graphs and reports (docs/p7-nms.md §18).
+/// Hourly rows are kept NMS_HOURLY_RETENTION_DAYS (90), daily rows NMS_DAILY_RETENTION_DAYS (730).
+model NmsSampleRollup {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  deviceId       String        @db.Uuid
+  interfaceId    String?       @db.Uuid
+  /// interfaceId, or "" for device metrics (keeps the unique key free of NULLs).
+  interfaceKey   String        @default("")
+  metric         String
+  /// HOUR / DAY (days follow the organization time zone, P5_TIME_ZONE)
+  grain          String
+  at             DateTime
+  avg            Float
+  min            Float
+  max            Float
+  count          Int
+  device         NmsDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  interface      NmsInterface? @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, interfaceKey, metric, grain, at])
+  @@index([grain, at])
+}
+
+model NmsWorkerState {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// P8: team chat (docs/p8-chat.md)
+// ---------------------------------------------------------------------------
+
+enum ChatChannelKind {
+  /// Everyone in the organization (#general).
+  TEAM
+  /// Everyone whose role is in `roles` (#noc, #field…); administrators always.
+  DEPARTMENT
+  /// Members only, created by anyone for a purpose.
+  GROUP
+  /// Two people.
+  DIRECT
+}
+
+model ChatChannel {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  kind           ChatChannelKind
+  /// Lower-case handle for TEAM / DEPARTMENT / GROUP (e.g. "noc"); empty for DIRECT.
+  name           String
+  description    String?
+  /// DEPARTMENT: roles that belong to it.
+  roles          String[]        @default([])
+  /// DIRECT: the two user ids, sorted and joined, so a pair has one conversation.
+  directKey      String?
+  createdById    String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+  archivedAt     DateTime?
+  lastMessageAt  DateTime?
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy      User?           @relation("ChatChannelCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  members        ChatMember[]
+  messages       ChatMessage[]
+
+  @@unique([organizationId, directKey])
+  @@index([organizationId, kind])
+}
+
+/// Membership (GROUP, DIRECT) and read position (every kind).
+model ChatMember {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  channelId      String      @db.Uuid
+  userId         String      @db.Uuid
+  /// OWNER can rename the group and change members.
+  role           String      @default("MEMBER")
+  lastReadId     BigInt      @default(0)
+  muted          Boolean     @default(false)
+  joinedAt       DateTime    @default(now())
+  channel        ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  /// Increasing, so it doubles as the paging cursor and the read position.
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  channelId      String        @db.Uuid
+  authorId       String?       @db.Uuid
+  /// Text with tokens: @[Name](user:<id>) and #[Label](device|customer|alarm:<id>).
+  body           String
+  replyToId      BigInt?
+  createdAt      DateTime      @default(now())
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  channel        ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author         User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  mentions       ChatMention[]
+
+  @@index([channelId, id])
+  @@index([organizationId, id])
+}
+
+/// Someone was @mentioned. Seen when they read past it; otherwise they are
+/// told by Telegram or e-mail after a short delay (scripts/nms-notifier.ts).
+model ChatMention {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  messageId      BigInt
+  channelId      String      @db.Uuid
+  userId         String      @db.Uuid
+  createdAt      DateTime    @default(now())
+  seenAt         DateTime?
+  notifiedAt     DateTime?
+  /// SENT / SKIPPED (quiet hours, no channel) / FAILED
+  notifyStatus   String?
+  message        ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, seenAt])
+}
+
+// ---------------------------------------------------------------------------
+// Staff KPIs (docs/kpi.md)
+// ---------------------------------------------------------------------------
+
+/// An organization's own target and weight for one metric of one role
+/// (defaults live in lib/kpi/catalog.ts; a row here overrides them).
+model KpiTarget {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  role           String
+  metric         String
+  target         Float
+  weight         Int
+  enabled        Boolean      @default(true)
+  updatedById    String?      @db.Uuid
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, role, metric])
+}
+
+/// A record left out of someone's KPIs by an appraiser, with the reason
+/// (e.g. the estate refused access). Applies to every metric the record feeds.
+model KpiExclusion {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String       @db.Uuid
+  /// Incident / AssetSurvey / NmsAlarm / ProjectPunchItem / Asset (closure)
+  entityType     String
+  entityId       String
+  reason         String
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation("KpiExcludedFor", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy      User?        @relation("KpiExcludedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId, entityType, entityId])
+  @@index([organizationId, userId])
+}
+
+/// The monthly appraisal. The computed scorecard is frozen in `snapshot` when signed.
+model KpiAppraisal {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organizationId      String       @db.Uuid
+  userId              String       @db.Uuid
+  /// YYYY-MM in the organization's time zone.
+  period              String       @db.VarChar(7)
+  role                String
+  /// DRAFT (only the appraiser sees it) / SIGNED
+  status              String       @default("DRAFT")
+  rating              Int?
+  comment             String?      @db.Text
+  overallScore        Float?
+  snapshot            Json?
+  appraiserId         String?      @db.Uuid
+  signedAt            DateTime?
+  staffAcknowledgedAt DateTime?
+  staffComment        String?      @db.Text
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user                User         @relation("KpiAppraisee", fields: [userId], references: [id], onDelete: Cascade)
+  appraiser           User?        @relation("KpiAppraiser", fields: [appraiserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId, period])
+  @@index([organizationId, period])
+}

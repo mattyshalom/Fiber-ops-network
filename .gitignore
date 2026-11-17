@@ -1,0 +1,13 @@
+node_modules
+.next
+.env
+.env.local
+coverage
+dist
+*.log
+
+# Deployment state and database dumps
+/backups/
+/.deploy/
+*.dump
+docker-compose.override.yml

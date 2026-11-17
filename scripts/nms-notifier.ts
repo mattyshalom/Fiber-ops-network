@@ -1,0 +1,74 @@
+import "dotenv/config";
+import { notifyMentions } from "@/lib/chat/notify-mentions";
+import { flags } from "@/lib/feature-flags";
+import { configuredSenders, channelStatus, deliverNotifications, planNotifications } from "@/lib/nms/notify";
+import { telegramConfig } from "@/lib/nms/telegram";
+import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
+import { prisma } from "@/lib/prisma";
+
+/**
+ * Notifier (docs/p7-nms.md §17, docs/p8-chat.md): every NMS_NOTIFY_MS (default
+ * 5 s) it reads messages sent to the Telegram bot, plans who should be told
+ * about alarms (and escalations and recoveries) and sends what is due by
+ * e-mail, Telegram and WhatsApp; with team chat on, it also tells people about
+ * @mentions and direct messages they have not seen for 2 minutes.
+ *
+ * Local:   npm run nms-notifier
+ * Docker:  the nms-notifier Compose service.
+ */
+const cycleMs = Math.max(1000, Number(process.env.NMS_NOTIFY_MS) || 5000);
+let stopRequested = false;
+let wake: (() => void) | undefined;
+const stop = () => { stopRequested = true; wake?.(); };
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => { wake = undefined; resolve(); }, ms);
+    wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
+  });
+}
+
+async function main() {
+  if (!flags.nms && !flags.chat) {
+    console.info("[nms-notifier] NMS_ENABLED and CHAT_ENABLED are off. Idle until stopped.");
+    const keepAlive = setInterval(() => {}, 1 << 30);
+    await new Promise<void>((resolve) => { wake = resolve; });
+    clearInterval(keepAlive);
+    await prisma.$disconnect();
+    return;
+  }
+  const status = channelStatus();
+  console.info(`[nms-notifier] Started: e-mail ${status.email.configured ? "on" : "not set up"}, Telegram ${status.telegram.configured ? "on" : "not set up"}, WhatsApp ${status.whatsapp.configured ? `on (${status.whatsapp.provider})` : "not set up"}.`);
+  const senders = configuredSenders();
+  const telegram = telegramConfig();
+  while (!stopRequested) {
+    try {
+      if (telegram) await processTelegramUpdates(telegram).catch((error) => console.error("[nms-notifier] Telegram updates:", error instanceof Error ? error.message : error));
+      if (flags.nms) {
+        const planned = await planNotifications();
+        const result = await deliverNotifications(senders);
+        if (planned || result.sent || result.failed || result.retrying) {
+          console.info(`[nms-notifier] planned ${planned}; sent ${result.sent}, retrying ${result.retrying}, failed ${result.failed}, waiting for set-up ${result.waiting}.`);
+        }
+      }
+      if (flags.chat) {
+        const mentions = await notifyMentions(senders);
+        if (mentions.sent || mentions.failed) console.info(`[nms-notifier] chat mentions: sent ${mentions.sent}, held ${mentions.skipped}, failed ${mentions.failed}.`);
+      }
+    } catch (error) {
+      console.error("[nms-notifier] Cycle failed.", error instanceof Error ? error.message : "Unknown error.");
+    }
+    if (stopRequested) break;
+    await sleep(cycleMs);
+  }
+  await prisma.$disconnect();
+  console.info("[nms-notifier] Stopped.");
+}
+
+main().catch(async (error) => {
+  console.error("[nms-notifier] Stopped unexpectedly.", error instanceof Error ? error.message : "Unknown error.");
+  await prisma.$disconnect();
+  process.exitCode = 1;
+});

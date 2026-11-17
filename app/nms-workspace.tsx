@@ -1,0 +1,748 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  Activity, AlertTriangle, BarChart3, BellRing, CheckCircle2, CircleHelp, Download, LoaderCircle, PauseCircle, Pencil, Play, Plus,
+  Gauge, RefreshCw, Search, Settings2, Trash2, Upload, Wrench, X, XCircle,
+} from "lucide-react";
+import type { NetworkAsset } from "@/app/map-canvas";
+import { AlertsPanel } from "@/app/nms-alert-settings";
+import { AvailabilityPanel } from "@/app/nms-reports";
+import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
+import { DesktopAlertsToggle, LIVE_EVENT } from "@/app/nms-alert-watcher";
+import { TimeSeriesChart, UtilisationBar } from "@/app/nms-charts";
+
+/** Network monitoring (P7, docs/p7-nms.md): device states, busiest ports, interfaces by type, and graphs. */
+
+type DeviceState = "UP" | "DEGRADED" | "DOWN" | "UNKNOWN" | "PAUSED";
+type Kind = "ROUTER" | "SWITCH" | "OLT" | "OTHER";
+type Device = {
+  id: string; name: string; kind: Kind; vendor: string | null; model: string | null; managementIp: string; pingEnabled: boolean;
+  snmpVersion: "V2C" | "V3" | null; snmpPort: number; snmpCredentialHint: string | null; pollIntervalSec: number; enabled: boolean;
+  siteAssetId: string | null; parentId: string | null; state: DeviceState; stateSince: string; lastPolledAt: string | null;
+  lastSeenAt: string | null; lastRttMs: number | null; lastError: string | null; sysName: string | null; sysDescr: string | null;
+  uptimeSeconds: number | null; cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; sensors: Sensor[] | null; siteAsset: { id: string; code: string; name: string; type: string } | null;
+  parent: { id: string; name: string; state: DeviceState } | null;
+};
+type ListedDevice = Device & { interfaces: { up: number; total: number } };
+type Interface = {
+  id: string; ifIndex: number; name: string; alias: string | null; speedMbps: number | null; adminStatus: string; operStatus: string;
+  media: string; mediaSource: string | null; mediaDetail: string | null; mediaOverride: string | null;
+  lastChangeAt: string | null; monitored: boolean; inBps: number | null; outBps: number | null; inErrorsPerMin: number | null; outErrorsPerMin: number | null;
+  optics: Optics | null;
+};
+type Sensor = { name: string; value: number; unit: "C" | "rpm" | "V" | "A" | "W" | "status" | "unknown"; verified: boolean };
+type Optics = { rxLoss: boolean; txFault: boolean; rxDbm: number | null; txDbm: number | null; temperatureC: number | null; voltageV: number | null; biasMa: number | null; wavelengthNm: number | null; vendor: string | null; part: string | null; serial: string | null };
+type DeviceDetail = Device & { interfaces: Interface[]; children: Array<{ id: string; name: string; kind: Kind; state: DeviceState }> };
+type BusyPort = { id: string; deviceId: string; deviceName: string; name: string; alias: string | null; speedMbps: number; inBps: number | null; outBps: number | null; media: string; monitored: boolean; utilization: number };
+
+const STATES: Array<{ key: DeviceState; label: string; icon: typeof CheckCircle2 }> = [
+  { key: "UP", label: "Up", icon: CheckCircle2 },
+  { key: "DEGRADED", label: "Degraded", icon: AlertTriangle },
+  { key: "DOWN", label: "Down", icon: XCircle },
+  { key: "UNKNOWN", label: "Not polled yet", icon: CircleHelp },
+  { key: "PAUSED", label: "Paused", icon: PauseCircle },
+];
+const STATE_INFO = Object.fromEntries(STATES.map((s) => [s.key, s])) as Record<DeviceState, (typeof STATES)[number]>;
+const KINDS: Array<{ key: Kind; label: string }> = [
+  { key: "ROUTER", label: "Router" }, { key: "SWITCH", label: "Switch" }, { key: "OLT", label: "OLT" }, { key: "OTHER", label: "Other" },
+];
+const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.key, k.label])) as Record<Kind, string>;
+const REFRESH_MS = 15_000;
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: "include", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const issues = (data as { issues?: Array<{ row: number; message: string }> }).issues;
+    const error = new Error((data as { error?: string }).error ?? "Request failed.") as Error & { issues?: typeof issues };
+    error.issues = issues;
+    throw error;
+  }
+  return data as T;
+}
+
+export function formatBps(value: number | null | undefined) {
+  if (value === null || value === undefined) return "—";
+  const units = ["b/s", "kb/s", "Mb/s", "Gb/s", "Tb/s"];
+  let v = value; let i = 0;
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i += 1; }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+function formatDuration(seconds: number | null | undefined) {
+  if (seconds === null || seconds === undefined) return "—";
+  const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${Math.max(0, Math.floor(seconds))} s`;
+}
+function since(iso: string | null | undefined, now: number) {
+  if (!iso) return "never";
+  const seconds = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+  return seconds < 60 ? "just now" : `${formatDuration(seconds)} ago`;
+}
+const pct = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${Math.round(value)} %`);
+function speedLabel(mbps: number | null) {
+  if (!mbps) return "—";
+  return mbps >= 1000 ? `${mbps / 1000} Gb/s` : `${mbps} Mb/s`;
+}
+
+function StatePill({ state, detail }: { state: DeviceState; detail?: string }) {
+  const info = STATE_INFO[state];
+  const Icon = info.icon;
+  return <span className={`nms-state nms-state-${state.toLowerCase()}`}><Icon size={11} aria-hidden />{info.label}{detail ? <small> · {detail}</small> : null}</span>;
+}
+
+export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
+  canOperate: boolean; canManage: boolean; sites: NetworkAsset[];
+  /** Open this device (and port) — from an alert toast, a notification or the busiest-ports list. */
+  focus?: { deviceId: string; interfaceId?: string | null; at: number } | null;
+}) {
+  const [devices, setDevices] = useState<ListedDevice[]>([]);
+  const [summary, setSummary] = useState<Record<DeviceState, number>>({ UP: 0, DEGRADED: 0, DOWN: 0, UNKNOWN: 0, PAUSED: 0 });
+  const [allowedNetworks, setAllowedNetworks] = useState<string[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<"" | Kind>("");
+  const [stateFilter, setStateFilter] = useState<"" | DeviceState>("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<null | "add" | "edit" | "import" | "settings">(null);
+  const [detailKey, setDetailKey] = useState(0);
+  const [busiest, setBusiest] = useState<BusyPort[]>([]);
+  const [alarms, setAlarms] = useState<ActiveAlarms | null>(null);
+  const [windows, setWindows] = useState<MaintenanceWindow[]>([]);
+  const [thresholds, setThresholds] = useState<Thresholds | null>(null);
+  const [showMaintenance, setShowMaintenance] = useState(false);
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openDevice = useCallback((deviceId: string, interfaceId: string | null = null) => {
+    setSelectedId(deviceId);
+    setFocusInterfaceId(interfaceId);
+    setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+  }, []);
+  useEffect(() => { if (focus) openDevice(focus.deviceId, focus.interfaceId ?? null); }, [focus, openDevice]);
+
+  const load = useCallback(async () => {
+    const [list, settings, active, maintenance] = await Promise.all([
+      api<{ summary: Record<DeviceState, number>; devices: ListedDevice[]; busiest: BusyPort[] }>("/api/nms/devices"),
+      api<{ allowedNetworks: string[]; thresholds: Thresholds }>("/api/nms/settings"),
+      api<ActiveAlarms>("/api/nms/alarms"),
+      api<MaintenanceWindow[]>("/api/nms/maintenance"),
+    ]);
+    setAlarms(active);
+    setWindows(maintenance);
+    setThresholds(settings.thresholds);
+    setDevices(list.devices);
+    setSummary(list.summary);
+    setBusiest(list.busiest ?? []);
+    setAllowedNetworks(settings.allowedNetworks);
+    setUpdatedAt(Date.now());
+    setError("");
+  }, []);
+
+  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Unable to load devices.")).finally(() => setLoading(false)); }, [load]);
+  // Live view: refresh while the tab is visible (server-sent updates come with alarms in N2).
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (document.visibilityState === "visible" && !panel) { void load().catch(() => {}); setDetailKey((k) => k + 1); }
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load, panel]);
+
+  // Live: the alert watcher passes on every wake-up from the server; refresh at once.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onLive = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; void load().catch(() => {}); setDetailKey((k) => k + 1); }, 300);
+    };
+    window.addEventListener(LIVE_EVENT, onLive);
+    return () => { window.removeEventListener(LIVE_EVENT, onLive); if (timer) clearTimeout(timer); };
+  }, [load]);
+
+  const deviceAlarms = useMemo(() => alarmsByDevice(alarms?.alarms ?? []), [alarms]);
+  // Devices in an active maintenance window (with downstream devices, or everything at a site).
+  const inMaintenance = useMemo(() => {
+    const ids = new Set<string>();
+    const children = new Map<string, string[]>();
+    for (const d of devices) if (d.parentId) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id]);
+    for (const w of windows.filter((x) => x.status === "ACTIVE")) {
+      if (w.siteAssetId) for (const d of devices) if (d.siteAssetId === w.siteAssetId) ids.add(d.id);
+      if (w.deviceId) {
+        const queue = [w.deviceId];
+        while (queue.length) { const id = queue.shift()!; if (ids.has(id)) continue; ids.add(id); if (w.includeDownstream) queue.push(...(children.get(id) ?? [])); }
+      }
+    }
+    return ids;
+  }, [devices, windows]);
+  const activeWindows = windows.filter((w) => w.status === "ACTIVE").length;
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return devices.filter((d) => (!kindFilter || d.kind === kindFilter) && (!stateFilter || d.state === stateFilter)
+      && (!q || d.name.toLowerCase().includes(q) || d.managementIp.includes(q) || (d.sysName ?? "").toLowerCase().includes(q) || (d.siteAsset?.name ?? "").toLowerCase().includes(q)));
+  }, [devices, query, kindFilter, stateFilter]);
+  const selected = devices.find((d) => d.id === selectedId) ?? null;
+  const refresh = () => { setLoading(true); load().catch((e) => setError(e instanceof Error ? e.message : "Unable to refresh.")).finally(() => setLoading(false)); setDetailKey((k) => k + 1); };
+
+  return <div className="operations-overview nms-workspace">
+    <div className="section-heading">
+      <div>
+        <span className="eyebrow">NETWORK MONITORING</span>
+        <h1>Active equipment</h1>
+        <p>Routers, switches and OLTs, checked by ping and SNMP. {updatedAt && <span className="nms-updated">Updated {new Date(updatedAt).toLocaleTimeString()} · live</span>}</p>
+      </div>
+      <div className="health-actions">
+        <DesktopAlertsToggle />
+        <button type="button" className="soft-button" onClick={() => setShowAlerts((v) => !v)} aria-expanded={showAlerts}><BellRing size={14} /> Alerts</button>
+        <button type="button" className="soft-button" onClick={() => setShowReport((v) => !v)} aria-expanded={showReport}><BarChart3 size={14} /> Availability</button>
+        <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>
+        <button type="button" className="soft-button" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh</button>
+        {canManage && <button type="button" className="soft-button" onClick={() => setPanel(panel === "settings" ? null : "settings")}><Settings2 size={14} /> Settings</button>}
+        {canManage && <button type="button" className="soft-button" onClick={() => setPanel(panel === "import" ? null : "import")}><Upload size={14} /> Import CSV</button>}
+        {canManage && <button type="button" className="primary-button" onClick={() => setPanel(panel === "add" ? null : "add")}><Plus size={14} /> Add device</button>}
+      </div>
+    </div>
+
+    {error && <div className="error-banner ops-message" role="alert"><AlertTriangle size={15} />{error}</div>}
+    {allowedNetworks !== null && allowedNetworks.length === 0 && <div className="panel nms-banner" role="status">
+      <AlertTriangle size={15} />
+      <span>No management networks are allowed yet, so nothing can be polled. {canManage ? "List the networks your routers, switches and OLTs are managed on." : "An administrator must list them first."}</span>
+      {canManage && panel !== "settings" && <button type="button" className="soft-button" onClick={() => setPanel("settings")}>Set networks</button>}
+    </div>}
+
+    {panel === "settings" && allowedNetworks && <SettingsForm initial={allowedNetworks} thresholds={thresholds} onClose={() => setPanel(null)} onSaved={async () => { setPanel(null); await load(); }} />}
+    {showAlerts && <AlertsPanel canManage={canManage} onClose={() => setShowAlerts(false)} />}
+    {showReport && <AvailabilityPanel onClose={() => setShowReport(false)} onOpenDevice={(id) => { setSelectedId(id); setDetailKey((k) => k + 1); }} />}
+    {showMaintenance && <MaintenancePanel windows={windows} devices={devices} sites={sites} canOperate={canOperate} onChanged={load} onClose={() => setShowMaintenance(false)} />}
+    {panel === "import" && <ImportForm onClose={() => setPanel(null)} onImported={async () => { setPanel(null); await load(); }} />}
+    {(panel === "add" || (panel === "edit" && selected)) && <DeviceForm
+      key={panel === "edit" ? selected!.id : "new"}
+      device={panel === "edit" ? selected : null}
+      devices={devices}
+      sites={sites}
+      onClose={() => setPanel(null)}
+      onSaved={async (id) => { setPanel(null); await load(); setSelectedId(id); setDetailKey((k) => k + 1); }}
+    />}
+
+    <div className="ops-stat-grid nms-stat-grid">
+      {STATES.filter((s) => s.key !== "PAUSED").map((s) => {
+        const Icon = s.icon;
+        const count = s.key === "UNKNOWN" ? summary.UNKNOWN + summary.PAUSED : summary[s.key];
+        const active = stateFilter === s.key;
+        return <button type="button" key={s.key} className={`panel ops-stat-card nms-stat ${active ? "active" : ""}`} aria-pressed={active} onClick={() => setStateFilter(active ? "" : s.key)}>
+          <span className={`ops-stat-icon nms-tone-${s.key.toLowerCase()}`}><Icon size={16} /></span>
+          <span className="ops-stat-label">{s.key === "UNKNOWN" ? "Not polled or paused" : s.label}</span>
+          <strong>{loading && !updatedAt ? "—" : count}</strong>
+          <small>{active ? "Showing only these · click to clear" : `of ${devices.length} device${devices.length === 1 ? "" : "s"}`}</small>
+        </button>;
+      })}
+    </div>
+
+    <AlarmsPanel active={alarms} now={now} canOperate={canOperate} onChanged={load} onOpenDevice={(id, interfaceId) => openDevice(id, interfaceId ?? null)} />
+
+    {busiest.length > 0 && <section className="panel ops-panel nms-busiest" aria-label="Busiest ports">
+      <div className="ops-panel-heading"><div><span className="eyebrow"><Gauge size={11} /> RIGHT NOW</span><h2>Busiest ports</h2></div><small className="nms-sub">Busiest direction as a share of port speed</small></div>
+      <ol>{busiest.map((p) => <li key={p.id}>
+        <button type="button" onClick={() => openDevice(p.deviceId, p.monitored ? p.id : null)}>
+          <span className="nms-busy-name"><strong>{p.deviceName}</strong> · {p.name}{p.alias && <small>{p.alias}</small>}</span>
+          <span className="nms-busy-rates nms-mono">↓ {formatBps(p.inBps)} · ↑ {formatBps(p.outBps)} <small>of {speedLabel(p.speedMbps)}</small></span>
+          <UtilisationBar value={p.utilization} />
+        </button>
+      </li>)}</ol>
+    </section>}
+
+    <section className="panel ops-panel">
+      <div className="nms-filters">
+        <label className="nms-search"><Search size={13} aria-hidden /><input className="text-input" placeholder="Search name, address or site" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search devices" /></label>
+        <select className="select-input" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as Kind | "")} aria-label="Device type">
+          <option value="">All types</option>
+          {KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+        </select>
+        <select className="select-input" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as DeviceState | "")} aria-label="State">
+          <option value="">All states</option>
+          {STATES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+        <span className="nms-count">{visible.length} of {devices.length}</span>
+      </div>
+      {loading && !updatedAt ? <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading devices…</div>
+        : !devices.length ? <div className="ops-empty">No devices yet.{canManage ? " Add your routers, switches and OLTs, or import them from a CSV file." : ""}</div>
+        : !visible.length ? <div className="ops-empty">No devices match these filters.</div>
+        : <div className="table-wrap"><table className="data-table nms-table">
+          <thead><tr><th>State</th><th>Device</th><th>Type</th><th>Address</th><th>Site</th><th className="num">Ports up</th><th className="num">Uptime</th><th className="num">CPU / RAM</th><th className="num">Response</th><th>Last checked</th></tr></thead>
+          <tbody>{visible.map((d) => <tr key={d.id} className={d.id === selectedId ? "selected" : ""} onClick={() => (d.id === selectedId ? setSelectedId(null) : openDevice(d.id))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (d.id === selectedId) setSelectedId(null); else openDevice(d.id); } }} aria-selected={d.id === selectedId}>
+            <td><StatePill state={d.state} detail={d.state !== "UNKNOWN" && d.state !== "PAUSED" ? since(d.stateSince, now).replace(" ago", "") : undefined} /></td>
+            <td><strong className="nms-name">{d.name}</strong>
+              {(deviceAlarms.get(d.id) || inMaintenance.has(d.id)) && <span className="nms-badges">
+                {deviceAlarms.get(d.id) && <span title={`${deviceAlarms.get(d.id)!.count} active alarm(s)`}><SeverityPill severity={deviceAlarms.get(d.id)!.severity} />{deviceAlarms.get(d.id)!.count > 1 ? <small> ×{deviceAlarms.get(d.id)!.count}</small> : null}</span>}
+                {inMaintenance.has(d.id) && <span className="nms-maint-badge"><Wrench size={10} aria-hidden /> Maintenance</span>}
+              </span>}
+              {d.sysName && d.sysName !== d.name && <small className="nms-sub">{d.sysName}</small>}{d.lastError && d.state !== "UP" && <small className="nms-error">{d.lastError}</small>}</td>
+            <td>{KIND_LABEL[d.kind]}{d.vendor && <small className="nms-sub">{d.vendor}{d.model ? ` ${d.model}` : ""}</small>}</td>
+            <td className="nms-mono">{d.managementIp}</td>
+            <td>{d.siteAsset ? d.siteAsset.name : "—"}</td>
+            <td className="num">{d.interfaces.total ? `${d.interfaces.up} / ${d.interfaces.total}` : "—"}</td>
+            <td className="num">{d.state === "UP" || d.state === "DEGRADED" ? formatDuration(d.uptimeSeconds) : "—"}</td>
+            <td className="num">{(d.state === "UP" || d.state === "DEGRADED") && (d.cpuPct !== null || d.memoryPct !== null) ? `${pct(d.cpuPct)} / ${pct(d.memoryPct)}` : "—"}</td>
+            <td className="num">{d.lastRttMs !== null ? `${d.lastRttMs.toFixed(d.lastRttMs < 10 ? 1 : 0)} ms` : "—"}</td>
+            <td>{since(d.lastPolledAt, now)}</td>
+          </tr>)}</tbody>
+        </table></div>}
+    </section>
+
+    <div ref={detailRef} />
+    {selected && <DevicePanel
+      key={selected.id}
+      reloadKey={detailKey}
+      deviceId={selected.id}
+      focusInterfaceId={focusInterfaceId}
+      alarms={alarms}
+      onAlarmsChanged={load}
+      now={now}
+      canOperate={canOperate}
+      canManage={canManage}
+      onClose={() => setSelectedId(null)}
+      onEdit={() => setPanel("edit")}
+      onChanged={load}
+      onDeleted={async () => { setSelectedId(null); await load(); }}
+      onOpenDevice={(id) => openDevice(id)}
+    />}
+  </div>;
+}
+
+// ---------------------------------------------------------------------------
+// Device detail
+// ---------------------------------------------------------------------------
+
+type MediaFilter = "PHYSICAL" | "OPTICAL" | "ELECTRICAL" | "VIRTUAL" | "ALL";
+const MEDIA_FILTERS: Array<{ key: MediaFilter; label: string }> = [
+  { key: "PHYSICAL", label: "Physical" }, { key: "OPTICAL", label: "Optical" }, { key: "ELECTRICAL", label: "Electrical" },
+  { key: "VIRTUAL", label: "Virtual" }, { key: "ALL", label: "All" },
+];
+/** Graph ranges in hours: raw readings up to 48 h, then hourly and daily summaries. */
+const RANGES = [1, 6, 24, 48, 168, 720, 8760];
+const rangeLabel = (h: number) => (h >= 8760 ? "1 year" : h >= 168 ? `${h / 24} days` : `${h} h`);
+
+function DevicePanel({ deviceId, focusInterfaceId, alarms, onAlarmsChanged, reloadKey, now, canOperate, canManage, onClose, onEdit, onChanged, onDeleted, onOpenDevice }: {
+  deviceId: string; focusInterfaceId?: string | null; alarms: ActiveAlarms | null; onAlarmsChanged: () => Promise<void>; reloadKey: number; now: number; canOperate: boolean; canManage: boolean;
+  onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onDeleted: () => Promise<void>; onOpenDevice: (id: string) => void;
+}) {
+  const [device, setDevice] = useState<DeviceDetail | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [graphInterfaceId, setGraphInterfaceId] = useState<string | null>(focusInterfaceId ?? null);
+  const [hours, setHours] = useState(1);
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("PHYSICAL");
+  const [showDisabled, setShowDisabled] = useState(false);
+  const [editingMedia, setEditingMedia] = useState<string | null>(null);
+  const [lightInterfaceId, setLightInterfaceId] = useState<string | null>(null);
+  const graphRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(() => api<DeviceDetail>(`/api/nms/devices/${deviceId}`).then((d) => { setDevice(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the device.")), [deviceId]);
+  useEffect(() => { void load(); }, [load, reloadKey]);
+  useEffect(() => {
+    if (!device || graphInterfaceId) return;
+    const first = device.interfaces.find((i) => i.monitored);
+    if (first) setGraphInterfaceId(first.id);
+  }, [device, graphInterfaceId]);
+  useEffect(() => { if (focusInterfaceId) { setGraphInterfaceId(focusInterfaceId); setTimeout(() => graphRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 400); } }, [focusInterfaceId]);
+
+  async function act(name: string, action: () => Promise<void>) {
+    setBusy(name); setError(""); setNotice("");
+    try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(null); }
+  }
+  const pollNow = () => act("poll", async () => {
+    const result = await api<{ outcome: { state?: DeviceState; error?: string | null; interfaces?: number } }>(`/api/nms/devices/${deviceId}/poll`, { method: "POST" });
+    const o = result.outcome;
+    setNotice(o.state === "UP" ? `Answered: ${o.interfaces ?? 0} interface(s) read.` : `${o.state ? STATE_INFO[o.state].label : "Not polled"}${o.error ? `: ${o.error}` : "."}`);
+    await Promise.all([load(), onChanged()]);
+  });
+  const setEnabled = (enabled: boolean) => act("pause", async () => {
+    await api(`/api/nms/devices/${deviceId}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    await Promise.all([load(), onChanged()]);
+  });
+  const remove = () => {
+    if (!device || !window.confirm(`Stop monitoring ${device.name} and delete its interface and graph history?`)) return;
+    void act("delete", async () => { await api(`/api/nms/devices/${deviceId}`, { method: "DELETE" }); await onDeleted(); });
+  };
+  const patchInterface = (item: Interface, body: Record<string, unknown>) => act(item.id, async () => {
+    await api(`/api/nms/interfaces/${item.id}`, { method: "PATCH", body: JSON.stringify(body) });
+    await load();
+  });
+  const toggleMonitored = (item: Interface) => patchInterface(item, { monitored: !item.monitored }).then(() => {
+    if (!item.monitored) setGraphInterfaceId(item.id);
+    else if (graphInterfaceId === item.id) setGraphInterfaceId(null);
+  });
+  const showGraph = (item: Interface) => { setGraphInterfaceId(item.id); setTimeout(() => graphRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50); };
+  const showLight = (item: Interface) => { setLightInterfaceId(item.id); setTimeout(() => graphRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50); };
+
+  if (!device) return <section className="panel ops-panel nms-detail">{error ? <div className="form-error" role="alert">{error}</div> : <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading device…</div>}</section>;
+
+  const present = device.interfaces.filter((i) => i.operStatus !== "notPresent");
+  const counts = { OPTICAL: 0, ELECTRICAL: 0, VIRTUAL: 0, UNKNOWN: 0 } as Record<Media, number>;
+  for (const i of present) counts[effectiveMedia(i)] += 1;
+  const matchesMedia = (i: Interface) => {
+    const media = effectiveMedia(i);
+    return mediaFilter === "ALL" || (mediaFilter === "PHYSICAL" ? media !== "VIRTUAL" : media === mediaFilter);
+  };
+  // Ports that are administratively down are usually unused; hidden unless asked for.
+  const filtered = present.filter(matchesMedia);
+  const listed = showDisabled ? filtered : filtered.filter((i) => i.adminStatus !== "down" || i.monitored);
+  const hiddenDisabled = filtered.length - listed.length;
+  const graphInterface = device.interfaces.find((i) => i.id === graphInterfaceId && i.monitored) ?? null;
+  const hasLoad = device.cpuPct !== null || device.memoryPct !== null;
+  const hasOptics = device.interfaces.some((i) => i.optics);
+  const lightInterface = device.interfaces.find((i) => i.id === lightInterfaceId && i.optics) ?? null;
+  const temps = (device.sensors ?? []).filter((s) => s.unit === "C" && s.verified);
+  const otherSensors = (device.sensors ?? []).filter((s) => !(s.unit === "C" && s.verified));
+
+  return <section className="panel ops-panel nms-detail" aria-label={`${device.name} details`}>
+    <div className="nms-detail-head">
+      <div>
+        <span className="eyebrow">{KIND_LABEL[device.kind].toUpperCase()}{device.vendor ? ` · ${device.vendor}${device.model ? ` ${device.model}` : ""}` : ""}</span>
+        <h2>{device.name} <StatePill state={device.state} detail={`since ${new Date(device.stateSince).toLocaleString()}`} /></h2>
+      </div>
+      <div className="nms-detail-actions">
+        {canOperate && device.enabled && <button type="button" className="soft-button" onClick={() => void pollNow()} disabled={!!busy}>{busy === "poll" ? <LoaderCircle size={14} className="spin" /> : <Activity size={14} />} Poll now</button>}
+        {canManage && <button type="button" className="soft-button" onClick={onEdit} disabled={!!busy}><Pencil size={14} /> Edit</button>}
+        {canManage && <button type="button" className="soft-button" onClick={() => void setEnabled(!device.enabled)} disabled={!!busy}>{device.enabled ? <><PauseCircle size={14} /> Pause</> : <><Play size={14} /> Resume</>}</button>}
+        {canManage && <button type="button" className="soft-button danger-action" onClick={remove} disabled={!!busy}><Trash2 size={14} /> Delete</button>}
+        <button type="button" className="icon-button small" aria-label="Close device details" onClick={onClose}><X size={14} /></button>
+      </div>
+    </div>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    {notice && <div className="nms-notice" role="status">{notice}</div>}
+    {device.lastError && device.state !== "UP" && <div className="nms-last-error"><AlertTriangle size={13} /> {device.lastError}</div>}
+
+    <AlarmsPanel active={alarms} now={now} canOperate={canOperate} onChanged={onAlarmsChanged} onOpenDevice={(id, interfaceId) => (id === device.id ? (interfaceId ? showGraph(device.interfaces.find((i) => i.id === interfaceId) ?? device.interfaces[0]) : undefined) : onOpenDevice(id))} deviceId={device.id} compact />
+
+    <dl className="nms-facts">
+      <div><dt>Management address</dt><dd className="nms-mono">{device.managementIp}{device.snmpVersion ? `:${device.snmpPort}` : ""}</dd></div>
+      <div><dt>Checked by</dt><dd>{[device.pingEnabled ? "ping" : null, device.snmpCredentialHint ?? null].filter(Boolean).join(" + ") || "—"} · every {device.pollIntervalSec} s</dd></div>
+      <div><dt>Last checked</dt><dd>{since(device.lastPolledAt, now)}{device.lastSeenAt && device.state !== "UP" ? ` · last answered ${since(device.lastSeenAt, now)}` : ""}</dd></div>
+      <div><dt>Uptime</dt><dd>{device.state === "UP" || device.state === "DEGRADED" ? formatDuration(device.uptimeSeconds) : "—"}</dd></div>
+      {hasLoad && <div><dt>CPU / memory</dt><dd>{pct(device.cpuPct)}{device.cpuMaxPct !== null && device.cpuMaxPct - (device.cpuPct ?? 0) >= 15 ? ` (busiest processor ${pct(device.cpuMaxPct)})` : ""} / {pct(device.memoryPct)}</dd></div>}
+      {temps.length > 0 && <div><dt>Temperature</dt><dd>{temps.map((s) => `${sensorLabel(s.name)} ${s.value} °C`).join(" · ")}</dd></div>}
+      {device.diskPct !== null && <div><dt>Storage</dt><dd>{pct(device.diskPct)} in use</dd></div>}
+      {otherSensors.length > 0 && <div className="nms-fact-wide"><dt>Other sensors</dt><dd>{otherSensors.map((s) => `${sensorLabel(s.name)} ${sensorValue(s)}`).join(" · ")} <small className="nms-sub">(units not yet confirmed on this model)</small></dd></div>}
+      <div><dt>Ports</dt><dd>{counts.OPTICAL} optical · {counts.ELECTRICAL} electrical{counts.UNKNOWN ? ` · ${counts.UNKNOWN} not identified` : ""}{counts.VIRTUAL ? ` · ${counts.VIRTUAL} virtual` : ""}</dd></div>
+      <div><dt>Site</dt><dd>{device.siteAsset ? `${device.siteAsset.name} (${device.siteAsset.code})` : "—"}</dd></div>
+      <div><dt>Upstream device</dt><dd>{device.parent ? <button type="button" className="text-action" onClick={() => onOpenDevice(device.parent!.id)}>{device.parent.name}</button> : "—"}</dd></div>
+      {device.children.length > 0 && <div><dt>Downstream</dt><dd>{device.children.map((c, i) => <span key={c.id}>{i > 0 && ", "}<button type="button" className="text-action" onClick={() => onOpenDevice(c.id)}>{c.name}</button></span>)}</dd></div>}
+      {device.sysDescr && <div className="nms-fact-wide"><dt>Reported by the device</dt><dd>{device.sysName ? <strong>{device.sysName}: </strong> : null}{device.sysDescr}</dd></div>}
+    </dl>
+
+    <div className="ops-panel-heading nms-if-heading">
+      <div><span className="eyebrow">INTERFACES</span><h2>{present.filter((i) => i.operStatus === "up" && effectiveMedia(i) !== "VIRTUAL").length} of {present.filter((i) => effectiveMedia(i) !== "VIRTUAL").length} physical ports up</h2></div>
+    </div>
+    {device.interfaces.length > 0 && <div className="nms-media-filter" role="group" aria-label="Port type">
+      {MEDIA_FILTERS.map((f) => {
+        const n = f.key === "ALL" ? present.length : f.key === "PHYSICAL" ? present.length - counts.VIRTUAL : counts[f.key as Media];
+        return <button type="button" key={f.key} className={`nms-chip ${mediaFilter === f.key ? "active" : ""}`} aria-pressed={mediaFilter === f.key} onClick={() => setMediaFilter(f.key)}>
+          {f.key !== "ALL" && f.key !== "PHYSICAL" && <MediaGlyph media={f.key as Media} />}{f.label} <span>{n}</span>
+        </button>;
+      })}
+      {(hiddenDisabled > 0 || showDisabled) && <button type="button" className="text-action ops-panel-link" onClick={() => setShowDisabled((v) => !v)}>{showDisabled ? "Hide disabled ports" : `Show ${hiddenDisabled} disabled`}</button>}
+    </div>}
+    {!device.interfaces.length ? <div className="ops-empty">{device.snmpVersion ? "No interfaces read yet. They appear after the first successful SNMP poll." : "Interfaces need SNMP. This device is checked by ping only."}</div>
+      : !listed.length ? <div className="ops-empty">No ports of this type.</div>
+      : <div className="table-wrap"><table className="data-table nms-if-table">
+        <thead><tr><th>Status</th><th>Interface</th><th>Type</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th>Utilisation</th><th className="num">Errors/min</th>{hasOptics && <th>Light (rx / tx)</th>}<th>Changed</th><th>History</th></tr></thead>
+        <tbody>{listed.map((item) => {
+          const up = item.operStatus === "up";
+          const status = item.adminStatus === "down" ? "disabled" : item.operStatus;
+          const media = effectiveMedia(item);
+          const utilisation = up && item.speedMbps ? Math.max(item.inBps ?? 0, item.outBps ?? 0) / (item.speedMbps * 1_000_000) : null;
+          return <tr key={item.id} className={graphInterface?.id === item.id ? "selected" : ""}>
+            <td><span className={`nms-if-status nms-if-${up ? "up" : item.adminStatus === "down" ? "off" : "down"}`}>{up ? <CheckCircle2 size={11} aria-hidden /> : item.adminStatus === "down" ? <PauseCircle size={11} aria-hidden /> : <XCircle size={11} aria-hidden />}{status}</span></td>
+            <td><strong className="nms-name">{item.name}</strong>{item.alias && <small className="nms-sub">{item.alias}</small>}</td>
+            <td>
+              {editingMedia === item.id && canOperate
+                ? <select className="select-input compact" autoFocus value={item.mediaOverride ?? ""} aria-label={`Port type for ${item.name}`} disabled={busy === item.id}
+                    onChange={(e) => { void patchInterface(item, { mediaOverride: e.target.value || null }).then(() => setEditingMedia(null)); }} onBlur={() => setEditingMedia(null)}>
+                    <option value="">Automatic ({MEDIA_LABEL[item.media]})</option>
+                    <option value="OPTICAL">Optical</option><option value="ELECTRICAL">Electrical</option><option value="VIRTUAL">Virtual</option>
+                  </select>
+                : <span className="nms-media-cell">
+                    <MediaBadge item={item} />
+                    {canOperate && <button type="button" className="text-action nms-media-edit" onClick={() => setEditingMedia(item.id)} aria-label={`Correct the port type of ${item.name}`}>Change</button>}
+                  </span>}
+            </td>
+            <td className="num">{speedLabel(item.speedMbps)}</td>
+            <td className="num">{up ? formatBps(item.inBps) : "—"}</td>
+            <td className="num">{up ? formatBps(item.outBps) : "—"}</td>
+            <td>{media === "VIRTUAL" ? <span className="nms-util nms-util-empty">—</span> : <UtilisationBar value={utilisation} label={item.speedMbps ? `Busiest direction as a share of ${speedLabel(item.speedMbps)}` : undefined} />}</td>
+            <td className="num">{item.inErrorsPerMin === null && item.outErrorsPerMin === null ? "—" : ((item.inErrorsPerMin ?? 0) + (item.outErrorsPerMin ?? 0)).toFixed(0)}</td>
+            {hasOptics && <td>{item.optics ? <LightCell optics={item.optics} active={lightInterface?.id === item.id} onGraph={() => showLight(item)} /> : <span className="nms-sub">—</span>}</td>}
+            <td>{item.lastChangeAt ? since(item.lastChangeAt, now) : "—"}</td>
+            <td><span className="nms-history">
+              {canOperate ? <label className="nms-switch"><input type="checkbox" checked={item.monitored} disabled={busy === item.id} onChange={() => void toggleMonitored(item)} /> <span>{item.monitored ? "Kept" : "Off"}</span></label> : <span>{item.monitored ? "Kept" : "Off"}</span>}
+              {item.monitored && <button type="button" className="text-action" onClick={() => showGraph(item)} aria-pressed={graphInterface?.id === item.id}>Graph</button>}
+            </span></td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+    {canOperate && device.interfaces.length > 0 && !device.interfaces.some((i) => i.monitored) && <p className="nms-hint">Turn on history for uplinks and other important ports to keep traffic graphs: every reading for 48 hours, then hourly averages for 90 days and daily averages for 2 years. Ports with history also appear in the availability report.</p>}
+
+    {(hasLoad || device.pingEnabled || graphInterface || lightInterface || temps.length > 0) && <div className="nms-graphs" ref={graphRef}>
+      <div className="nms-range" role="group" aria-label="Time range for all graphs">
+        <span className="eyebrow">GRAPHS</span>
+        {RANGES.map((h) => <button type="button" key={h} className={`nms-chip ${hours === h ? "active" : ""}`} aria-pressed={hours === h} onClick={() => setHours(h)}>{rangeLabel(h)}</button>)}
+      </div>
+      {graphInterface && <TimeSeriesChart key={graphInterface.id} deviceId={device.id} interfaceId={graphInterface.id} mode="mirror"
+        title={`${graphInterface.name}${graphInterface.alias ? ` · ${graphInterface.alias}` : ""}`} eyebrow={`TRAFFIC · ${MEDIA_LABEL[effectiveMedia(graphInterface)].toUpperCase()}`} hours={hours} reloadKey={reloadKey}
+        series={[{ key: "in", label: "In", metric: "inBps", tone: "a" }, { key: "out", label: "Out", metric: "outBps", tone: "b" }]} format={formatBps}
+        capacity={graphInterface.speedMbps ? graphInterface.speedMbps * 1_000_000 : null} />}
+      {lightInterface && <TimeSeriesChart key={`light-${lightInterface.id}`} deviceId={device.id} interfaceId={lightInterface.id} autoRange
+        title={`${lightInterface.name}${lightInterface.alias ? ` · ${lightInterface.alias}` : ""}`} eyebrow={`LIGHT · ${lightInterface.optics?.part ?? "SFP"}${lightInterface.optics?.wavelengthNm ? ` · ${lightInterface.optics.wavelengthNm} nm` : ""}`} hours={hours} reloadKey={reloadKey}
+        series={[{ key: "rx", label: "Received", metric: "rxDbm", tone: "a" }, { key: "tx", label: "Sent", metric: "txDbm", tone: "b" }]} format={(v) => `${v.toFixed(1)} dBm`} lowIsBad />}
+      {temps.length > 0 && <TimeSeriesChart deviceId={device.id} title="Temperature (hottest sensor)" eyebrow="HEALTH" hours={hours} reloadKey={reloadKey}
+        series={[{ key: "temp", label: "Temperature", metric: "temperatureC", tone: "a" }]} format={(v) => `${Math.round(v)} °C`} />}
+      {hasLoad && <TimeSeriesChart deviceId={device.id} title="CPU and memory" eyebrow="LOAD" hours={hours} reloadKey={reloadKey} fixedMax={100}
+        series={[{ key: "cpu", label: "CPU", metric: "cpuPct", tone: "a" }, { key: "memory", label: "Memory", metric: "memoryPct", tone: "b" }]} format={(v) => `${Math.round(v)} %`} />}
+      {device.pingEnabled && <TimeSeriesChart deviceId={device.id} title="Response time" eyebrow="PING" hours={hours} reloadKey={reloadKey}
+        series={[{ key: "rtt", label: "Response time", metric: "rttMs", tone: "a" }]} format={(v) => `${v.toFixed(v < 10 ? 1 : 0)} ms`} />}
+    </div>}
+  </section>;
+}
+
+type Media = "OPTICAL" | "ELECTRICAL" | "VIRTUAL" | "UNKNOWN";
+const MEDIA_LABEL: Record<string, string> = { OPTICAL: "Optical", ELECTRICAL: "Electrical", VIRTUAL: "Virtual", UNKNOWN: "Not identified" };
+const SOURCE_LABEL: Record<string, string> = { TRANSCEIVER: "reported by the transceiver", IF_TYPE: "from the interface type", NAME: "from the port name" };
+const effectiveMedia = (i: { media: string; mediaOverride: string | null }) => (i.mediaOverride ?? i.media) as Media;
+
+function MediaBadge({ item }: { item: Pick<Interface, "media" | "mediaSource" | "mediaDetail" | "mediaOverride"> }) {
+  const media = effectiveMedia(item);
+  const how = item.mediaOverride ? "set by NOC staff" : item.mediaSource ? SOURCE_LABEL[item.mediaSource] : "could not be determined";
+  return <span className={`nms-media nms-media-${media.toLowerCase()}`} title={`${MEDIA_LABEL[media]}${item.mediaDetail ? ` · ${item.mediaDetail}` : ""} (${how})`}>
+    <MediaGlyph media={media} />{MEDIA_LABEL[media]}
+    {(item.mediaDetail || item.mediaOverride) && <small>{item.mediaOverride ? "corrected" : item.mediaDetail}</small>}
+  </span>;
+}
+
+/** Small line glyphs: optical = fibre end with light, electrical = RJ45 socket, virtual = dashed box. */
+function MediaGlyph({ media }: { media: Media }) {
+  const common = { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+  if (media === "OPTICAL") return <svg {...common}><path d="M2 8h6" /><circle cx="10" cy="8" r="2" /><path d="M13.2 5.2l1.3-1.3M14 8h1.5M13.2 10.8l1.3 1.3" /></svg>;
+  if (media === "ELECTRICAL") return <svg {...common}><path d="M3 4h10v7h-2.5v2h-5v-2H3z" /><path d="M6 6.5v1.5M8 6.5v1.5M10 6.5v1.5" /></svg>;
+  if (media === "VIRTUAL") return <svg {...common}><rect x="3" y="3" width="10" height="10" rx="2" strokeDasharray="2 2" /></svg>;
+  return <svg {...common}><circle cx="8" cy="8" r="5.5" /><path d="M8 10.8v.2M6.6 6.4a1.5 1.5 0 1 1 2 1.4c-.4.2-.6.5-.6.9" /></svg>;
+}
+
+/** RouterOS sensor names ("cpu-temperature", "fan1-speed") as words. */
+function sensorLabel(name: string) {
+  const words = name.replace(/-/g, " ").replace(/\bcpu\b/i, "CPU").replace(/\bpsu(\d*)\b/i, "PSU $1").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+function sensorValue(s: Sensor) {
+  return s.unit === "C" ? `${s.value} °C` : s.unit === "rpm" ? `${s.value} rpm` : s.unit === "V" || s.unit === "A" || s.unit === "W" ? `${s.value} ${s.unit}` : `code ${s.value}`;
+}
+
+/** Received / sent light of an SFP, with the module details on hover. */
+function LightCell({ optics: o, active, onGraph }: { optics: Optics; active: boolean; onGraph: () => void }) {
+  const details = [o.vendor, o.part, o.wavelengthNm ? `${o.wavelengthNm} nm` : null, o.temperatureC !== null ? `${o.temperatureC} °C` : null, o.voltageV !== null ? `${o.voltageV} V` : null, o.biasMa !== null ? `bias ${o.biasMa} mA` : null, o.serial ? `serial ${o.serial}` : null].filter(Boolean).join(" · ");
+  return <span className="nms-light" title={details}>
+    {o.rxLoss ? <span className="nms-light-loss"><XCircle size={11} aria-hidden /> no light</span> : <span className="nms-mono">{o.rxDbm !== null ? o.rxDbm.toFixed(1) : "—"}</span>}
+    <span className="nms-sub"> / {o.txFault ? "tx fault" : o.txDbm !== null ? `${o.txDbm.toFixed(1)} dBm` : "—"}</span>
+    <button type="button" className="text-action" aria-pressed={active} onClick={onGraph}>Graph</button>
+  </span>;
+}
+
+// ---------------------------------------------------------------------------
+// Forms (administrators)
+// ---------------------------------------------------------------------------
+
+type SnmpMode = "none" | "V2C" | "V3";
+
+function DeviceForm({ device, devices, sites, onClose, onSaved }: { device: Device | null; devices: Device[]; sites: NetworkAsset[]; onClose: () => void; onSaved: (id: string) => Promise<void> }) {
+  const editing = device !== null;
+  const [name, setName] = useState(device?.name ?? "");
+  const [kind, setKind] = useState<Kind>(device?.kind ?? "ROUTER");
+  const [vendor, setVendor] = useState(device?.vendor ?? "");
+  const [model, setModel] = useState(device?.model ?? "");
+  const [ip, setIp] = useState(device?.managementIp ?? "");
+  const [pingEnabled, setPingEnabled] = useState(device?.pingEnabled ?? true);
+  const [interval, setIntervalSec] = useState(device?.pollIntervalSec ?? 60);
+  const [siteId, setSiteId] = useState(device?.siteAssetId ?? "");
+  const [parentId, setParentId] = useState(device?.parentId ?? "");
+  const [snmpMode, setSnmpMode] = useState<SnmpMode>(device?.snmpVersion ?? "V2C");
+  const [changeCredentials, setChangeCredentials] = useState(!editing || !device?.snmpVersion);
+  const [port, setPort] = useState(device?.snmpPort ?? 161);
+  const [community, setCommunity] = useState("");
+  const [v3, setV3] = useState({ username: "", securityLevel: "authPriv", authProtocol: "sha256", authKey: "", privProtocol: "aes", privKey: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const siteOptions = useMemo(() => sites.filter((s) => s.type !== "CABLE").sort((a, b) => (a.type === "POP" ? -1 : 0) - (b.type === "POP" ? -1 : 0) || a.name.localeCompare(b.name)), [sites]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    const snmp = snmpMode === "none" ? null
+      : snmpMode === "V2C" ? { version: "V2C", community }
+      : { version: "V3", username: v3.username, securityLevel: v3.securityLevel,
+        ...(v3.securityLevel !== "noAuthNoPriv" ? { authProtocol: v3.authProtocol, authKey: v3.authKey } : {}),
+        ...(v3.securityLevel === "authPriv" ? { privProtocol: v3.privProtocol, privKey: v3.privKey } : {}) };
+    const sameMode = editing && (device!.snmpVersion ?? "none") === snmpMode;
+    const body = {
+      name, kind, vendor: vendor || null, model: model || null, managementIp: ip, pingEnabled, pollIntervalSec: interval,
+      siteAssetId: siteId || null, parentId: parentId || null, snmpPort: port,
+      // On edit, credentials are only sent when changed; omitting them keeps the stored ones.
+      ...(!editing || !sameMode || changeCredentials ? { snmp } : {}),
+    };
+    try {
+      const saved = await api<{ id: string }>(editing ? `/api/nms/devices/${device!.id}` : "/api/nms/devices", { method: editing ? "PATCH" : "POST", body: JSON.stringify(body) });
+      await onSaved(saved.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to save the device.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const credentialsNeeded = snmpMode !== "none" && (!editing || changeCredentials || (device!.snmpVersion ?? "none") !== snmpMode);
+  return <form className="panel ops-panel nms-form" onSubmit={submit}>
+    <div className="ops-panel-heading"><div><span className="eyebrow">{editing ? "EDIT DEVICE" : "NEW DEVICE"}</span><h2>{editing ? device!.name : "Add a device"}</h2></div>
+      <button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+    <div className="nms-form-grid">
+      <label><span className="field-label">Name</span><input className="text-input" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="core-rtr-1" /></label>
+      <label><span className="field-label">Type</span><select className="select-input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select></label>
+      <label><span className="field-label">Management address (IPv4)</span><input className="text-input nms-mono" required value={ip} onChange={(e) => setIp(e.target.value)} placeholder="10.20.0.1" inputMode="decimal" /></label>
+      <label><span className="field-label">Check every</span><select className="select-input" value={interval} onChange={(e) => setIntervalSec(Number(e.target.value))}>{[30, 60, 120, 300, 600].map((s) => <option key={s} value={s}>{s < 60 ? `${s} seconds` : `${s / 60} minute${s === 60 ? "" : "s"}`}</option>)}</select></label>
+      <label><span className="field-label">Vendor (optional)</span><input className="text-input" maxLength={60} value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Huawei, ZTE, MikroTik…" /></label>
+      <label><span className="field-label">Model (optional)</span><input className="text-input" maxLength={60} value={model} onChange={(e) => setModel(e.target.value)} /></label>
+      <label><span className="field-label">Site (optional)</span><select className="select-input" value={siteId} onChange={(e) => setSiteId(e.target.value)}><option value="">Not recorded</option>{siteOptions.map((s) => <option key={s.id} value={s.id}>{s.type} · {s.name} ({s.code})</option>)}</select></label>
+      <label><span className="field-label">Upstream device (optional)</span><select className="select-input" value={parentId} onChange={(e) => setParentId(e.target.value)}><option value="">None</option>{devices.filter((d) => d.id !== device?.id).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    </div>
+    <fieldset className="nms-fieldset">
+      <legend className="field-label">How to check it</legend>
+      <label className="nms-check"><input type="checkbox" checked={pingEnabled} onChange={(e) => setPingEnabled(e.target.checked)} /> Ping</label>
+      <div className="nms-form-grid">
+        <label><span className="field-label">SNMP (read-only)</span><select className="select-input" value={snmpMode} onChange={(e) => setSnmpMode(e.target.value as SnmpMode)}>
+          <option value="V2C">SNMP v2c</option><option value="V3">SNMP v3</option><option value="none">No SNMP (ping only)</option>
+        </select></label>
+        {snmpMode !== "none" && <label><span className="field-label">SNMP port</span><input className="text-input" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} /></label>}
+      </div>
+      {editing && device!.snmpVersion && (device!.snmpVersion === snmpMode) && <label className="nms-check"><input type="checkbox" checked={changeCredentials} onChange={(e) => setChangeCredentials(e.target.checked)} /> Replace the saved credentials ({device!.snmpCredentialHint})</label>}
+      {credentialsNeeded && snmpMode === "V2C" && <label><span className="field-label">Community</span><input className="text-input" type="password" autoComplete="off" required value={community} onChange={(e) => setCommunity(e.target.value)} /></label>}
+      {credentialsNeeded && snmpMode === "V3" && <div className="nms-form-grid">
+        <label><span className="field-label">User</span><input className="text-input" required autoComplete="off" value={v3.username} onChange={(e) => setV3({ ...v3, username: e.target.value })} /></label>
+        <label><span className="field-label">Security level</span><select className="select-input" value={v3.securityLevel} onChange={(e) => setV3({ ...v3, securityLevel: e.target.value })}><option value="authPriv">Authentication and encryption</option><option value="authNoPriv">Authentication only</option><option value="noAuthNoPriv">Neither</option></select></label>
+        {v3.securityLevel !== "noAuthNoPriv" && <>
+          <label><span className="field-label">Authentication</span><select className="select-input" value={v3.authProtocol} onChange={(e) => setV3({ ...v3, authProtocol: e.target.value })}>{["sha256", "sha512", "sha384", "sha224", "sha", "md5"].map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select></label>
+          <label><span className="field-label">Authentication key</span><input className="text-input" type="password" autoComplete="off" required minLength={8} value={v3.authKey} onChange={(e) => setV3({ ...v3, authKey: e.target.value })} /></label>
+        </>}
+        {v3.securityLevel === "authPriv" && <>
+          <label><span className="field-label">Encryption</span><select className="select-input" value={v3.privProtocol} onChange={(e) => setV3({ ...v3, privProtocol: e.target.value })}>{[["aes", "AES-128"], ["aes256b", "AES-256 (Blumenthal)"], ["aes256r", "AES-256 (Reeder)"], ["des", "DES"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label><span className="field-label">Encryption key</span><input className="text-input" type="password" autoComplete="off" required minLength={8} value={v3.privKey} onChange={(e) => setV3({ ...v3, privKey: e.target.value })} /></label>
+        </>}
+      </div>}
+      <p className="nms-hint">Credentials are stored encrypted and are never shown again. The NMS only reads from devices; use a read-only SNMP view.</p>
+    </fieldset>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="nms-form-actions">
+      <button type="submit" className="primary-button" disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : null} {editing ? "Save changes" : "Add device"}</button>
+      <button type="button" className="soft-button" onClick={onClose} disabled={busy}>Cancel</button>
+    </div>
+  </form>;
+}
+
+type Thresholds = { holdSeconds: number; utilizationPct: number; errorsPerMin: number; cpuAvgPct: number; cpuCorePct: number; memoryPct: number; temperatureC: number; sfpTemperatureC: number; rxLowDbm: number; diskPct: number };
+const LIMIT_FIELDS: Array<{ key: keyof Thresholds; label: string; unit: string; min: number; max: number }> = [
+  { key: "utilizationPct", label: "Port utilisation", unit: "%", min: 1, max: 100 },
+  { key: "cpuAvgPct", label: "CPU average", unit: "%", min: 1, max: 100 },
+  { key: "cpuCorePct", label: "Busiest processor", unit: "%", min: 1, max: 100 },
+  { key: "memoryPct", label: "Memory", unit: "%", min: 1, max: 100 },
+  { key: "errorsPerMin", label: "Port errors", unit: "per min", min: 0, max: 1_000_000 },
+  { key: "temperatureC", label: "Device temperature", unit: "°C", min: 20, max: 130 },
+  { key: "sfpTemperatureC", label: "SFP temperature", unit: "°C", min: 20, max: 130 },
+  { key: "rxLowDbm", label: "Low light on SFP, at or below", unit: "dBm", min: -40, max: 5 },
+  { key: "diskPct", label: "Storage", unit: "%", min: 1, max: 100 },
+];
+
+function SettingsForm({ initial, thresholds, onClose, onSaved }: { initial: string[]; thresholds: Thresholds | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [text, setText] = useState(initial.join("\n"));
+  const [limits, setLimits] = useState<Thresholds | null>(thresholds);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      await api("/api/nms/settings", { method: "PUT", body: JSON.stringify({
+        allowedNetworks: text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean),
+        ...(limits ? { thresholds: {
+          utilizationPct: limits.utilizationPct, cpuAvgPct: limits.cpuAvgPct, cpuCorePct: limits.cpuCorePct, memoryPct: limits.memoryPct, errorsPerMin: limits.errorsPerMin, holdSeconds: limits.holdSeconds,
+          // Each clear level follows its limit, so an alarm can always clear.
+          temperatureC: limits.temperatureC, temperatureClearC: Math.max(20, limits.temperatureC - 5),
+          sfpTemperatureC: limits.sfpTemperatureC, sfpTemperatureClearC: Math.max(20, limits.sfpTemperatureC - 5),
+          rxLowDbm: limits.rxLowDbm, rxLowClearDbm: Math.min(5, limits.rxLowDbm + 1),
+          diskPct: limits.diskPct, diskClearPct: Math.max(1, limits.diskPct - 5),
+        } } : {}),
+      }) });
+      await onSaved();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save."); } finally { setBusy(false); }
+  }
+  return <form className="panel ops-panel nms-form" onSubmit={submit}>
+    <div className="ops-panel-heading"><div><span className="eyebrow">SETTINGS</span><h2>Monitoring settings</h2></div>
+      <button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+    <p className="nms-hint">The poller only contacts devices inside these networks, so the device list cannot be used to probe other networks. One per line, e.g. <code>10.20.0.0/16</code>. Nothing wider than /8.</p>
+    <textarea className="text-input nms-mono" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={"10.20.0.0/16\n172.16.10.0/24"} aria-label="Allowed management networks" />
+    {limits && <fieldset className="nms-fieldset">
+      <legend className="field-label">Alarm limits</legend>
+      <p className="nms-hint">An alarm opens when a value stays at or above its limit for the hold time, and clears a little below it. Utilisation and error limits apply to ports that keep history; light and SFP temperature apply to every SFP that reports them.</p>
+      <div className="nms-form-grid nms-limits">
+        {LIMIT_FIELDS.map((field) => <label key={field.key}><span className="field-label">{field.label} ({field.unit})</span>
+          <input className="text-input" type="number" min={field.min} max={field.max} required value={limits[field.key]} onChange={(e) => setLimits({ ...limits, [field.key]: Number(e.target.value) })} /></label>)}
+        <label><span className="field-label">Hold time (minutes)</span>
+          <input className="text-input" type="number" min={0} max={60} required value={Math.round(limits.holdSeconds / 60)} onChange={(e) => setLimits({ ...limits, holdSeconds: Number(e.target.value) * 60 })} /></label>
+      </div>
+    </fieldset>}
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="nms-form-actions">
+      <button type="submit" className="primary-button" disabled={busy}>{busy && <LoaderCircle size={14} className="spin" />} Save networks</button>
+      <button type="button" className="soft-button" onClick={onClose} disabled={busy}>Cancel</button>
+    </div>
+  </form>;
+}
+
+function ImportForm({ onClose, onImported }: { onClose: () => void; onImported: () => Promise<void> }) {
+  const [csv, setCsv] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [issues, setIssues] = useState<Array<{ row: number; message: string }>>([]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setIssues([]);
+    try {
+      await api("/api/nms/devices/import", { method: "POST", body: JSON.stringify({ csv }) });
+      await onImported();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Import failed.");
+      setIssues((e as { issues?: Array<{ row: number; message: string }> }).issues ?? []);
+    } finally { setBusy(false); }
+  }
+  return <form className="panel ops-panel nms-form" onSubmit={submit}>
+    <div className="ops-panel-heading"><div><span className="eyebrow">BULK ADD</span><h2>Import devices from CSV</h2></div>
+      <button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+    <p className="nms-hint">Required columns: <code>name</code>, <code>kind</code> (router, switch, olt, other) and <code>ip</code>. Optional: ping, snmp (v2c, v3, none), community, SNMPv3 fields, vendor, model, site (asset code), parent (device name) and poll_seconds. Nothing is imported if any row has a problem. <a className="text-action" href="/api/nms/devices/import" download><Download size={12} /> Download template</a></p>
+    <label className="soft-button nms-file"><Upload size={14} /> {fileName || "Choose CSV file"}<input type="file" accept=".csv,text/csv" onChange={(e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      setFileName(file.name);
+      void file.text().then(setCsv);
+    }} /></label>
+    <textarea className="text-input nms-mono" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="name,kind,ip,snmp,community" aria-label="CSV content" />
+    {error && <div className="form-error" role="alert">{error}</div>}
+    {issues.length > 0 && <ul className="nms-issues">{issues.map((i, n) => <li key={n}><strong>Row {i.row}</strong> {i.message}</li>)}</ul>}
+    <div className="nms-form-actions">
+      <button type="submit" className="primary-button" disabled={busy || !csv.trim()}>{busy && <LoaderCircle size={14} className="spin" />} Import</button>
+      <button type="button" className="soft-button" onClick={onClose} disabled={busy}>Cancel</button>
+    </div>
+  </form>;
+}

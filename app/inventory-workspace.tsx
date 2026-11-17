@@ -1,0 +1,322 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, Plus, RefreshCw, Warehouse } from "lucide-react";
+
+type Balance = { id: string; quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
+type InventoryItem = {
+  id: string; sku: string; name: string; category: string; unit: string; description: string | null;
+  serialized: boolean; trackLot: boolean; reorderLevel: string; isActive: boolean; balances: Balance[];
+};
+type Location = { id: string; code: string; name: string; type: string; isActive: boolean; popAsset: { id: string; code: string; name: string } | null };
+type Pop = { id: string; code: string; name: string };
+type Reference = { id: string; title?: string; name?: string; code?: string; status?: string; asset?: { code: string } | null };
+type Movement = {
+  id: string; type: string; quantity: string; serialNumber: string | null; lotCode: string | null; notes: string | null; createdAt: string;
+  item: { sku: string; name: string; unit: string }; fromLocation: { code: string; name: string } | null;
+  toLocation: { code: string; name: string } | null; actor: { displayName: string } | null;
+  incident: { title: string } | null; survey: { title: string } | null; project: { code: string; name: string } | null;
+};
+type Reservation = {
+  id: string; quantity: string; serialNumber: string | null; lotCode: string | null; createdAt: string;
+  item: { sku: string; name: string; unit: string }; location: { code: string; name: string };
+  reservedBy: { displayName: string }; incident: { title: string } | null; survey: { title: string } | null; project: { code: string; name: string } | null;
+};
+type InventoryData = {
+  canManage: boolean; canIssue: boolean; items: InventoryItem[]; locations: Location[]; movements: Movement[];
+  reservations: Reservation[]; projects: Reference[]; incidents: Reference[]; surveys: Reference[]; pops: Pop[];
+};
+type MovementMode = "RECEIPT" | "TRANSFER" | "ISSUE" | "RETURN" | "ADJUSTMENT" | "RESERVE";
+
+const movementLabels: Record<string, string> = {
+  RECEIPT: "Receipt", TRANSFER: "Transfer", ISSUE: "Issue", RETURN: "Return", ADJUSTMENT: "Adjustment",
+};
+const locationTypes = ["WAREHOUSE", "FIELD_STORE", "POP", "OTHER"];
+const numberValue = (value: string) => Number(value || 0);
+const dateLabel = (value: string) => new Date(value).toLocaleString();
+
+export function InventoryWorkspace() {
+  const [data, setData] = useState<InventoryData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<MovementMode>("RECEIPT");
+  const [selectedItemId, setSelectedItemId] = useState("");
+  const [locationType, setLocationType] = useState("WAREHOUSE");
+  const [adjustmentDirection, setAdjustmentDirection] = useState("INCREASE");
+  const [quantity, setQuantity] = useState("");
+
+  const reload = useCallback(async () => {
+    const response = await fetch("/api/inventory");
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Unable to load inventory.");
+    setData(result);
+    setSelectedItemId((current) => result.items.some((item: InventoryItem) => item.id === current)
+      ? current
+      : result.items.find((item: InventoryItem) => item.isActive)?.id ?? "");
+  }, []);
+
+  useEffect(() => {
+    reload().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load inventory."))
+      .finally(() => setLoading(false));
+  }, [reload]);
+
+  const activeItems = useMemo(() => data?.items.filter((item) => item.isActive) ?? [], [data]);
+  const activeLocations = useMemo(() => data?.locations.filter((location) => location.isActive) ?? [], [data]);
+  const selectedItem = activeItems.find((item) => item.id === selectedItemId);
+  const stockTotals = useMemo(() => (data?.items ?? []).map((item) => {
+    const quantity = item.balances.reduce((total, balance) => total + numberValue(balance.quantity), 0);
+    const reserved = item.balances.reduce((total, balance) => total + numberValue(balance.reservedQuantity), 0);
+    const available = item.balances.reduce((total, balance) => total + numberValue(balance.availableQuantity), 0);
+    return { item, quantity, reserved, available, low: numberValue(item.reorderLevel) > 0 && available <= numberValue(item.reorderLevel) };
+  }), [data]);
+  const lowStockCount = stockTotals.filter(({ low }) => low).length;
+  const totalUnits = stockTotals.reduce((total, entry) => total + entry.quantity, 0);
+
+  async function post(payload: Record<string, unknown>, successMessage: string) {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Inventory update failed.");
+      await reload();
+      setNotice(successMessage);
+      window.setTimeout(() => setNotice(""), 3500);
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Inventory update failed.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const saved = await post({
+      action: "CREATE_ITEM",
+      sku: form.get("sku"),
+      name: form.get("name"),
+      category: form.get("category"),
+      unit: form.get("unit"),
+      description: form.get("description"),
+      serialized: form.get("serialized") === "on",
+      trackLot: form.get("trackLot") === "on",
+      reorderLevel: form.get("reorderLevel") || "0",
+    }, "Inventory item created.");
+    if (saved) formElement.reset();
+  }
+
+  async function createLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const saved = await post({
+      action: "CREATE_LOCATION",
+      code: form.get("code"),
+      name: form.get("name"),
+      type: form.get("type"),
+      popAssetId: form.get("popAssetId") || null,
+    }, "Stock location created.");
+    if (saved) formElement.reset();
+  }
+
+  async function createStockAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const item = activeItems.find((entry) => entry.id === form.get("itemId"));
+    if (!item) {
+      setError("Select an active inventory item.");
+      return;
+    }
+    const type = String(form.get("mode")) as MovementMode;
+    const quantity = item.serialized ? "1" : String(form.get("quantity") || "");
+    const refs = {
+      incidentId: String(form.get("incidentId") || "") || null,
+      surveyId: String(form.get("surveyId") || "") || null,
+      projectId: String(form.get("projectId") || "") || null,
+      serialNumber: String(form.get("serialNumber") || "").trim() || null,
+      lotCode: String(form.get("lotCode") || "").trim() || null,
+      notes: String(form.get("notes") || "").trim() || null,
+    };
+    const payload = type === "RESERVE"
+      ? {
+        action: "RESERVE",
+        itemId: item.id,
+        locationId: form.get("locationId"),
+        quantity,
+        ...refs,
+      }
+      : {
+        action: "MOVEMENT",
+        itemId: item.id,
+        type,
+        quantity,
+        fromLocationId: type === "TRANSFER" || type === "ISSUE" || type === "ADJUSTMENT" && form.get("adjustmentDirection") === "DECREASE"
+          ? form.get("fromLocationId") : null,
+        toLocationId: type === "RECEIPT" || type === "RETURN" || type === "TRANSFER" || type === "ADJUSTMENT" && form.get("adjustmentDirection") === "INCREASE"
+          ? form.get("toLocationId") : null,
+        ...refs,
+      };
+    const label = type === "RESERVE" ? "Stock reserved." : `${movementLabels[type]} recorded.`;
+    const saved = await post(payload, label);
+    if (saved) {
+      formElement.reset();
+      setSelectedItemId(item.id);
+      setQuantity(item.serialized ? "1" : "");
+    }
+  }
+
+  async function handleReservation(reservationId: string, operation: "ISSUE" | "RELEASE") {
+    const success = await post({ action: "RESERVATION_ACTION", reservationId, operation },
+      operation === "ISSUE" ? "Reserved stock issued." : "Reservation released.");
+    if (success) setError("");
+  }
+
+  const manager = data?.canManage ?? false;
+  const isReserve = mode === "RESERVE";
+  const showSource = mode === "TRANSFER" || mode === "ISSUE" || mode === "ADJUSTMENT" && adjustmentDirection === "DECREASE";
+  const showDestination = mode === "RECEIPT" || mode === "RETURN" || mode === "TRANSFER" || mode === "ADJUSTMENT" && adjustmentDirection === "INCREASE";
+  const optionsForMode: MovementMode[] = manager
+    ? ["RECEIPT", "TRANSFER", "ISSUE", "RETURN", "ADJUSTMENT", "RESERVE"]
+    : ["ISSUE", "RETURN", "RESERVE"];
+
+  return <div className="inventory-page">
+    <div className="section-heading">
+      <div><span className="eyebrow">MATERIALS & EQUIPMENT</span><h1>Inventory</h1><p>Track bulk materials, serialized equipment, reservations, and auditable stock movements.</p></div>
+      <button className="soft-button" type="button" onClick={() => { setLoading(true); reload().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load inventory.")).finally(() => setLoading(false)); }} disabled={loading}>
+        <RefreshCw size={14} /> Refresh
+      </button>
+    </div>
+    {error && <div className="error-banner" role="alert"><AlertTriangle size={15} />{error}<button type="button" onClick={() => setError("")}>Dismiss</button></div>}
+    {notice && <div className="inventory-notice" role="status">{notice}</div>}
+    <div className="inventory-summary">
+      <div className="summary-card"><span>CATALOG ITEMS</span><strong>{data?.items.length ?? "—"}</strong><small>Active and archived inventory</small></div>
+      <div className="summary-card"><span>ON-HAND UNITS</span><strong>{totalUnits.toLocaleString()}</strong><small>All tracked stock locations</small></div>
+      <div className="summary-card"><span>LOW STOCK</span><strong className={lowStockCount ? "inventory-warning-value" : ""}>{lowStockCount}</strong><small>At or below reorder level</small></div>
+      <div className="summary-card"><span>OPEN RESERVATIONS</span><strong>{data?.reservations.length ?? "—"}</strong><small>Held for field or project work</small></div>
+    </div>
+
+    {manager && <div className="inventory-admin-grid">
+      <section className="panel inventory-form-panel">
+        <div className="panel-heading"><div className="mini-icon blue"><Boxes size={17} /></div><div><h2>Add catalog item</h2><p>Define bulk stock or serialized equipment.</p></div></div>
+        <form className="inventory-form" onSubmit={createItem}>
+          <div className="form-row"><div><label className="field-label" htmlFor="inventory-sku">SKU / identifier</label><input id="inventory-sku" name="sku" className="text-input" required maxLength={40} /></div><div><label className="field-label" htmlFor="inventory-name">Item name</label><input id="inventory-name" name="name" className="text-input" required minLength={2} maxLength={120} /></div></div>
+          <div className="form-row"><div><label className="field-label" htmlFor="inventory-category">Category</label><input id="inventory-category" name="category" className="text-input" placeholder="Fiber, electronics…" required maxLength={60} /></div><div><label className="field-label" htmlFor="inventory-unit">Unit</label><input id="inventory-unit" name="unit" className="text-input" placeholder="pcs, m, box…" required maxLength={20} /></div></div>
+          <div className="form-row"><div><label className="field-label" htmlFor="inventory-reorder">Reorder level</label><input id="inventory-reorder" name="reorderLevel" className="text-input" type="number" min="0" step="0.001" defaultValue="0" /></div><div><label className="field-label" htmlFor="inventory-description">Description</label><input id="inventory-description" name="description" className="text-input" maxLength={2000} /></div></div>
+          <div className="inventory-checkbox-row"><label><input type="checkbox" name="serialized" /> Serialized equipment</label><label><input type="checkbox" name="trackLot" /> Track lot / batch</label></div>
+          <button className="primary-button" type="submit" disabled={saving}><Plus size={14} /> Create item</button>
+        </form>
+      </section>
+      <section className="panel inventory-form-panel">
+        <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Add stock location</h2><p>Organize warehouses, field stores, and PoPs.</p></div></div>
+        <form className="inventory-form" onSubmit={createLocation}>
+          <div className="form-row"><div><label className="field-label" htmlFor="inventory-location-code">Location code</label><input id="inventory-location-code" name="code" className="text-input" required maxLength={32} /></div><div><label className="field-label" htmlFor="inventory-location-name">Location name</label><input id="inventory-location-name" name="name" className="text-input" required minLength={2} maxLength={120} /></div></div>
+          <label className="field-label" htmlFor="inventory-location-type">Location type</label>
+          <select id="inventory-location-type" name="type" className="select-input" value={locationType} onChange={(event) => setLocationType(event.target.value)}>{locationTypes.map((type) => <option key={type} value={type}>{type.replaceAll("_", " ")}</option>)}</select>
+          {locationType === "POP" && <><label className="field-label" htmlFor="inventory-location-pop">Linked PoP</label><select id="inventory-location-pop" name="popAssetId" className="select-input" required defaultValue=""><option value="">Select PoP</option>{data?.pops.map((pop) => <option key={pop.id} value={pop.id}>{pop.code} · {pop.name}</option>)}</select></>}
+          <div className="inventory-form-spacer" />
+          <button className="primary-button" type="submit" disabled={saving}><Plus size={14} /> Create location</button>
+        </form>
+      </section>
+    </div>}
+
+    <section className="panel inventory-action-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><ArrowLeftRight size={17} /></div><div><h2>{manager ? "Record stock action" : "Request or record stock"}</h2><p>Every operation updates the stock ledger and is recorded in the audit history.</p></div></div>
+      {!data?.canIssue && !manager
+        ? <div className="empty-state">Your role can view stock but cannot issue, reserve, or return inventory.</div>
+        : <form className="inventory-form stock-action-form" onSubmit={createStockAction}>
+          <div className="form-row inventory-action-primary-row">
+            <div><label className="field-label" htmlFor="stock-action-mode">Action</label><select id="stock-action-mode" name="mode" className="select-input" value={mode} onChange={(event) => setMode(event.target.value as MovementMode)}>{optionsForMode.map((option) => <option key={option} value={option}>{option === "RESERVE" ? "Reserve stock" : movementLabels[option]}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="stock-action-item">Item</label><select id="stock-action-item" name="itemId" className="select-input" value={selectedItemId} onChange={(event) => {
+              const nextId = event.target.value;
+              setSelectedItemId(nextId);
+              setQuantity(activeItems.find((item) => item.id === nextId)?.serialized ? "1" : "");
+            }} required><option value="">Select item</option>{activeItems.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="stock-action-quantity">Quantity {selectedItem ? `(${selectedItem.unit})` : ""}</label><input id="stock-action-quantity" name="quantity" className="text-input" type="number" min="0.001" step="0.001" required disabled={selectedItem?.serialized} value={selectedItem?.serialized ? "1" : quantity} onChange={(event) => setQuantity(event.target.value)} /></div>
+            {showSource && <div><label className="field-label" htmlFor="stock-action-source">{mode === "ADJUSTMENT" ? "Decrease at location" : "From location"}</label><select id="stock-action-source" name="fromLocationId" className="select-input" required><option value="">Select location</option>{activeLocations.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}</select></div>}
+            {showDestination && <div><label className="field-label" htmlFor="stock-action-destination">{mode === "ADJUSTMENT" ? "Increase at location" : "To location"}</label><select id="stock-action-destination" name="toLocationId" className="select-input" required><option value="">Select location</option>{activeLocations.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}</select></div>}
+            {isReserve && <div><label className="field-label" htmlFor="stock-action-location">Reserve at location</label><select id="stock-action-location" name="locationId" className="select-input" required><option value="">Select location</option>{activeLocations.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}</select></div>}
+          </div>
+          {mode === "ADJUSTMENT" && <div className="inventory-inline-fields"><div><label className="field-label" htmlFor="stock-adjustment-direction">Adjustment direction</label><select id="stock-adjustment-direction" name="adjustmentDirection" className="select-input" value={adjustmentDirection} onChange={(event) => setAdjustmentDirection(event.target.value)}><option value="INCREASE">Increase stock</option><option value="DECREASE">Decrease stock</option></select></div></div>}
+          {(selectedItem?.serialized || selectedItem?.trackLot) && <div className="form-row">
+            {selectedItem?.serialized && <div><label className="field-label" htmlFor="stock-action-serial">Serial number</label><input id="stock-action-serial" name="serialNumber" className="text-input" required maxLength={120} /></div>}
+            {selectedItem?.trackLot && <div><label className="field-label" htmlFor="stock-action-lot">Lot / batch code</label><input id="stock-action-lot" name="lotCode" className="text-input" required maxLength={100} /></div>}
+          </div>}
+          <div className="form-row inventory-reference-row">
+            <div><label className="field-label" htmlFor="stock-action-incident">Incident</label><select id="stock-action-incident" name="incidentId" className="select-input"><option value="">No incident link</option>{data?.incidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.asset?.code ? `${incident.asset.code} · ` : ""}{incident.title}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="stock-action-survey">Survey</label><select id="stock-action-survey" name="surveyId" className="select-input"><option value="">No survey link</option>{data?.surveys.map((survey) => <option key={survey.id} value={survey.id}>{survey.asset?.code ? `${survey.asset.code} · ` : ""}{survey.title}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="stock-action-project">Project</label><select id="stock-action-project" name="projectId" className="select-input"><option value="">No project link</option>{data?.projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></div>
+          </div>
+          <label className="field-label" htmlFor="stock-action-notes">Notes</label><input id="stock-action-notes" name="notes" className="text-input" maxLength={1000} placeholder="Optional movement details" />
+          <button className="primary-button" type="submit" disabled={saving || loading || activeItems.length === 0 || activeLocations.length === 0}>
+            {mode === "RESERVE" ? <ClipboardList size={14} /> : mode === "ISSUE" ? <ArrowUpRight size={14} /> : <ArrowDownToLine size={14} />}
+            {saving ? "Saving…" : mode === "RESERVE" ? "Reserve stock" : `Record ${movementLabels[mode]?.toLowerCase()}`}
+          </button>
+        </form>}
+      {mode === "ADJUSTMENT" && <div className="subtle-note inventory-help"><CircleHelp size={13} /> Adjustments record a one-sided increase or decrease; serialized stock must use individual receipts, issues, and returns.</div>}
+      {isReserve && <div className="subtle-note inventory-help"><CircleHelp size={13} /> Reservations hold available stock for your selected incident, survey, or project. You can issue or release an open reservation below.</div>}
+    </section>
+
+    <section className="panel inventory-table-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Balances by location</h2><p>Use location-level available stock to plan transfers and field issues.</p></div></div>
+      {data?.items.some((item) => item.balances.length > 0) ? <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Location</th><th>On hand</th><th>Reserved</th><th>Available</th></tr></thead><tbody>{data.items.flatMap((item) => item.balances.map((balance) => <tr key={balance.id}>
+        <td><strong>{item.name}</strong><small className="table-secondary">{item.sku}</small></td>
+        <td>{balance.location.code} · {balance.location.name}</td>
+        <td>{balance.quantity} {item.unit}</td><td>{balance.reservedQuantity} {item.unit}</td><td><strong>{balance.availableQuantity} {item.unit}</strong></td>
+      </tr>))}</tbody></table></div> : <div className="empty-state">Stock balances will appear here after a receipt is recorded.</div>}
+    </section>
+
+    <section className="panel inventory-table-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><Boxes size={17} /></div><div><h2>Stock by item</h2><p>On-hand, reserved, and available quantities across active locations.</p></div></div>
+      {loading ? <div className="empty-state">Loading inventory…</div> : stockTotals.length === 0
+        ? <div className="empty-state">No catalog items yet. Inventory managers can add the first item above.</div>
+        : <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Category</th><th>Tracking</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Reorder</th></tr></thead><tbody>{stockTotals.map(({ item, quantity, reserved, available, low }) => <tr key={item.id}>
+          <td><strong>{item.name}</strong><small className="table-secondary">{item.sku}</small></td><td>{item.category}</td>
+          <td><span className={`state-pill ${item.serialized ? "state-blue" : "state-gray"}`}>{item.serialized ? "Serialized" : "Bulk"}{item.trackLot ? " · Lot" : ""}</span></td>
+          <td>{quantity.toLocaleString()} {item.unit}</td><td>{reserved.toLocaleString()} {item.unit}</td>
+          <td><strong className={low ? "inventory-warning-value" : ""}>{available.toLocaleString()} {item.unit}</strong>{low && <small className="inventory-low-label">Low stock</small>}</td>
+          <td>{numberValue(item.reorderLevel).toLocaleString()} {item.unit}</td>
+        </tr>)}</tbody></table></div>}
+    </section>
+
+    <section className="panel inventory-table-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><ClipboardList size={17} /></div><div><h2>Open reservations</h2><p>Reservations reduce available stock until issued or released.</p></div></div>
+      {data?.reservations.length ? <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Quantity</th><th>Location</th><th>Reserved by</th><th>Reference</th><th /></tr></thead><tbody>{data.reservations.map((reservation) => <tr key={reservation.id}>
+        <td><strong>{reservation.item.name}</strong><small className="table-secondary">{reservation.item.sku}{reservation.serialNumber ? ` · SN ${reservation.serialNumber}` : ""}</small></td>
+        <td>{reservation.quantity} {reservation.item.unit}</td><td>{reservation.location.code} · {reservation.location.name}</td><td>{reservation.reservedBy.displayName}</td>
+        <td>{reservation.incident?.title ?? reservation.survey?.title ?? reservation.project?.code ?? "—"}</td>
+        <td className="inventory-row-actions">{(manager || data.canIssue) && <><button type="button" className="soft-button" disabled={saving} onClick={() => handleReservation(reservation.id, "ISSUE")}>Issue</button><button type="button" className="soft-button" disabled={saving} onClick={() => handleReservation(reservation.id, "RELEASE")}>Release</button></>}</td>
+      </tr>)}</tbody></table></div> : <div className="empty-state">No open reservations.</div>}
+    </section>
+
+    <section className="panel inventory-table-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><ArrowLeftRight size={17} /></div><div><h2>Recent stock movements</h2><p>Latest 100 movements in this organization.</p></div></div>
+      {data?.movements.length ? <div className="table-wrap"><table className="inventory-table"><thead><tr><th>When</th><th>Movement</th><th>Item</th><th>Quantity</th><th>Route</th><th>Reference / serial</th><th>Recorded by</th></tr></thead><tbody>{data.movements.map((movement) => <tr key={movement.id}>
+        <td>{dateLabel(movement.createdAt)}</td><td><span className="state-pill state-gray">{movementLabels[movement.type] ?? movement.type}</span></td>
+        <td><strong>{movement.item.name}</strong><small className="table-secondary">{movement.item.sku}</small></td><td>{movement.quantity} {movement.item.unit}</td>
+        <td>{movement.fromLocation?.code ?? "—"} → {movement.toLocation?.code ?? "—"}</td>
+        <td>{movement.serialNumber ? `SN ${movement.serialNumber}` : movement.incident?.title ?? movement.survey?.title ?? movement.project?.code ?? movement.lotCode ?? "—"}</td>
+        <td>{movement.actor?.displayName ?? "—"}</td>
+      </tr>)}</tbody></table></div> : <div className="empty-state">No stock movements recorded yet.</div>}
+    </section>
+
+    <section className="panel inventory-table-panel">
+      <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Stock locations</h2><p>Active stores and PoPs in your organization.</p></div></div>
+      {data?.locations.length ? <div className="inventory-location-grid">{data.locations.map((location) => {
+        const itemCount = data.items.reduce((count, item) => count + item.balances.filter((balance) => balance.location.id === location.id && numberValue(balance.quantity) > 0).length, 0);
+        return <div className="inventory-location-card" key={location.id}><div className="inventory-location-icon"><Warehouse size={16} /></div><div><strong>{location.name}</strong><span>{location.code} · {location.type.replaceAll("_", " ")}</span><small>{location.popAsset ? `${location.popAsset.code} · ${location.popAsset.name}` : `${itemCount} stocked item${itemCount === 1 ? "" : "s"}`}</small></div></div>;
+      })}</div> : <div className="empty-state">No stock locations yet. Inventory managers can add a warehouse, field store, or PoP location.</div>}
+    </section>
+  </div>;
+}

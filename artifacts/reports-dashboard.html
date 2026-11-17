@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="claude:viewport-fit-sides" content="cover">
+  <title>Incident Reports Dashboard</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1e293b;
+      --muted: #64748b;
+      --accent: #0891b2;
+      --card: #f8fafc;
+      --border: #e2e8f0;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #ef4444;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0f172a;
+        --fg: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --card: #1e293b;
+        --border: #334155;
+        --success: #34d399;
+        --warning: #fbbf24;
+        --error: #f87171;
+      }
+      :root[data-theme="dark"] {
+        --bg: #0f172a;
+        --fg: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --card: #1e293b;
+        --border: #334155;
+        --success: #34d399;
+        --warning: #fbbf24;
+        --error: #f87171;
+      }
+    }
+    @media (prefers-color-scheme: light) {
+      :root[data-theme="light"] {
+        --bg: #ffffff;
+        --fg: #1e293b;
+        --muted: #64748b;
+        --accent: #0891b2;
+        --card: #f8fafc;
+        --border: #e2e8f0;
+        --success: #10b981;
+        --warning: #f59e0b;
+        --error: #ef4444;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+      padding-block: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-bottom, 0px));
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    .max-width { max-width: 100%; overflow-x: auto; }
+    h1 { font-size: 1.875rem; font-weight: 600; margin: 0 0 0.5rem; }
+    h2 { font-size: 1.25rem; font-weight: 500; margin: 1.5rem 0 0.75rem; }
+    h3 { font-size: 1.125rem; font-weight: 500; margin: 1rem 0 0.5rem; }
+    .eyebrow { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 0.5rem; }
+    .section { margin-bottom: 2rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    .chart-card { min-height: 200px; }
+    .grid { display: grid; gap: 1.5rem; }
+    @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1024px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+    .btn {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.875rem;
+      font-weight: 500; cursor: pointer; border: 1px solid transparent;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .btn-primary { background: var(--accent); color: white; }
+    .btn-primary:hover { background: #0e7490; }
+    .btn-secondary { background: var(--card); color: var(--fg); border-color: var(--border); }
+    .btn-secondary:hover { border-color: #cbd5e1; }
+    .btn-small { padding: 0.375rem 0.75rem; font-size: 0.75rem; }
+    .tooltip { position: relative; cursor: help; }
+    .tooltip::after {
+      content: attr(data-tip);
+      position: absolute; bottom: 100%; left: 50%;
+      transform: translateX(-50%) translateY(-4px);
+      padding: 0.5rem 0.75rem; background: var(--fg); color: var(--bg);
+      font-size: 0.75rem; white-space: nowrap;
+      border-radius: 4px; opacity: 0; pointer-events: none;
+      transition: opacity 0.15s;
+      white-space: pre-wrap;
+    }
+    .tooltip:hover::after { opacity: 1; }
+    .kpi { text-align: center; }
+    .kpi-value { font-size: 2.25rem; font-weight: 700; margin: 0.25rem 0; }
+    .kpi-label { font-size: 0.875rem; color: var(--muted); }
+    .status-pill { display: inline-block; padding: 0.25rem 0.5rem; border-radius: 10px; font-size: 0.7rem; font-weight: 500; }
+    .status-commissioned { background: #d1d5db; color: #1f2937; }
+    .status-installed { background: #bfdbfe; color: #1e40af; }
+    .status-planned { background: #f3f4f6; color: #6b7280; }
+    .status-damaged { background: #fecaca; color: #991b1b; }
+    .status-retired { background: #d1d5db; color: #6b7280; }
+    @keyframes fadeInUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-in { animation: fadeInUp 0.3s ease-out forwards; }
+  </style>
+</head>
+<body>
+  <h1 class="eyebrow">INCIDENT REPORTS</h1>
+  <h2>Dashboard</h2>
+
+  <div class="section" id="kpi-section">
+    <div class="grid" id="kpi-grid">
+      <!-- KPI cards injected by JS -->
+    </div>
+  </div>
+
+  <div class="section" id="charts-section">
+    <h3>Incident Trends</h3>
+    <p class="muted" id="charts-caption">Loading data...</p>
+    <div class="grid" id="charts-grid">
+      <!-- Chart cards injected by JS -->
+    </div>
+  </div>
+
+  <div class="section" id="details-section" style="display:none;">
+    <h3>Filters</h3>
+    <div class="grid" style="gap: 1rem; margin-bottom: 1rem;">
+      <label><span>From:</span> <input type="date" id="filter-from" class="btn-small" style="width: 150px;"></label>
+      <label><span>To:</span> <input type="date" id="filter-to" class="btn-small" style="width: 150px;"></label>
+      <select id="filter-status" class="btn-small">
+        <option value="ALL">All statuses</option>
+        <option value="OPEN">Open</option>
+        <option value="RESOLVED">Resolved</option>
+        <option value="CLOSED">Closed</option>
+      </select>
+      <select id="filter-severity" class="btn-small">
+        <option value="ALL">All severities</option>
+        <option value="HIGH">High</option>
+        <option value="CRITICAL">Critical</option>
+      </select>
+      <button class="btn btn-primary" onclick="applyFilters()">Apply</button>
+      <button class="btn btn-secondary" onclick="clearFilters()">Clear</button>
+    </div>
+    <div id="incident-list"></div>
+  </div>
+
+  <script>
+    // Initialize KPIs and charts when page loads
+    document.addEventListener('DOMContentLoaded', async () => {
+      await loadDashboard();
+    });
+
+    async function loadDashboard() {
+      try {
+        const response = await fetch('/api/reports/incidents?format=json');
+        if (!response.ok) throw new Error('Failed to load reports');
+        const data = await response.json();
+
+        // Update KPIs
+        updateKPIs(data.summary);
+
+        // Update charts
+        updateCharts(data.incidents);
+
+        // Show details section
+        document.getElementById('kpi-section').classList.add('animate-in');
+        document.getElementById('charts-section').classList.add('animate-in');
+        setTimeout(() => document.getElementById('details-section').style.display = 'block', 400);
+      } catch (err) {
+        console.error(err);
+        document.getElementById('charts-caption').textContent = 'Error loading data: ' + err.message;
+      }
+    }
+
+    function updateKPIs(summary) {
+      const grid = document.getElementById('kpi-grid');
+      if (!grid) return;
+
+      const total = summary.total || 0;
+      const active = summary.active || 0;
+      const awaiting = summary.awaitingCustomer || 0;
+      const closed = summary.closed || 0;
+
+      grid.innerHTML = `
+        <div class="kpi">
+          <div class="kpi-value">${total}</div>
+          <div class="kpi-label">Total Incidents</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value" style="color: var(--error);">${active}</div>
+          <div class="kpi-label">Active</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value" style="color: var(--warning);">${awaiting}</div>
+          <div class="kpi-label">Awaiting Customer</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value" style="color: var(--success);">${closed}</div>
+          <div class="kpi-label">Closed</div>
+        </div>
+      `;
+    }
+
+    function updateCharts(incidents) {
+      const grid = document.getElementById('charts-grid');
+      if (!grid) return;
+
+      if (!incidents || incidents.length === 0) {
+        grid.innerHTML = '<p style="color: var(--muted);">No incidents to chart</p>';
+        return;
+      }
+
+      // Parse dates and group by month
+      const monthMap = {};
+      const statusCounts = { OPEN: 0, RESOLVED: 0, CLOSED: 0 };
+      const severityCounts = { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 };
+
+      incidents.forEach(inc => {
+        const month = new Date(inc.createdAt).toLocaleString('default', { month: 'short', year: 'numeric' });
+        monthMap[month] = (monthMap[month] || 0) + 1;
+
+        if (inc.status in statusCounts) statusCounts[inc.status]++;
+        if (inc.severity in severityCounts) severityCounts[inc.severity]++;
+      });
+
+      // Monthly trend chart
+      const months = Object.keys(monthMap).sort();
+      const counts = months.map(m => monthMap[m]);
+
+      // Status distribution
+      const statusLabels = ['Open', 'Resolved', 'Closed'];
+      const statusData = [statusCounts.OPEN || 0, statusCounts.RESOLVED || 0, statusCounts.CLOSED || 0];
+
+      // Severity distribution
+      const severityLabels = ['Low', 'Medium', 'High', 'Critical'];
+      const severityData = [severityCounts.LOW || 0, severityCounts.MEDIUM || 0, severityCounts.HIGH || 0, severityCounts.CRITICAL || 0];
+
+      grid.innerHTML = `
+        <div class="chart-card">
+          <h4>Incidents by Month</h4>
+          <canvas id="monthly-trend"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Status Distribution</h4>
+          <canvas id="status-distribution"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Severity Distribution</h4>
+          <canvas id="severity-distribution"></canvas>
+        </div>
+      `;
+
+      // Render charts
+      renderMonthlyTrend(months, counts);
+      renderPieChart('status-distribution', statusLabels, statusData, ['#3b82f6', '#10b981', '#f59e0b']);
+      renderPieChart('severity-distribution', severityLabels, severityData, ['#6b7280', '#f59e0b', '#ef4444', '#ec4899']);
+    }
+
+    function renderMonthlyTrend(labels, data) {
+      const canvas = document.getElementById('monthly-trend');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const width = canvas.clientWidth || 300;
+      const height = canvas.clientHeight || 150;
+      canvas.width = width * devicePixelRatio;
+      canvas.height = height * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+
+      ctx.fillStyle = 'var(--bg)';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.fillStyle = 'var(--muted)';
+      ctx.font = '12px system-ui';
+      ctx.textAlign = 'center';
+
+      // Draw axes and labels
+      const padding = 20;
+      const chartWidth = width - padding * 2;
+      const chartHeight = height - padding * 2;
+
+      // X axis labels
+      for (let i = 0; i < labels.length; i++) {
+        const x = padding + (i / (labels.length - 1)) * chartWidth;
+        ctx.fillText(labels[i], x - ctx.measureText(labels[i]).width / 2, height - 5);
+      }
+
+      // Y axis
+      ctx.beginPath();
+      ctx.moveTo(padding, padding);
+      ctx.lineTo(padding, height - padding);
+      ctx.stroke();
+
+      // Draw line chart
+      if (data.length > 0) {
+        ctx.beginPath();
+        ctx.strokeStyle = 'var(--accent)';
+        ctx.lineWidth = 2;
+
+        data.forEach((value, i) => {
+          const x = padding + (i / (data.length - 1)) * chartWidth;
+          const y = height - padding - (value / Math.max(...data) * chartHeight) || height - padding;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+
+        ctx.stroke();
+      }
+    }
+
+    function renderPieChart(canvasId, labels, data, colors) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const width = canvas.clientWidth || 200;
+      const height = canvas.clientHeight || 200;
+      canvas.width = width * devicePixelRatio;
+      canvas.height = height * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+
+      const total = data.reduce((sum, v) => sum + v, 0);
+      if (total === 0) return;
+
+      const padding = 20;
+      const radius = Math.min(width, height) / 2 - padding;
+
+      let startAngle = -0.5 * Math.PI;
+
+      data.forEach((value, i) => {
+        const sliceAngle = (value / total) * 2 * Math.PI;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath();
+        ctx.moveTo(width / 2, height / 2);
+        ctx.arc(width / 2, height / 2, radius, startAngle, startAngle + sliceAngle);
+        ctx.closePath();
+        ctx.fill();
+        startAngle += sliceAngle;
+      });
+
+      // Draw labels
+      ctx.fillStyle = 'var(--fg)';
+      ctx.font = 'bold 14px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // Draw legend instead of labels on pie
+      const legendX = width + 20;
+      const legendY = padding;
+      data.forEach((value, i) => {
+        const offset = (value / total) * 100;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fillRect(legendX, legendY + i * 20, 10, 10);
+        ctx.fillStyle = 'var(--fg)';
+        ctx.fillText(`${labels[i]}: ${value} (${Math.round(offset)}%)`, legendX + 15, legendY + 15 + i * 20);
+      });
+    }
+
+    function applyFilters() {
+      const from = document.getElementById('filter-from').value;
+      const to = document.getElementById('filter-to').value;
+      const status = document.getElementById('filter-status').value;
+      const severity = document.getElementById('filter-severity').value;
+
+      let url = '/api/reports/incidents?';
+      if (from) url += `from=${from}&`;
+      if (to) url += `to=${to}&`;
+      if (status !== 'ALL') url += `status=${status}&`;
+      if (severity !== 'ALL') url += `severity=${severity}&`;
+      url += 'format=json';
+
+      fetch(url)
+        .then(r => r.json())
+        .then(data => {
+          updateKPIs(data.summary);
+          updateCharts(data.incidents);
+        })
+        .catch(err => console.error(err));
+    }
+
+    function clearFilters() {
+      document.getElementById('filter-from').value = '';
+      document.getElementById('filter-to').value = '';
+      document.getElementById('filter-status').value = 'ALL';
+      document.getElementById('filter-severity').value = 'ALL';
+      loadDashboard();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TN-FiberOPs P5 Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { --bg:#fafafa; --text:#111; --muted:#666; --ice:#0d94ae; --ice-dark:#0f7690; --warn:#f59e0b; --crit:#ef4444; --card:#fff; --border:#e5e7eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#111827; --text:#f9fafb; --muted:#9ca3af; --ice:#22d3eaa2; --warn:#fbbf24; --crit:#f87171; --card:#1f2937; --border:#374151; } }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:system-ui,Arial,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    .header { padding:1rem 1.5rem; border-bottom:1px solid var(--border); background:var(--card); }
+    .header h1 { font-size:1.25rem; font-weight:600; }
+    .header .muted { color:var(--muted); font-size:.85rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:1.5rem; padding:1.5rem; max-width:1200px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:1rem; }
+    .card h3 { margin-bottom:.5rem; font-size:.9rem; }
+    .card .value { font-size:2rem; font-weight:700; margin:.25rem 0; }
+    .card .label { color:var(--muted); font-size:.75rem; text-transform:uppercase; }
+    .ice { color:var(--ice); }
+    .warn { color:var(--warn); }
+    .crit { color:var(--crit); }
+    .kpi { display:flex; align-items:center; gap:.5rem; }
+    .kpi .icon { width:24px; height:24px; }
+    .chart-wrapper { height:180px; position:relative; }
+    .chart-wrapper canvas { width:100%; height:100%; position:absolute; top:0; left:0; }
+    .empty { padding:2rem; color:var(--muted); text-align:center; }
+    @media (max-width:600px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>TN-FiberOPs — P5: Advanced Operations & Intelligence</h1>
+    <div class="muted">Live intelligence dashboard — per your org scope</div>
+  </div>
+
+  <div class="grid">
+    <!-- Degradation KPI -->
+    <div class="card">
+      <h3>Network Degradation <span class="ice">📉</span></h3>
+      <div class="kpi">
+        <div class="value" id="degradationPct">0%</div>
+        <div class="label">Average across closures</div>
+      </div>
+      <div class="empty" id="degradationEmpty">No closure data</div>
+    </div>
+
+    <!-- SLA Risk KPI -->
+    <div class="card">
+      <h3>SLA Risk <span class="warn">⚠️</span></h3>
+      <div class="kpi">
+        <div class="value" id="slaRiskCount">0</div>
+        <div class="label">Customers at risk</div>
+      </div>
+      <div class="empty" id="slaEmpty">No customer data</div>
+    </div>
+
+    <!-- OTDR Faults KPI -->
+    <div class="card">
+      <h3>Recent OTDR Faults <span class="crit">🔴</span></h3>
+      <div class="kpi">
+        <div class="value" id="faultCount">0</div>
+        <div class="label">Last 30 days</div>
+      </div>
+      <div class="empty" id="faultEmpty">No traces uploaded</div>
+    </div>
+
+    <!-- ROI Projection KPI -->
+    <div class="card">
+      <h3>5‑yr ROI Projection <span class="ice">💰</span></h3>
+      <div class="kpi">
+        <div class="value" id="roiValue">₦0</div>
+        <div class="label">Projected net return</div>
+      </div>
+      <div class="empty" id="roiEmpty">No projects configured</div>
+    </div>
+  </div>
+
+  <script>
+    // Mock data — replace with real API calls
+    const mock = {
+      degradationPct: 23,
+      slaRiskCount: 14,
+      faultCount: 3,
+      roiValue: 18500000
+    };
+
+    function render() {
+      document.getElementById('degradationPct').textContent = `${mock.degradationPct}%`;
+      document.getElementById('slaRiskCount').textContent = mock.slaRiskCount;
+      document.getElementById('faultCount').textContent = mock.faultCount;
+      document.getElementById('roiValue').textContent = `₦${mock.roiValue.toLocaleString()}`;
+
+      // Simple bar for degradation
+      const degBar = document.createElement('div');
+      degBar.style.width = `${mock.degradationPct}%`;
+      degBar.style.height = '8px';
+      degBar.style.background = mock.degradationPct >= 70 ? '#ef4444' : mock.degradationPct >= 40 ? '#f59e0b' : '#10b981';
+      degBar.style.borderRadius = '4px';
+      document.querySelector('.card:first-child .value').parentNode.appendChild(degBar);
+    }
+
+    // Simulate API fetch delay
+    setTimeout(render, 500);
+  </script>
+</body>
+</html>

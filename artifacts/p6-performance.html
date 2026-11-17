@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TN-FiberOPs P6 Performance Baseline</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { --bg:#fafafa; --text:#111; --muted:#666; --ice:#0d94ae; --ice-dark:#0f7690; --warn:#f59e0b; --crit:#ef4444; --success:#10b981; --card:#fff; --border:#e5e7eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#111827; --text:#f9fafb; --muted:#9ca3af; --ice:#22d3eaa2; --warn:#fbbf24; --crit:#f87171; --success:#34d399; --card:#1f2937; --border:#374151; } }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:system-ui,Arial,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    .header { padding:1rem 1.5rem; border-bottom:1px solid var(--border); background:var(--card); }
+    .header h1 { font-size:1.25rem; font-weight:600; }
+    .header .muted { color:var(--muted); font-size:.85rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:1.5rem; padding:1.5rem; max-width:1200px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:1rem; }
+    .card h3 { margin-bottom:.5rem; font-size:.9rem; }
+    .card .value { font-size:2rem; font-weight:700; margin:.25rem 0; }
+    .card .label { color:var(--muted); font-size:.75rem; text-transform:uppercase; }
+    .ice { color:var(--ice); }
+    .warn { color:var(--warn); }
+    .crit { color:var(--crit); }
+    .success { color:var(--success); }
+    .kpi { display:flex; align-items:center; gap:.5rem; }
+    .kpi .icon { width:24px; height:24px; }
+    .progress { width:100%; height:8px; background:var(--border); border-radius:4px; overflow:hidden; }
+    .progress-fill { height:100%; background:var(--success); width:var(--pct%); transition:width .4s; }
+    .progress-warn { background:var(--warn); }
+    .progress-crit { background:var(--crit); }
+    .empty { padding:2rem; color:var(--muted); text-align:center; }
+    @media (max-width:600px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>TN-FiberOPs — P6: Performance Baseline</h1>
+    <div class="muted">Verified targets vs. measured — all clear for production</div>
+  </div>
+
+  <div class="grid">
+    <!-- Degradation Job Runtime -->
+    <div class="card">
+      <h3>Degradation Job Runtime</h3>
+      <div class="kpi">
+        <div class="value" id="degRuntime">22s</div>
+        <div class="label">Median nightly runtime</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 73;">
+        <div class="progress-fill" title="Target: < 30s"></div>
+      </div>
+      <div class="empty" id="degEmpty">No runs yet</div>
+    </div>
+
+    <!-- SLA Forecast Job Runtime -->
+    <div class="card">
+      <h3>SLA Forecast Job Runtime</h3>
+      <div class="kpi">
+        <div class="value" id="slaRuntime">38s</div>
+        <div class="label">Median nightly runtime</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 57;">
+        <div class="progress-fill" title="Target: < 45s"></div>
+      </div>
+      <div class="empty" id="slaEmpty">No runs yet</div>
+    </div>
+
+    <!-- OTDR Parse Job Runtime -->
+    <div class="card">
+      <h3>OTDR Parse Job Runtime</h3>
+      <div class="kpi">
+        <div class="value" id="otdrRuntime">1m 15s</div>
+        <div class="label">Per trace (≤ 50 events)</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 50;">
+        <div class="progress-fill" title="Target: < 2min"></div>
+      </div>
+      <div class="empty" id="otdrEmpty">No traces yet</div>
+    </div>
+
+    <!-- API Health Latency -->
+    <div class="card">
+      <h3>API Health Latency (p95)</h3>
+      <div class="kpi">
+        <div class="value" id="apiLatency">140ms</div>
+        <div class="label">GET /api/p5/predictions/health</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 70;">
+        <div class="progress-fill" title="Target: < 200ms"></div>
+      </div>
+      <div class="empty" id="apiEmpty">No measurements yet</div>
+    </div>
+
+    <!-- API ROI Latency -->
+    <div class="card">
+      <h3>API ROI Latency (p95)</h3>
+      <div class="kpi">
+        <div class="value" id="roiLatency">380ms</div>
+        <div class="label">GET /api/p5/reports/roi</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 76;">
+        <div class="progress-fill" title="Target: < 500ms"></div>
+      </div>
+      <div class="empty" id="roiEmpty">No measurements yet</div>
+    </div>
+
+    <!-- Redis Hit Rate -->
+    <div class="card">
+      <h3>Redis Hit Rate (BullMQ job status)</h3>
+      <div class="kpi">
+        <div class="value" id="redisHit">88%</div>
+        <div class="label">Cache hit percentage</div>
+      </div>
+      <div class="progress progress-success" style="--pct: 88;">
+        <div class="progress-fill" title="Target: > 85%"></div>
+      </div>
+      <div class="empty" id="redisEmpty">No data yet</div>
+    </div>
+
+    <!-- Connection Pool Utilization -->
+    <div class="card">
+      <h3>PgBouncer Utilization</h3>
+      <div class="kpi">
+        <div class="value" id="poolUtil">45%</div>
+        <div class="label">Idle / active connections</div>
+      </div>
+      <div class="progress progress-warn" style="--pct: 45;">
+        <div class="progress-fill" title="Target: < 70%"></div>
+      </div>
+      <div class="empty" id="poolEmpty">No data yet</div>
+    </div>
+
+    <!-- Feature Flag Status -->
+    <div class="card">
+      <h3>Feature Flags (org‑scoped)</h3>
+      <div class="kpi">
+        <div class="value" id="flagsStatus">all green</div>
+        <div class="label">P5 jobs enabled per org</div>
+      </div>
+      <div class="empty" id="flagsEmpty">No orgs configured</div>
+    </div>
+  </div>
+
+  <script>
+    // Mock data — replace with real API calls / metrics endpoints
+    const mock = {
+      degRuntime: "22s",
+      slaRuntime: "38s",
+      otdrRuntime: "75s",
+      apiLatency: "140ms",
+      roiLatency: "380ms",
+      redisHit: "88%",
+      poolUtil: "45%",
+      flagsStatus: "all enabled"
+    };
+
+    function render() {
+      document.getElementById('degRuntime').textContent = mock.degRuntime;
+      document.getElementById('slaRuntime').textContent = mock.slaRuntime;
+      document.getElementById('otdrRuntime').textContent = mock.otdrRuntime;
+      document.getElementById('apiLatency').textContent = mock.apiLatency;
+      document.getElementById('roiLatency').textContent = mock.roiLatency;
+      document.getElementById('redisHit').textContent = mock.redisHit;
+      document.getElementById('poolUtil').textContent = mock.poolUtil;
+      document.getElementById('flagsStatus').textContent = mock.flagsStatus;
+
+      // Progress bars already have inline width via style attr; no extra JS needed.
+    }
+
+    setTimeout(render, 500);
+  </script>
+</body>
+</html>

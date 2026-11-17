@@ -1,0 +1,102 @@
+const ADMIN_ROLES = new Set(["PLATFORM_ADMIN", "ORG_ADMIN"]);
+const TOPOLOGY_EDITOR_ROLES = new Set([
+  ...ADMIN_ROLES,
+  "NETWORK_PLANNER",
+  "NOC_ENGINEER",
+  "FIELD_SUPERVISOR",
+]);
+const SURVEY_REVIEWER_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER", "NOC_ENGINEER"]);
+const INCIDENT_QUEUE_ROLES = new Set([...ADMIN_ROLES, "CUSTOMER_SUPPORT", "NOC_ENGINEER", "ENGINEER"]);
+const INCIDENT_WORKER_ROLES = new Set([...ADMIN_ROLES, "NOC_ENGINEER", "ENGINEER"]);
+const INVENTORY_VIEW_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR", "ENGINEER"]);
+const INVENTORY_MANAGER_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"]);
+// Reserving a FAT port is a commercial hold, not a topology edit: sales staff
+// (CUSTOMER_SUPPORT) may hold and release ports, but cannot edit the network.
+const PORT_RESERVATION_ROLES = new Set([...TOPOLOGY_EDITOR_ROLES, "CUSTOMER_SUPPORT"]);
+
+export function isAdminRole(role: string) {
+  return ADMIN_ROLES.has(role);
+}
+
+export function canEditTopology(role: string) {
+  return TOPOLOGY_EDITOR_ROLES.has(role);
+}
+
+export function canReviewSurveys(role: string) {
+  return SURVEY_REVIEWER_ROLES.has(role);
+}
+
+export function canReservePorts(role: string) {
+  return PORT_RESERVATION_ROLES.has(role);
+}
+
+export function canManageIncidents(role: string) {
+  return isAdminRole(role);
+}
+
+export function canWorkAssignedIncidents(role: string) {
+  return INCIDENT_WORKER_ROLES.has(role);
+}
+
+export function canReportIncidents(role: string) {
+  return isAdminRole(role) || role === "CUSTOMER_SUPPORT";
+}
+
+export function canViewIncidentQueue(role: string) {
+  return INCIDENT_QUEUE_ROLES.has(role);
+}
+
+export function canHandleNocIncidents(role: string) {
+  return isAdminRole(role) || role === "NOC_ENGINEER";
+}
+
+export function canHandleEngineeringIncidents(role: string) {
+  return isAdminRole(role) || role === "ENGINEER";
+}
+
+export function canViewInventory(role: string) {
+  return INVENTORY_VIEW_ROLES.has(role);
+}
+
+export function canManageInventory(role: string) {
+  return INVENTORY_MANAGER_ROLES.has(role);
+}
+
+const POP_MANAGER_ROLES = new Set([...TOPOLOGY_EDITOR_ROLES]);
+const CLOSURE_INSPECTOR_ROLES = new Set([...TOPOLOGY_EDITOR_ROLES, "ENGINEER"]);
+const PROJECT_CLOSEOUT_ROLES = new Set([...TOPOLOGY_EDITOR_ROLES]);
+const GATE_WAIVER_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER"]);
+const SIGNOFF_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER", "NOC_ENGINEER"]);
+
+export function canManagePop(role: string) {
+  return POP_MANAGER_ROLES.has(role);
+}
+export function canInspectClosure(role: string) {
+  return CLOSURE_INSPECTOR_ROLES.has(role);
+}
+/** Upload OTDR traces and review the faults they find: topology editors and field engineers. */
+export function canAnalyzeOtdr(role: string) {
+  return CLOSURE_INSPECTOR_ROLES.has(role);
+}
+export function canManageProjectCloseout(role: string) {
+  return PROJECT_CLOSEOUT_ROLES.has(role);
+}
+export function canWaiveGate(role: string) {
+  return GATE_WAIVER_ROLES.has(role);
+}
+export function canSignOff(role: string) {
+  return SIGNOFF_ROLES.has(role);
+}
+export function canCloseProject(role: string) {
+  return ADMIN_ROLES.has(role) || role === "NETWORK_PLANNER";
+}
+
+const NMS_OPERATOR_ROLES = new Set([...ADMIN_ROLES, "NOC_ENGINEER"]);
+/** Add, edit and delete monitored devices, credentials and allowed networks. */
+export function canManageNms(role: string) {
+  return ADMIN_ROLES.has(role);
+}
+/** Poll a device now and choose which interfaces keep traffic history. */
+export function canOperateNms(role: string) {
+  return NMS_OPERATOR_ROLES.has(role);
+}

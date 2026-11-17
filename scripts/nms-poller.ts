@@ -1,0 +1,85 @@
+import "dotenv/config";
+import { flags } from "@/lib/feature-flags";
+import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
+import { pruneRollups, runRollups } from "@/lib/nms/rollups";
+import { prisma } from "@/lib/prisma";
+
+/**
+ * NMS poller (docs/p7-nms.md): every NMS_CYCLE_MS (default 5 s) it polls the
+ * devices that are due (each device has its own interval, default 60 s), up to
+ * NMS_CONCURRENCY at once, and once an hour deletes graph samples older than
+ * NMS_SAMPLE_RETENTION_HOURS. Every 5 minutes it summarises samples per hour and
+ * per day for long graphs and reports (lib/nms/rollups.ts). Devices are claimed before polling, so running
+ * two copies does not poll a device twice.
+ *
+ * Local:   npm run nms-poller   (alongside npm run dev)
+ * Docker:  the nms-poller Compose service. It must be able to reach the
+ *          management network.
+ */
+const cycleMs = Math.max(1000, Number(process.env.NMS_CYCLE_MS) || 5000);
+const concurrency = Math.min(64, Math.max(1, Number(process.env.NMS_CONCURRENCY) || 16));
+const retentionHours = Math.max(1, Number(process.env.NMS_SAMPLE_RETENTION_HOURS) || 48);
+const PRUNE_EVERY_MS = 3_600_000;
+const ROLLUP_EVERY_MS = 5 * 60_000;
+
+let stopRequested = false;
+let wake: (() => void) | undefined;
+const stop = () => { stopRequested = true; wake?.(); };
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => { wake = undefined; resolve(); }, ms);
+    wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
+  });
+}
+
+async function main() {
+  if (!flags.nms) {
+    console.info("[nms] NMS_ENABLED is off. Idle until stopped.");
+    // Node exits when only a pending promise remains; keep the process alive.
+    const keepAlive = setInterval(() => {}, 1 << 30);
+    await new Promise<void>((resolve) => { wake = resolve; });
+    clearInterval(keepAlive);
+    await prisma.$disconnect();
+    return;
+  }
+  console.info(`[nms] Poller started: cycle ${cycleMs / 1000}s, ${concurrency} at once, samples kept ${retentionHours}h.`);
+  let lastPrune = 0;
+  let lastRollup = 0;
+  while (!stopRequested) {
+    try {
+      const outcomes = await runPollCycle({ concurrency });
+      for (const outcome of outcomes) {
+        if (outcome.changed) console.info(`[nms] ${outcome.name}: ${outcome.previous} -> ${outcome.state}${outcome.error ? ` (${outcome.error})` : ""}`);
+        else if (outcome.skipped === "NOT_ALLOWED") console.warn(`[nms] ${outcome.name}: ${outcome.error}`);
+        else if (!outcome.state && outcome.error) console.error(`[nms] ${outcome.deviceId}: poll failed: ${outcome.error}`);
+      }
+      // Summaries first, so samples are summarised before they are pruned.
+      if (Date.now() - lastRollup > ROLLUP_EVERY_MS) {
+        await runRollups().catch((error) => console.error("[nms] Summaries failed.", error instanceof Error ? error.message : error));
+        lastRollup = Date.now();
+      }
+      if (Date.now() - lastPrune > PRUNE_EVERY_MS) {
+        const old = await pruneRollups();
+        if (old) console.info(`[nms] Removed ${old} summaries past their retention.`);
+        const removed = await pruneSamples(retentionHours);
+        if (removed) console.info(`[nms] Removed ${removed} samples older than ${retentionHours}h.`);
+        lastPrune = Date.now();
+      }
+    } catch (error) {
+      console.error("[nms] Cycle failed.", error instanceof Error ? error.message : "Unknown error.");
+    }
+    if (stopRequested) break;
+    await sleep(cycleMs);
+  }
+  await prisma.$disconnect();
+  console.info("[nms] Poller stopped.");
+}
+
+main().catch(async (error) => {
+  console.error("[nms] Poller stopped unexpectedly.", error instanceof Error ? error.message : "Unknown error.");
+  await prisma.$disconnect();
+  process.exitCode = 1;
+});

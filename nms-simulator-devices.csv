@@ -1,0 +1,5 @@
+name,kind,ip,ping,snmp,community,snmp_port,vendor,model,parent,poll_seconds
+sim-core-1,router,127.0.0.1,no,v2c,fiberops-sim,16101,Simulated,CCR-style core router,,30
+sim-agg-1,switch,127.0.0.1,no,v2c,fiberops-sim,16102,Simulated,Aggregation switch,sim-core-1,30
+sim-agg-2,switch,127.0.0.1,no,v2c,fiberops-sim,16103,Simulated,Aggregation switch,sim-core-1,30
+sim-olt-1,olt,127.0.0.1,no,v2c,fiberops-sim,16104,Simulated,GPON OLT,sim-agg-1,30
