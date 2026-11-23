@@ -16,5 +16,6 @@ export default async function Home() {
     nmsEnabled={flags.nms}
     chatEnabled={flags.chat}
     kpiEnabled={flags.kpi}
+    billingEnabled={flags.billing}
   />;
 }

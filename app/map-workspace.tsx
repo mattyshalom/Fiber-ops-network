@@ -7,7 +7,8 @@ import {
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
-import { Award, MessagesSquare } from "lucide-react";
+import { Award, MessagesSquare, Wallet } from "lucide-react";
+import { BillingWorkspace } from "@/app/billing-workspace";
 import { KPI_CHANGED, KpiWorkspace } from "@/app/kpi-workspace";
 import { isKpiRole } from "@/lib/kpi/catalog";
 import { ChatWatcher, ChatWorkspace } from "@/app/chat-workspace";
@@ -38,7 +39,7 @@ import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
 import { CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
-import { canAnalyzeOtdr, canEditTopology, canManageNms, canOperateNms, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
+import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageNms, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
 
 type User = { id: string; name: string; email: string; role: string };
 type RegionOption = { id: string; name: string };
@@ -110,7 +111,7 @@ type ProjectDetail = ProjectSummary & {
   projectBoqs: ProjectBOQ[];
 };
 type Project = ProjectSummary;
-type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi";
+type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -133,7 +134,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean }) {
+export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -264,6 +265,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   // Staff KPIs: who sees the screen, and a badge for signed appraisals I have not acknowledged.
   const kpiAppraiser = isAdminRole(user.role) || user.role === "FIELD_SUPERVISOR";
   const kpiVisible = kpiEnabled && (kpiAppraiser || isKpiRole(user.role));
+  const billingVisible = billingEnabled && canViewBilling(user.role);
   const [kpiPending, setKpiPending] = useState(0);
   useEffect(() => {
     if (!kpiEnabled || !isKpiRole(user.role)) return;
@@ -549,6 +551,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           <button className={`nav-item ${workspace === "health" ? "active" : ""}`} onClick={() => navigateWorkspace("health")}><HeartPulse size={17} /><span>Network health</span><span className="nav-shortcut">15</span></button>
           {kpiVisible && <button className={`nav-item ${workspace === "kpi" ? "active" : ""}`} onClick={() => navigateWorkspace("kpi")}><Award size={17} /><span>Performance</span>{kpiPending > 0 && <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span>}</button>}
           {chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
+          {billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
           {nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
           {otdrEnabled && <button className={`nav-item ${workspace === "faults" ? "active" : ""}`} onClick={() => navigateWorkspace("faults")}><Zap size={17} /><span>Fault localization</span><span className="nav-shortcut">16</span></button>}
           {roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
@@ -577,6 +580,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
+          workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} /> :
           workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :
           workspace === "sla" && canManage ? <IncidentSlaWorkspace /> :

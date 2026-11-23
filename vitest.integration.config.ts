@@ -35,6 +35,7 @@ export default defineConfig({
       NMS_ENABLED: "true",
       CHAT_ENABLED: "true",
       KPI_ENABLED: "true",
+      BILLING_ENABLED: "true",
     },
   },
 });

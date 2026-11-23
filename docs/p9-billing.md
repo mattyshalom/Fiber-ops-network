@@ -1,0 +1,205 @@
+# P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
+
+**Status:** B1 built (2026-11-24): see §12. B2–B6 to come.
+**Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
+FreeRADIUS reading this app's database; Paystack; prepaid monthly.
+**Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
+grace) → service is suspended; they pay → it comes back. No staff action in the normal path.
+
+## 1. How it fits together
+
+```
+ Customer ONT/router ──PPPoE──► MikroTik (NAS) ──RADIUS 1812/1813──► FreeRADIUS (container)
+                                     ▲                                   │ SQL (read views, write accounting)
+                     Disconnect/CoA  │ 3799 (RFC 5176)                    ▼
+                                     └──────────── billing-worker ◄── PostgreSQL (this app)
+                                                    ▲                    ▲
+ Paystack ──webhook (signed)──► app /api/billing/paystack ──────────────┘
+ Customer ──► /my (self-service: balance, pay, usage, receipts)
+ Enterprise static IP: suspension by RouterOS REST (address list), no PPPoE.
+```
+
+- **FreeRADIUS 3.2** runs as a new Compose service (`radius`). It reads subscribers from
+  **views** in a separate `radius` schema (`radcheck`, `radreply`, `radusergroup`,
+  `radgroupreply`, `nas`) and writes `radacct` / `radpostauth`, using its own database role
+  that can do nothing else. The app never depends on FreeRADIUS internals; FreeRADIUS never
+  sees billing tables.
+- **billing-worker** (plain script, like `nms-poller`; no Redis): renewals, grace, suspension,
+  reconnection, reminders, Paystack reconciliation, accounting roll-up.
+- **Why not a RADIUS server inside the app:** FreeRADIUS is the proven choice for live
+  subscribers (MS-CHAPv2, accounting, NAS quirks, thousands of logins after a power cut).
+
+## 2. Subscribers and plans
+
+- **Plan:** name, download / upload speed (sent as `Mikrotik-Rate-Limit`, with optional burst),
+  monthly price in kobo, VAT (7.5 % by default, included or added), optional data cap
+  (fair use; later), visible on the customer page or not.
+- **Subscription** (one per service; a customer may have several): customer, plan, access
+  type (PPPoE / STATIC), PPPoE username, password hash, static IP / framed route for
+  enterprise, NAS, status, `paidUntil`, grace days, **never suspend** flag (VIPs, staff,
+  government links), notes.
+- **Status:** `PENDING` (created, not paid) → `ACTIVE` → `GRACE` (past `paidUntil`, still
+  connected) → `SUSPENDED` → `TERMINATED`. Every change is an event (who/what, why) and audited.
+- **PPPoE passwords:** stored as an **NT hash** for MS-CHAPv2 (set the MikroTik PPP profile to
+  `mschap2`); PAP is refused, so no clear-text password is kept. Staff can reset a password and
+  read it once.
+
+## 3. What RADIUS answers
+
+| Subscription | Answer | Effect on the router |
+|---|---|---|
+| ACTIVE / GRACE | Accept, plan rate limit, static IP or pool | Full service |
+| SUSPENDED | Accept into the **walled garden**: address list `fo-suspended`, low rate | Only DNS, the payment page and Paystack reachable; web requests redirected to `/my` ("your service is paused — pay to continue") |
+| PENDING / TERMINATED / unknown / wrong password | Reject | No session |
+
+The walled garden is kinder than a hard reject: the customer sees why and pays from the
+same connection. (A hard reject is a setting.)
+
+**Changing a live session:** on any status or plan change the worker sends a RADIUS
+**Disconnect-Request** to the NAS for the subscriber's open sessions (found in accounting);
+the router drops them and the customer's router re-dials within seconds and gets the new
+answer. CoA (change rate without dropping) is used for plan changes when the NAS accepts it.
+**Static IP:** the worker adds/removes the address in the `fo-suspended` address list over
+the RouterOS v7 REST API (a dedicated read/write API user limited to that list).
+
+## 4. Prepaid billing
+
+- **Wallet per customer** (ledger in kobo: payments in, renewals out; never edited, only
+  appended; balance = sum). Receipts and statements are printable (save as PDF).
+- **Renewal:** on `paidUntil`, if the wallet covers the plan price, it is charged and
+  `paidUntil` moves on one month (calendar month, same day; 31st → last day). Otherwise →
+  `GRACE` until `paidUntil + grace days` (default 2) → `SUSPENDED`.
+- **Payment arrives** → wallet credited → any due renewals run → if the subscription is now
+  paid up it becomes `ACTIVE` and is reconnected at once. Paying several months ahead is
+  simply a larger balance.
+- **Pro-rata, plan changes:** upgrade now (difference charged pro-rata), downgrade at the next
+  renewal.
+- **Reminders:** 5 days and 1 day before `paidUntil`, on entering grace, on suspension, on
+  reconnection (email and Telegram now; SMS through a Nigerian SMS gateway such as Termii
+  once chosen; WhatsApp-ready).
+
+## 5. Paystack
+
+- **Pay from the customer page** (Paystack checkout with the subscription in the metadata),
+  and a **dedicated virtual account** per customer (bank transfer at any time, matched
+  automatically — no reference to type).
+- **Webhook** `/api/billing/paystack`: signature checked (HMAC-SHA512 with the secret key),
+  source IPs checked, idempotent on the Paystack reference (a repeat is ignored), amount and
+  currency checked against Paystack's verify API before crediting.
+- **Reconciliation** every 15 minutes: pending and recent transactions verified with
+  Paystack, so a missed webhook still credits the wallet. Daily settlement report.
+- Keys live in `.env` (test keys first, live keys at go-live); never in the database or logs.
+
+## 6. Safeguards (what "zero human effort" must not break)
+
+- **Dry run first:** the first billing cycle runs in report-only mode — it lists who *would*
+  be suspended or renewed and sends nothing to routers — until an administrator switches it on.
+- **Circuit breaker:** if one run would suspend more than a set share of subscribers (default
+  5 %), it stops, suspends nobody and alerts the admins (a gateway outage or a bug must never
+  cut off the whole network).
+- **Suspension hours:** suspensions only between set hours (default 09:00–19:00 Lagos time,
+  not on Sundays/public holidays if chosen), so customers can pay and someone can answer.
+  Reconnection happens at any hour.
+- **Never-suspend** flag; **promise-to-pay** extension (staff give N days, audited).
+- **Payment always wins:** a payment that lands while a suspension is being sent is applied
+  after it and reconnects.
+- Everything audited; staff can see every automatic action and its reason.
+
+## 7. Staff screens
+
+Billing workspace: subscribers (search, status, paid-until, balance, online now / last seen,
+data used), plans, payments, arrears and upcoming renewals, suspensions today, collections,
+MRR and churn, CSV exports, manual payment (cash / transfer received at the office, with a
+second person to approve above a set amount), adjustments with a reason. The customer page
+in Box records gains a **Service** tab. NMS customer usage (§23) uses the RADIUS accounting
+for PPPoE customers automatically.
+
+## 8. Customer page `/my`
+
+Sign in with account number + one-time code (SMS/email). Shows plan, status, paid until,
+balance, Pay now, bank details of their virtual account, receipts, data usage, and the
+"service paused" page for the walled garden. Mobile first.
+
+## 9. Slices
+
+| Slice | Delivers | Needs from you |
+|---|---|---|
+| B1 | Plans, subscriptions, PPPoE accounts (NT hash), NAS list; FreeRADIUS container on the app's database (views, own role); accounting stored; online-now; staff screens to add/edit; lab test with one test PPPoE user on a MikroTik | A MikroTik to test on (RADIUS client set up — I'll give the exact commands); your plans and prices |
+| B2 | Disconnect / CoA to MikroTik, walled garden (address list + redirect), static-IP suspension via RouterOS REST | `/radius incoming` enabled on the NAS; a RouterOS API user for static-IP routers |
+| B3 | Wallet ledger, renewals, grace, suspension engine with dry run, circuit breaker and suspension hours; reminders | Grace days, suspension hours, reminder channels |
+| B4 | Paystack: checkout, dedicated virtual accounts, webhook, reconciliation, receipts → automatic reconnection | Paystack **test** keys (you add them to `.env`), then live keys |
+| B5 | Customer page `/my`, staff billing dashboards and exports | SMS gateway account (e.g. Termii) for one-time codes and reminders |
+| B6 | Import existing subscribers (CSV: account, PPPoE username, plan, paid-until), parallel run beside the current system, cut-over checklist | Export from the current system / MikroTik `/ppp secret` list |
+
+## 10. Hosting dependency
+
+RADIUS must be reachable by every NAS (UDP 1812/1813) and the worker must reach every NAS
+(UDP 3799, and HTTPS for static IP). If the app runs on a VPS outside your network, the NAS
+talk to it over a WireGuard tunnel (MikroTik v7 supports it natively). This is the N7
+hosting decision; B1–B3 can be built and tested on the local setup before it is made.
+
+## 11. Before go-live
+
+Parallel run for one billing cycle in dry-run mode against real subscribers; compare with the
+current system's list; test power-cut recovery (every router re-dialling at once); test a
+Paystack webhook outage (reconciliation must catch up); back-ups of the ledger; a written
+runbook for "RADIUS is down" (MikroTik can fall back to local PPP secrets for a short time).
+
+## 12. B1 as built (2026-11-24)
+
+**Behind `BILLING_ENABLED`.** Navigation: **Subscribers** (administrators, Customer Support, NOC).
+
+- **Data** (migration `20261124120000_billing_radius`): `BillingPlan`, `RadiusNas`, `Subscription`,
+  `SubscriptionEvent`; schema `radius` with the views `radcheck`, `radreply`, `nas` (and empty
+  group views) and FreeRADIUS's own `radacct`, `radpostauth`, `nasreload`. The views must be
+  dropped and recreated if a later migration changes the columns they read.
+- **What RADIUS answers** (views): ACTIVE / GRACE → `NT-Password` (as `0x…`), `Simultaneous-Use := 1`,
+  `Mikrotik-Rate-Limit := "<up>k/<down>k"`, `Framed-IP-Address` if fixed, `Acct-Interim-Interval := 300`.
+  SUSPENDED → same login, plus `Mikrotik-Address-List := fo-suspended` and `512k/512k`.
+  PENDING / TERMINATED / no password → `Auth-Type := Reject`.
+- **FreeRADIUS** (`docker/freeradius/`): image `fiberops-radius:local` built from
+  `freeradius/freeradius-server:3.2.3`; the config is copied in (FreeRADIUS refuses
+  world-writable config); site allows **MS-CHAPv2 only**; routers come only from the `nas` view
+  (the image's default localhost client with secret `testing123` is removed). Compose profile
+  `billing`: `radius-setup` (creates the role) then `radius` (UDP 1812/1813).
+- **Database role** `radius` (`npm run radius-db-role`, needs `RADIUS_DB_PASSWORD`): search path
+  `radius`; SELECT on the views; SELECT/INSERT/UPDATE on `radacct`, `nasreload`; INSERT on
+  `radpostauth`; no access to `public` tables (checked: reading `Subscription` is refused).
+- **Passwords:** generated (10 characters, no look-alikes) or given; shown once; only the NT hash
+  (MD4 of UTF-16LE, `lib/billing/nt-hash.ts`, RFC 1320 test vectors) is stored.
+- **Staff screen:** subscribers with status tiles, search, online now (open accounting session)
+  and data this month; add subscriber (pick or create the customer, plan, PPPoE or static IP,
+  router, start active or awaiting payment, paid-until, never-suspend); subscriber page with
+  activate / suspend / plan / paid-until / new password / terminate (with reason), sessions,
+  login attempts, history. Plans (administrators). RADIUS routers (administrators) with the
+  MikroTik commands shown with the secret once.
+- **API:** `/api/billing/plans[/:id]`, `/api/billing/nas[/:id]`, `/api/billing/customers`,
+  `/api/billing/subscriptions[/:id]`, `/api/billing/subscriptions/:id/password`. Audited
+  (`BILLING_PLAN_SAVED`, `RADIUS_NAS_SAVED`, `SUBSCRIPTION_CREATED/CHANGED/PASSWORD_RESET`).
+- **Not yet (B2):** a change reaches the customer at their router's next login; B2 sends the
+  disconnect so it is immediate, adds the walled-garden firewall rules and static-IP suspension.
+
+**Tested:** unit (MD4/NT hash), integration (`tests/integration/billing-b1.test.ts`: permissions,
+uniqueness, hash only, what the views tell RADIUS per status, sessions and usage, isolation),
+and a lab with the real FreeRADIUS image against a fresh database: MS-CHAPv2 accept with rate
+limit and fixed IP; wrong password, pending, unknown user and PAP rejected; suspended accepted
+into `fo-suspended`; wrong router secret ignored; accounting start / interim / stop recorded;
+a second login during an open session refused; login allowed again after stop.
+
+### Connecting a MikroTik (lab or live)
+
+1. Settings: `BILLING_ENABLED=true`, `RADIUS_DB_PASSWORD=<16+ random characters>` in `.env`.
+2. `docker compose --profile billing up -d --build radius` (runs `radius-setup` first).
+3. In the app: **Subscribers → RADIUS routers → Add router** (the address the MikroTik sends
+   from, a generated secret). Restart the `radius` service so it loads the router.
+4. On the MikroTik (shown in the app with the secret):
+   ```
+   /radius add service=ppp address=<RADIUS server IP> secret=<secret> src-address=<router IP> timeout=3s
+   /radius incoming set accept=yes port=3799
+   /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+   /interface pppoe-server server set [find] authentication=mschap2
+   ```
+   Existing local `/ppp secret` entries keep working alongside RADIUS (MikroTik checks local
+   secrets first), so existing customers are not affected while you test with one RADIUS user.
+5. **Plans → Add plan**, then **Subscribers → Add subscriber** for a test account; put its user
+   name and password into a test ONT/router and connect. It appears as online within seconds.

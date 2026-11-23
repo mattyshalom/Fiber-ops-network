@@ -92,6 +92,19 @@ export function canCloseProject(role: string) {
 }
 
 const NMS_OPERATOR_ROLES = new Set([...ADMIN_ROLES, "NOC_ENGINEER"]);
+// P9 billing (docs/p9-billing.md): administrators set plans and RADIUS routers; Customer
+// Support creates and manages subscribers; NOC sees them (who is online) to help with faults.
+const BILLING_OPERATOR_ROLES = new Set([...ADMIN_ROLES, "CUSTOMER_SUPPORT"]);
+const BILLING_VIEW_ROLES = new Set([...BILLING_OPERATOR_ROLES, "NOC_ENGINEER"]);
+export function canViewBilling(role: string) {
+  return BILLING_VIEW_ROLES.has(role);
+}
+export function canOperateBilling(role: string) {
+  return BILLING_OPERATOR_ROLES.has(role);
+}
+export function canManageBilling(role: string) {
+  return ADMIN_ROLES.has(role);
+}
 /** Add, edit and delete monitored devices, credentials and allowed networks. */
 export function canManageNms(role: string) {
   return ADMIN_ROLES.has(role);

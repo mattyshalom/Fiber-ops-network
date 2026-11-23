@@ -218,6 +218,10 @@ model Organization {
   webhookSubscriptions     WebhookSubscription[]
   webhookDeliveries        WebhookDelivery[]
   nmsDevices               NmsDevice[]
+  billingPlans             BillingPlan[]
+  radiusNas                RadiusNas[]
+  subscriptions            Subscription[]
+  subscriptionEvents       SubscriptionEvent[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
 }
@@ -592,6 +596,7 @@ model FiberConnectionEndpoint {
 
 model Customer {
   nmsInterfaces    NmsInterface[]
+  subscriptions    Subscription[]
   usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
@@ -1741,4 +1746,117 @@ model CustomerUsageLink {
   createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([organizationId, customerId])
+}
+
+// ---------------------------------------------------------------------------
+// P9 subscriber management (docs/p9-billing.md). FreeRADIUS reads these through
+// views in the "radius" schema (migration 20261124120000_billing_radius).
+// ---------------------------------------------------------------------------
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  GRACE
+  SUSPENDED
+  TERMINATED
+}
+
+enum AccessType {
+  PPPOE
+  STATIC
+}
+
+/// A service plan: speed (sent to the router as Mikrotik-Rate-Limit) and monthly price.
+model BillingPlan {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  name           String
+  downloadKbps   Int
+  uploadKbps     Int
+  /// Monthly price in kobo (1 NGN = 100 kobo).
+  priceKobo      Int
+  vatPercent     Float          @default(7.5)
+  /// true: the price includes VAT; false: VAT is added.
+  vatInclusive   Boolean        @default(true)
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscriptions  Subscription[]
+
+  @@unique([organizationId, name])
+}
+
+/// A router that sends RADIUS requests (PPPoE concentrator). FreeRADIUS reads its
+/// clients from these at start-up; the secret must be readable by FreeRADIUS, so it
+/// is stored as is and never returned by the API after it is set.
+model RadiusNas {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  name           String
+  /// The address the router sends RADIUS from. Unique across all organizations: FreeRADIUS knows routers by address.
+  ipAddress      String         @unique
+  secret         String
+  /// Port for Disconnect / CoA requests (RFC 5176), MikroTik default 3799.
+  coaPort        Int            @default(3799)
+  nmsDeviceId    String?        @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscriptions  Subscription[]
+
+  @@unique([organizationId, name])
+}
+
+/// One service for one customer (a customer may have several).
+model Subscription {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @db.Uuid
+  customerId      String              @db.Uuid
+  planId          String              @db.Uuid
+  accessType      AccessType          @default(PPPOE)
+  /// PPPoE user name. Unique across all organizations: RADIUS knows subscribers by user name only.
+  username        String?             @unique
+  /// NT hash of the PPPoE password (MS-CHAPv2); the password itself is never stored.
+  ntHash          String?
+  /// Fixed address: Framed-IP-Address for PPPoE, the customer's address for STATIC links.
+  staticIp        String?
+  nasId           String?             @db.Uuid
+  status          SubscriptionStatus  @default(PENDING)
+  statusChangedAt DateTime            @default(now())
+  /// Service is paid up to this moment (prepaid).
+  paidUntil       DateTime?
+  graceDays       Int                 @default(2)
+  /// VIP / staff / government links: never suspended automatically.
+  neverSuspend    Boolean             @default(false)
+  notes           String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer        Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan            BillingPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+  nas             RadiusNas?          @relation(fields: [nasId], references: [id], onDelete: SetNull)
+  events          SubscriptionEvent[]
+
+  @@index([organizationId, status])
+  @@index([customerId])
+  @@index([organizationId, paidUntil])
+}
+
+/// Every change to a subscription: who or what, and why.
+model SubscriptionEvent {
+  id             BigInt              @id @default(autoincrement())
+  organizationId String              @db.Uuid
+  subscriptionId String              @db.Uuid
+  /// CREATED / STATUS / PLAN / PASSWORD_RESET / PAID_UNTIL / EDITED
+  kind           String
+  fromStatus     SubscriptionStatus?
+  toStatus       SubscriptionStatus?
+  actorId        String?             @db.Uuid
+  reason         String?
+  at             DateTime            @default(now())
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription   Subscription        @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, at])
 }

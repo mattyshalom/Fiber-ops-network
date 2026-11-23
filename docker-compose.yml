@@ -84,6 +84,7 @@ services:
       NMS_ENABLED: ${NMS_ENABLED:-false}
       CHAT_ENABLED: ${CHAT_ENABLED:-false}
       KPI_ENABLED: ${KPI_ENABLED:-false}
+      BILLING_ENABLED: ${BILLING_ENABLED:-false}
       APP_URL: ${APP_URL:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
@@ -170,6 +171,36 @@ services:
       NMS_DAILY_RETENTION_DAYS: ${NMS_DAILY_RETENTION_DAYS:-730}
       P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
     command: ["npm", "run", "nms-poller"]
+
+  radius-setup:
+    # Creates/updates the restricted database role FreeRADIUS uses (docs/p9-billing.md §1).
+    # Only with the "billing" profile: docker compose --profile billing up -d
+    profiles: ["billing"]
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      RADIUS_DB_PASSWORD: ${RADIUS_DB_PASSWORD:?Set RADIUS_DB_PASSWORD (16+ characters) in your .env file}
+    command: ["npm", "run", "radius-db-role"]
+    restart: "no"
+
+  radius:
+    # FreeRADIUS 3.2 for PPPoE (MS-CHAPv2), reading subscribers from the app database.
+    # Routers must reach UDP 1812/1813 on this host; restrict it to their addresses in the firewall.
+    profiles: ["billing"]
+    build: ./docker/freeradius
+    image: fiberops-radius:local
+    depends_on:
+      radius-setup:
+        condition: service_completed_successfully
+    environment:
+      RADIUS_DB_HOST: database
+      RADIUS_DB_PORT: "5432"
+      RADIUS_DB_NAME: fiberops
+      RADIUS_DB_PASSWORD: ${RADIUS_DB_PASSWORD:?Set RADIUS_DB_PASSWORD in your .env file}
+    ports:
+      - "${RADIUS_BIND:-0.0.0.0}:1812:1812/udp"
+      - "${RADIUS_BIND:-0.0.0.0}:1813:1813/udp"
+    restart: unless-stopped
 
   nms-notifier:
     # Sends alarm alerts by e-mail, Telegram and WhatsApp, escalates

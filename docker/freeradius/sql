@@ -1,0 +1,49 @@
+# FreeRADIUS SQL module for TN-FiberOPs (docs/p9-billing.md §1).
+# Mounted at /etc/freeradius/mods-enabled/sql. Reads subscribers from the views in
+# the app database's "radius" schema as the restricted "radius" role (its search
+# path is set to that schema by `npm run radius-db-role`).
+sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_${dialect}"
+
+	postgresql {
+		send_application_name = yes
+	}
+
+	server = $ENV{RADIUS_DB_HOST}
+	port = $ENV{RADIUS_DB_PORT}
+	login = "radius"
+	password = $ENV{RADIUS_DB_PASSWORD}
+	radius_db = $ENV{RADIUS_DB_NAME}
+
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+	authcheck_table = "radcheck"
+	groupcheck_table = "radgroupcheck"
+	authreply_table = "radreply"
+	groupreply_table = "radgroupreply"
+	usergroup_table = "radusergroup"
+
+	# Plans and status come per user from the views; groups are not used.
+	read_groups = no
+	delete_stale_sessions = yes
+
+	pool {
+		start = 2
+		min = 2
+		max = 32
+		spare = 8
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+	}
+
+	# Routers (RADIUS clients) come from the nas view; restart FreeRADIUS after adding one.
+	read_clients = yes
+	client_table = "nas"
+
+	group_attribute = "SQL-Group"
+	$INCLUDE ${modconfdir}/${.:name}/main/${dialect}/queries.conf
+}

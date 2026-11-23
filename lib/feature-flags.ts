@@ -48,6 +48,9 @@ export const flags = {
 
   // Staff KPIs and monthly appraisals (docs/kpi.md)
   kpi: envBool('KPI_ENABLED', false),
+
+  // P9: subscribers, RADIUS and prepaid billing (docs/p9-billing.md)
+  billing: envBool('BILLING_ENABLED', false),
 };
 
 // ---------------------------------------------------------------------------
