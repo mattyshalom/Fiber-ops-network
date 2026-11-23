@@ -345,7 +345,9 @@ function Routers({ nas, canManage, onChanged }: { nas: Nas[]; canManage: boolean
     `/radius add service=ppp address=<RADIUS-server-IP> secret=${n.secret ?? "<the secret>"} src-address=${n.ipAddress} timeout=3s`,
     "/radius incoming set accept=yes port=3799",
     "/ppp aaa set use-radius=yes accounting=yes interim-update=5m",
-    "/interface pppoe-server server set [find] authentication=mschap2",
+    "# Check only (do not change on a live router: it can restart the PPPoE server and drop every session).",
+    "# The authentication list must include mschap2 (the default does):",
+    "/interface pppoe-server server print",
   ].join("\n");
   return <section className="panel ops-panel">
     <div className="bill-toolbar"><p className="bill-lead">Each PPPoE concentrator that asks RADIUS. FreeRADIUS reads this list when it starts: restart the <code>radius</code> service after adding a router.</p>

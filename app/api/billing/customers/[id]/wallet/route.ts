@@ -13,10 +13,11 @@ export async function GET(_request: Request, { params }: Context) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   const customer = await prisma.customer.findFirst({ where: { id, organizationId: session.organizationId }, select: { id: true, accountRef: true, name: true, email: true, phone: true } });
   if (!customer) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
-  const [balance, entries, notices] = await Promise.all([
+  const [balance, entries, notices, paystack] = await Promise.all([
     balanceOf(id),
     prisma.ledgerEntry.findMany({ where: { customerId: id }, orderBy: { id: "desc" }, take: 100, select: { id: true, kind: true, amountKobo: true, description: true, reference: true, method: true, periodFrom: true, periodTo: true, createdAt: true } }),
     prisma.billingNotice.findMany({ where: { customerId: id }, orderBy: { id: "desc" }, take: 20, select: { id: true, kind: true, status: true, channel: true, lastError: true, createdAt: true, sentAt: true } }),
+    prisma.paystackCustomer.findUnique({ where: { customerId: id }, select: { bankName: true, accountNumber: true, accountName: true } }),
   ]);
-  return NextResponse.json({ customer, balanceKobo: balance, entries: entries.map((e) => ({ ...e, id: e.id.toString() })), notices: notices.map((n) => ({ ...n, id: n.id.toString() })) });
+  return NextResponse.json({ customer, balanceKobo: balance, paystackAccount: paystack, entries: entries.map((e) => ({ ...e, id: e.id.toString() })), notices: notices.map((n) => ({ ...n, id: n.id.toString() })) });
 }

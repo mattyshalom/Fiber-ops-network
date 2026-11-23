@@ -2537,3 +2537,7 @@ div.bill-tile { cursor: default; }
 .bill-wallet-head strong { color: var(--text-strong); font-size: 18px; font-variant-numeric: tabular-nums; }
 .bill-table .bill-status { margin-left: 6px; }
 @media (max-width: 640px) { .bill-mode { grid-template-columns: 20px minmax(0, 1fr); } .bill-mode > :last-child { grid-column: 1 / -1; } }
+.bill-paystack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 9.5px; color: var(--text-body); }
+.bill-paystack p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.bill-detail h2 svg { vertical-align: -2px; }
+.bill-assign { display: grid; gap: 4px; min-width: 220px; }

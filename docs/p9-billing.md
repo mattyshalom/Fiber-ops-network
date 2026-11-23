@@ -1,6 +1,6 @@
 # P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
 
-**Status:** B1–B3 built (2026-11-24): see §12–14. B4–B6 to come.
+**Status:** B1–B4 built (2026-11-25): see §12–16. B5–B6 to come.
 **Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
 FreeRADIUS reading this app's database; Paystack; prepaid monthly.
 **Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
@@ -88,7 +88,7 @@ the RouterOS v7 REST API (a dedicated read/write API user limited to that list).
   currency checked against Paystack's verify API before crediting.
 - **Reconciliation** every 15 minutes: pending and recent transactions verified with
   Paystack, so a missed webhook still credits the wallet. Daily settlement report.
-- Keys live in `.env` (test keys first, live keys at go-live); never in the database or logs.
+- Keys: entered in the app per organization (stored encrypted), not in `.env` — see §16.
 
 ## 6. Safeguards (what "zero human effort" must not break)
 
@@ -196,10 +196,13 @@ a second login during an open session refused; login allowed again after stop.
    /radius add service=ppp address=<RADIUS server IP> secret=<secret> src-address=<router IP> timeout=3s
    /radius incoming set accept=yes port=3799
    /ppp aaa set use-radius=yes accounting=yes interim-update=5m
-   /interface pppoe-server server set [find] authentication=mschap2
+   /interface pppoe-server server print     # check only: authentication must include mschap2 (default does)
    ```
-   Existing local `/ppp secret` entries keep working alongside RADIUS (MikroTik checks local
-   secrets first), so existing customers are not affected while you test with one RADIUS user.
+   **Do not change the PPPoE server settings on a live router** (e.g. `authentication=mschap2`):
+   it can restart the server and drop every active session, and PAP/CHAP-only CPEs would no
+   longer connect. Existing local `/ppp secret` entries keep working alongside RADIUS (MikroTik
+   checks local secrets first), so existing customers are not affected while you test with one
+   RADIUS user. See §15 for the safe rollout on a router with live customers.
 5. **Plans → Add plan**, then **Subscribers → Add subscriber** for a test account; put its user
    name and password into a test ONT/router and connect. It appears as online within seconds.
 
@@ -291,3 +294,64 @@ breaker limits) and integration (`billing-b3.test.ts`: dry run changes nothing; 
 by an administrator; grace with notice; payment renews continuously, once per reference; ₦100,000
 limit; suspension only inside hours, router told; credit reconnects from now; never-suspend; breaker
 stops 12 suspensions and is audited; notices e-mailed or marked not reachable; organizations apart).
+
+## 15. Adding a live MikroTik safely (2026-11-24)
+
+For a router that already serves PPPoE customers from local `/ppp secret` entries:
+
+1. **Back up first**: `/export file=before-radius` and `/system backup save name=before-radius`;
+   note `/ppp active print count-only` (sessions now). Prefer a quiet hour anyway.
+2. **Check, do not change** `/interface pppoe-server server print`: `authentication` must include
+   `mschap2` (the default list does). Changing the server can drop every session.
+3. Add RADIUS (`/radius add service=ppp …`), `/radius incoming set accept=yes`, and
+   `/ppp aaa set use-radius=yes`. None of these disconnects anyone. Local secrets are still checked
+   first, so every existing customer logs in exactly as before; RADIUS is asked only for user
+   names that are not local.
+4. **Test with a new account that is not in `/ppp secret`** (Subscribers → Add subscriber) on a
+   spare ONT: it should connect, show online in the app, and Suspend / Activate / Disconnect now
+   should act within seconds. Compare `/ppp active print count-only` with step 1.
+5. Walled garden (Setup → 2): its rules only match addresses in `fo-suspended`, which holds only
+   suspended RADIUS subscribers; review the rules against your firewall before pasting.
+6. **Undo** at any time: `/ppp aaa set use-radius=no` (RADIUS accounts stop; local customers are
+   unaffected), or `/import before-radius.rsc` / restore the backup.
+
+Moving existing customers to RADIUS (B6) happens one at a time: create the subscriber in the app
+with the same user name and password, then remove that local secret; a user name that exists in
+both places keeps using the local one until the local secret is removed.
+
+## 16. B4 as built (2026-11-25): Paystack
+
+- **Set-up** (Subscribers → Billing cycle → Paystack; administrators): paste the secret key
+  (`sk_test_…` first, `sk_live_…` at go-live). It is checked with Paystack before it is saved,
+  stored **encrypted** in organization settings (one Paystack account per organization — each ISP
+  on the platform has its own), and never shown again (only `sk_test_…ABCD`). Choose the bank for
+  customer accounts (Wema, Titan; "test bank" with a test key). Paste the **webhook URL** shown
+  (`/api/billing/paystack/<organization>`) into Paystack → Settings → API Keys & Webhooks; it must be
+  reachable from the internet (hosting, N7). Optional: accept notices only from Paystack's addresses.
+- **Customers pay** (customer's wallet; needs their e-mail, as Paystack does):
+  - **Create bank account**: a dedicated account number at Paystack; any transfer to it is credited
+    to that customer automatically (matched by their Paystack customer code).
+  - **Payment link**: Paystack checkout for what they owe (one renewal minus the wallet), to send by
+    WhatsApp, SMS or e-mail; the customer id travels in the payment's metadata.
+- **Crediting** (`lib/billing/paystack-credit.ts`, one path for webhook and reconciliation):
+  signature checked (HMAC-SHA512 with the secret key) → payment **confirmed with Paystack's verify
+  API** (its amount and status decide, never the webhook body) → NGN, success → matched (metadata,
+  else dedicated account) → credited **once** (ledger reference `PSTK-<paystack reference>`) → the
+  billing cycle runs for the customer at once: due services renew and suspended ones reconnect.
+  Failed payments are not credited; unknown payers are kept as **unmatched** for staff to assign
+  (once). Temporary failures answer 500 so Paystack retries.
+- **Reconciliation**: billing-worker every 15 minutes lists Paystack's successful payments of the
+  last 2 days and credits any not yet credited (missed or late webhooks).
+- **Dedicated account assigned later** (some banks): the `dedicatedaccount.assign.success` webhook
+  fills the account number in.
+
+**Tested** (`billing-b4.test.ts`, fake Paystack API): key permissions, format, refused key, stored
+encrypted and never returned; dedicated account; payment link for the amount owed; unsigned
+webhook refused; signed webhook confirmed with Paystack (inflated body amount ignored), credited
+once, suspended service renewed from now and reconnected; failed payment not credited; transfer
+to the dedicated account credited to its customer; unknown payer kept and assigned once; missed
+webhook credited by reconciliation, not twice; other organization's address refuses.
+
+**Needs from you:** a Paystack **test** secret key (enter it in the app), and — for dedicated bank
+accounts — Paystack must enable "Dedicated Virtual Accounts" on your business. Webhooks need the
+app reachable from the internet (hosting).

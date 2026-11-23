@@ -8,6 +8,7 @@
  */
 import { runDue } from "@/lib/billing/enforce";
 import { sendPendingNotices } from "@/lib/billing/notices";
+import { reconcilePaystack } from "@/lib/billing/paystack-credit";
 import { runAllDue } from "@/lib/billing/run";
 import { flags } from "@/lib/feature-flags";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +17,9 @@ const CYCLE_MS = Number(process.env.BILLING_CYCLE_MS ?? 2000);
 /** Billing runs (renew, grace, suspend; dry run until switched to live in the app). */
 const RUN_MS = Number(process.env.BILLING_RUN_MINUTES ?? 5) * 60_000;
 let lastRun = 0;
+/** Paystack reconciliation: payments whose webhook never arrived. */
+const RECONCILE_MS = 15 * 60_000;
+let lastReconcile = 0;
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { stopping = true; });
 
@@ -34,6 +38,10 @@ async function main() {
       if (Date.now() - lastRun >= RUN_MS) {
         lastRun = Date.now();
         for (const r of await runAllDue()) console.log(`[billing] ${r.mode} run: ${JSON.stringify(r.summary)}${r.tripped ? " — CIRCUIT BREAKER: suspensions stopped" : ""}`);
+      }
+      if (Date.now() - lastReconcile >= RECONCILE_MS) {
+        lastReconcile = Date.now();
+        for (const r of await reconcilePaystack()) if (r.credited || r.unmatched || r.error) console.log(`[billing] Paystack check: ${r.seen} seen, ${r.credited} credited, ${r.unmatched} unmatched${r.error ? `, error: ${r.error}` : ""}`);
       }
       const notices = await sendPendingNotices();
       if (notices.pending) console.log(`[billing] ${notices.pending} customer notice(s), ${notices.sent} e-mailed.`);

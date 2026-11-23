@@ -226,6 +226,8 @@ model Organization {
   ledgerEntries            LedgerEntry[]
   billingRuns              BillingRun[]
   billingNotices           BillingNotice[]
+  paystackCustomers        PaystackCustomer[]
+  paystackTransactions     PaystackTransaction[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
 }
@@ -603,6 +605,8 @@ model Customer {
   subscriptions    Subscription[]
   ledgerEntries    LedgerEntry[]
   billingNotices   BillingNotice[]
+  paystack         PaystackCustomer?
+  paystackPayments PaystackTransaction[]
   usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
@@ -1996,4 +2000,46 @@ model BillingNotice {
 
   @@unique([subscriptionId, kind, dueKey])
   @@index([status, createdAt])
+}
+
+/// The customer at Paystack and their dedicated bank account (docs/p9-billing.md §5):
+/// transfers to that account are credited to this customer automatically.
+model PaystackCustomer {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  customerId     String       @unique @db.Uuid
+  /// Paystack's CUS_… code.
+  customerCode   String       @unique
+  accountNumber  String?
+  accountName    String?
+  bankName       String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+/// Every Paystack payment the app has seen: started at checkout, reported by a
+/// webhook, or found by reconciliation. CREDITED once its ledger entry exists.
+model PaystackTransaction {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  reference      String       @unique
+  customerId     String?      @db.Uuid
+  amountKobo     Int
+  /// INITIALIZED / CREDITED / UNMATCHED / FAILED
+  status         String
+  channel        String?
+  /// CHECKOUT / WEBHOOK / RECONCILE / STAFF
+  source         String
+  paidAt         DateTime?
+  /// Why it is unmatched or failed, in words.
+  detail         String?
+  payerEmail     String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, LoaderCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 /**
  * Billing cycle screens (docs/p9-billing.md §4, §6, slice B3): the mode (dry
@@ -14,6 +14,7 @@ type Run = { id: string; mode: string; trigger: string; startedAt: string; finis
 type Item = { subscriptionId: string; customer: string; plan: string; step: string; detail: string; applied: boolean };
 type Wallet = {
   customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null }; balanceKobo: number;
+  paystackAccount: { bankName: string | null; accountNumber: string | null; accountName: string | null } | null;
   entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string }>;
   notices: Array<{ id: string; kind: string; status: string; channel: string | null; lastError: string | null; createdAt: string }>;
 };
@@ -86,6 +87,8 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
       </div>
     </form>}
 
+    <PaystackPanel canManage={canManage} />
+
     <h3 className="bill-h3">Runs</h3>
     {!runs.length ? <div className="ops-empty">No runs yet. The billing worker runs the cycle every few minutes (dry runs hourly){canManage ? "; or press Run now." : "."}</div>
       : <div className="table-wrap"><table className="data-table bill-table"><thead><tr><th>When</th><th>Mode</th><th className="num">Renewed</th><th className="num">Grace</th><th className="num">Suspended</th><th className="num">Reactivated</th><th className="num">Reminders</th><th></th></tr></thead>
@@ -130,8 +133,9 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
     <div className="bill-wallet-head"><div><span className="field-label">Wallet</span><strong className={w.balanceKobo < 0 ? "tone-bad-ink" : ""}>{naira(w.balanceKobo)}</strong></div>
       {canOperate && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
       {canManage && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
-      {!w.customer.email && <small className="nms-sub">No e-mail address: reminders cannot be sent yet.</small>}
+      {!w.customer.email && <small className="nms-sub">No e-mail address: reminders and Paystack need one.</small>}
     </div>
+    <PaystackForCustomer customerId={customerId} wallet={w} canOperate={canOperate} onChanged={load} />
     {form && <form className="bill-change" onSubmit={(e) => void submit(e)}>
       <strong>{form.type === "payment" ? "Payment received" : "Credit (+) or debit (−)"}</strong>
       <input className="text-input" type="number" step="0.01" placeholder="Amount (₦)" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} aria-label="Amount in naira" />
@@ -149,4 +153,86 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
       <tbody>{w.entries.slice(0, 12).map((e) => <tr key={e.id}><td>{when(e.createdAt)}</td><td>{e.description}{e.reference ? <small className="nms-sub">{e.reference}</small> : null}</td><td className={`num ${e.amountKobo < 0 ? "" : "tone-ok-ink"}`}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td></tr>)}</tbody></table></div>}
     {w.notices.length > 0 && <ul className="bill-list">{w.notices.slice(0, 8).map((n) => <li key={n.id}><time>{when(n.createdAt)}</time> {NOTICE[n.kind] ?? n.kind}: {n.status === "SENT" ? `e-mailed` : n.status === "NO_CHANNEL" ? <span className="nms-sub">not sent — {n.lastError}</span> : n.status === "FAILED" ? <span className="tone-bad-ink">failed — {n.lastError}</span> : "queued"}</li>)}</ul>}
   </section>;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return <button type="button" className="text-action" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}><Copy size={11} aria-hidden /> {done ? "Copied" : "Copy"}</button>;
+}
+
+type PaystackView = { configured: boolean; mode: "TEST" | "LIVE" | null; keyHint: string | null; dvaBank: string; checkIps: boolean; webhookPath: string };
+type PaystackPayment = { reference: string; amountKobo: number; status: string; channel: string | null; source: string; paidAt: string | null; detail: string | null; payerEmail: string | null; createdAt: string; customer: { id: string; accountRef: string; name: string } | null };
+
+/** Paystack set-up (administrators) and payments needing attention (Billing cycle tab). */
+function PaystackPanel({ canManage }: { canManage: boolean }) {
+  const [s, setS] = useState<PaystackView | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [payments, setPayments] = useState<{ payments: PaystackPayment[]; unmatched: number } | null>(null);
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Array<{ id: string; accountRef: string; name: string }>>([]);
+  const load = useCallback(async () => { const [v, p] = await Promise.all([api<PaystackView>("/api/billing/paystack/settings"), api<{ payments: PaystackPayment[]; unmatched: number }>("/api/billing/paystack/payments")]); setS(v); setPayments(p); }, []);
+  useEffect(() => { void load().catch(() => {}); }, [load]);
+  useEffect(() => { if (!assignFor) return; const t = setTimeout(() => { void api<Array<{ id: string; accountRef: string; name: string }>>(`/api/billing/customers?q=${encodeURIComponent(q)}`).then(setFound).catch(() => setFound([])); }, 200); return () => clearTimeout(t); }, [q, assignFor]);
+  const save = async (body: Record<string, unknown>) => {
+    setBusy(true); setMsg(null);
+    try { setS(await api<PaystackView>("/api/billing/paystack/settings", { method: "PUT", body: JSON.stringify(body) })); setKey(""); setMsg({ ok: true, text: body.secretKey ? "Key accepted by Paystack and saved." : "Saved." }); }
+    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Unable to save." }); } finally { setBusy(false); }
+  };
+  const assign = async (reference: string, customerId: string) => {
+    setBusy(true); setMsg(null);
+    try { await api("/api/billing/paystack/payments", { method: "POST", body: JSON.stringify({ reference, customerId }) }); setAssignFor(null); setQ(""); setMsg({ ok: true, text: "Payment credited to the customer." }); await load(); }
+    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Unable to assign." }); } finally { setBusy(false); }
+  };
+  if (!s) return null;
+  const webhookUrl = typeof window === "undefined" ? s.webhookPath : `${window.location.origin}${s.webhookPath}`;
+  const attention = payments?.payments.filter((p) => p.status === "UNMATCHED") ?? [];
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">PAYMENTS · PAYSTACK</span><h2><CreditCard size={15} aria-hidden /> {s.configured ? `Paystack connected (${s.mode === "LIVE" ? "live" : "test"} key ${s.keyHint})` : "Paystack not set up"}</h2></div></div>
+    <p className="bill-lead">Customers pay by card or by transfer to their own bank account number; Paystack tells the app, the payment is confirmed with Paystack, credited once and the service renews and reconnects at once. A check every 15 minutes catches any payment whose notice was missed.</p>
+    {canManage && <form className="bill-row" onSubmit={(e) => { e.preventDefault(); void save({ ...(key.trim() ? { secretKey: key.trim() } : {}), dvaBank: s.dvaBank, checkIps: s.checkIps }); }}>
+      <label><span className="field-label">Secret key (Paystack → Settings → API keys)</span><input className="text-input nms-mono" type="password" autoComplete="off" placeholder={s.configured ? "saved — paste a new one to replace" : "sk_test_… or sk_live_…"} value={key} onChange={(e) => setKey(e.target.value)} /></label>
+      <label><span className="field-label">Bank for customer accounts</span><select className="select-input" value={s.dvaBank} onChange={(e) => setS({ ...s, dvaBank: e.target.value })}><option value="wema-bank">Wema Bank</option><option value="titan-paystack">Titan Trust (Paystack)</option><option value="test-bank">Test bank (test key)</option></select></label>
+      <label className="bill-check"><input type="checkbox" checked={s.checkIps} onChange={(e) => setS({ ...s, checkIps: e.target.checked })} /> Accept notices only from Paystack&apos;s addresses</label>
+      <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
+    </form>}
+    {s.configured && <p className="bill-lead">Webhook URL to paste in Paystack (Settings → API Keys &amp; Webhooks): <code>{webhookUrl}</code> <CopyButton text={webhookUrl} /> — it must be reachable from the internet (hosting).</p>}
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+    {attention.length > 0 && <>
+      <h3 className="bill-h3"><AlertTriangle size={12} aria-hidden /> {attention.length} payment{attention.length === 1 ? "" : "s"} not matched to a customer</h3>
+      <div className="table-wrap"><table className="data-table"><thead><tr><th>Paid</th><th className="num">Amount</th><th>Payer</th><th>Why</th><th></th></tr></thead>
+        <tbody>{attention.map((p) => <tr key={p.reference}><td>{when(p.paidAt ?? p.createdAt)}<small className="nms-sub">{p.reference}</small></td><td className="num">{naira(p.amountKobo)}</td><td>{p.payerEmail ?? "—"}<small className="nms-sub">{p.channel ?? ""}</small></td><td>{p.detail}</td>
+          <td>{assignFor === p.reference
+            ? <div className="bill-assign"><input className="text-input" autoFocus placeholder="Find the customer" value={q} onChange={(e) => setQ(e.target.value)} />
+                <ul className="bill-pick-list">{found.map((c) => <li key={c.id}><button type="button" disabled={busy} onClick={() => { if (window.confirm(`Credit ${naira(p.amountKobo)} to ${c.accountRef} · ${c.name}?`)) void assign(p.reference, c.id); }}><strong>{c.accountRef}</strong> · {c.name}</button></li>)}</ul>
+                <button type="button" className="text-action" onClick={() => setAssignFor(null)}>Cancel</button></div>
+            : <button type="button" className="text-action" onClick={() => { setAssignFor(p.reference); setQ(""); }}>Assign…</button>}</td></tr>)}</tbody></table></div>
+    </>}
+  </section>;
+}
+
+/** On a customer's wallet: their own bank account number, and a payment link. */
+function PaystackForCustomer({ customerId, wallet, canOperate, onChanged }: { customerId: string; wallet: Wallet; canOperate: boolean; onChanged: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState("");
+  const [link, setLink] = useState<{ url: string; amountKobo: number } | null>(null);
+  const [error, setError] = useState("");
+  const act = async (action: "link" | "account") => {
+    setBusy(action); setError("");
+    try {
+      const r = await api<{ url?: string; amountKobo?: number }>(`/api/billing/customers/${customerId}/paystack`, { method: "POST", body: JSON.stringify({ action }) });
+      if (action === "link" && r.url) setLink({ url: r.url, amountKobo: r.amountKobo ?? 0 });
+      if (action === "account") await onChanged();
+    } catch (e) { setError(e instanceof Error ? e.message : "Paystack request failed."); } finally { setBusy(""); }
+  };
+  const acct = wallet.paystackAccount;
+  return <div className="bill-paystack">
+    {acct?.accountNumber
+      ? <p><Landmark size={13} aria-hidden /> Pays by transfer to <strong className="nms-mono">{acct.accountNumber}</strong> · {acct.bankName} · {acct.accountName} <CopyButton text={`${acct.accountNumber} ${acct.bankName ?? ""}`} /></p>
+      : canOperate && <button type="button" className="text-action" disabled={!!busy || !wallet.customer.email} onClick={() => void act("account")} title={wallet.customer.email ? "A bank account number for this customer at Paystack: transfers to it are credited automatically" : "Add the customer's e-mail first"}>{busy === "account" ? <LoaderCircle size={11} className="spin" aria-hidden /> : <Landmark size={11} aria-hidden />} Create bank account</button>}
+    {canOperate && <button type="button" className="text-action" disabled={!!busy || !wallet.customer.email} onClick={() => void act("link")}>{busy === "link" ? <LoaderCircle size={11} className="spin" aria-hidden /> : <Link2 size={11} aria-hidden />} Payment link</button>}
+    {link && <p className="bill-notice">Link for {naira(link.amountKobo)}: <a href={link.url} target="_blank" rel="noreferrer" className="nms-mono">{link.url}</a> <CopyButton text={link.url} /> — send it by WhatsApp, SMS or e-mail.</p>}
+    {error && <small className="form-error">{error}</small>}
+  </div>;
 }
