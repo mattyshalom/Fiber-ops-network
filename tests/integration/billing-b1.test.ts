@@ -103,10 +103,11 @@ describe("subscribers", () => {
     await signInAs(a.users.CUSTOMER_SUPPORT);
     expect((await patchSub(patch({ status: "SUSPENDED" }), params({ id: ids.sub })))!.status).toBe(200);
     expect((await radreply(ids.user)).map((r) => `${r.attribute}=${r.value}`)).toEqual(["Framed-IP-Address=100.64.0.10", "Acct-Interim-Interval=300", "Mikrotik-Address-List=fo-suspended", "Mikrotik-Rate-Limit=512k/512k"]);
-    const back = await readJson<{ appliesAt: string }>(await patchSub(patch({ status: "ACTIVE", planId: ids.business, reason: "Paid at the office" }), params({ id: ids.sub })));
-    expect(back.body.appliesAt).toBe("NEXT_LOGIN");
+    const back = await readJson<{ router: Array<{ kind: string; result: string }> }>(await patchSub(patch({ status: "ACTIVE", planId: ids.business, reason: "Paid at the office" }), params({ id: ids.sub })));
+    // Not online, so the routers need nothing now: the new answer applies at the next login (B2).
+    expect(back.body.router).toEqual([expect.objectContaining({ kind: "DISCONNECT", result: expect.stringMatching(/^Not online/) })]);
     expect((await radreply(ids.user))[0]).toEqual({ attribute: "Mikrotik-Rate-Limit", value: "102400k/102400k" });
-    const events = await prisma.subscriptionEvent.findMany({ where: { subscriptionId: ids.sub }, orderBy: { id: "asc" }, select: { kind: true, toStatus: true, reason: true } });
+    const events = await prisma.subscriptionEvent.findMany({ where: { subscriptionId: ids.sub, kind: { not: "ROUTER" } }, orderBy: { id: "asc" }, select: { kind: true, toStatus: true, reason: true } });
     expect(events.map((e) => e.kind)).toEqual(["CREATED", "STATUS", "STATUS", "PLAN"]);
     expect(events[2].reason).toBe("Paid at the office");
   });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
 import { openSessions, requireBilling, subscriptionSelect, updateSubscriptionSchema, UUID } from "@/lib/billing/api";
+import { actionsFor, enqueue, runForSubscription } from "@/lib/billing/enforce";
 import { recordEvent } from "@/lib/billing/subscriptions";
 import { prisma } from "@/lib/prisma";
 
@@ -14,7 +15,8 @@ export async function GET(_request: Request, { params }: Context) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Subscriber not found." }, { status: 404 });
   const sub = await prisma.subscription.findFirst({
     where: { id, organizationId: session.organizationId },
-    select: { ...subscriptionSelect, events: { orderBy: { at: "desc" }, take: 50, select: { id: true, kind: true, fromStatus: true, toStatus: true, reason: true, at: true } } },
+    select: { ...subscriptionSelect, events: { orderBy: { at: "desc" }, take: 50, select: { id: true, kind: true, fromStatus: true, toStatus: true, reason: true, at: true } },
+      actions: { orderBy: { id: "desc" }, take: 10, select: { id: true, kind: true, status: true, reason: true, attempts: true, lastError: true, result: true, createdAt: true, doneAt: true, nextAttemptAt: true } } },
   });
   if (!sub) return NextResponse.json({ error: "Subscriber not found." }, { status: 404 });
   const actors = await prisma.subscriptionEvent.findMany({ where: { subscriptionId: id, actorId: { not: null } }, select: { id: true, actorId: true }, take: 50, orderBy: { at: "desc" } });
@@ -29,6 +31,7 @@ export async function GET(_request: Request, { params }: Context) {
   return NextResponse.json({
     ...sub,
     events: sub.events.map((e) => ({ ...e, id: e.id.toString(), actor: actorOf.get(e.id.toString()) ?? null })),
+    actions: sub.actions.map((a) => ({ ...a, id: a.id.toString() })),
     online: online ? { ip: online.ip, nas: online.nas, since: online.since } : null,
     sessions: sessions.map((s) => ({ ...s, down: Number(s.down ?? 0), up: Number(s.up ?? 0) })),
     logins,
@@ -65,9 +68,11 @@ export async function PATCH(request: Request, { params }: Context) {
     if (changes.paidUntil !== undefined && String(changes.paidUntil) !== String(existing.paidUntil)) await recordEvent(tx, actor, id, "PAID_UNTIL", { reason: `${changes.paidUntil ? changes.paidUntil.toISOString().slice(0, 10) : "cleared"}${reason ? ` · ${reason}` : ""}` });
     const other = Object.keys(changes).filter((k) => !["status", "planId", "paidUntil"].includes(k));
     if (other.length) await recordEvent(tx, actor, id, "EDITED", { reason: `${other.join(", ")}${reason ? ` · ${reason}` : ""}` });
+    await enqueue(tx, session.organizationId, id, actionsFor(existing, { accessType: existing.accessType, status: row.status, planId: row.plan.id, staticIp: row.staticIp }), reason ?? null);
     await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.SUBSCRIPTION_CHANGED, entityType: "Subscription", entityId: id,
       details: { label: `${label}: ${Object.keys(changes).join(", ")} changed${reason ? ` (${reason})` : ""}`, changes: JSON.parse(JSON.stringify(changes)), from: { status: existing.status, planId: existing.planId } } } });
     return row;
   });
-  return NextResponse.json({ subscription: updated, appliesAt: statusChanged || changes.planId ? "NEXT_LOGIN" : null });
+  const router = await runForSubscription(id);
+  return NextResponse.json({ subscription: updated, router });
 }

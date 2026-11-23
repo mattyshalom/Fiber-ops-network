@@ -222,6 +222,7 @@ model Organization {
   radiusNas                RadiusNas[]
   subscriptions            Subscription[]
   subscriptionEvents       SubscriptionEvent[]
+  radiusActions            RadiusAction[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
 }
@@ -1800,6 +1801,13 @@ model RadiusNas {
   /// Port for Disconnect / CoA requests (RFC 5176), MikroTik default 3799.
   coaPort        Int            @default(3799)
   nmsDeviceId    String?        @db.Uuid
+  /// RouterOS v7 REST API (static-IP suspension, B2): e.g. https://10.0.0.1. Optional.
+  apiUrl         String?
+  apiUser        String?
+  /// API password, encrypted (lib/webhooks/crypto.ts); only the app uses it.
+  apiSecret      String?
+  /// Accept the router's self-signed certificate (the usual MikroTik setup).
+  apiInsecureTls Boolean        @default(false)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1837,6 +1845,7 @@ model Subscription {
   plan            BillingPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
   nas             RadiusNas?          @relation(fields: [nasId], references: [id], onDelete: SetNull)
   events          SubscriptionEvent[]
+  actions         RadiusAction[]
 
   @@index([organizationId, status])
   @@index([customerId])
@@ -1859,4 +1868,44 @@ model SubscriptionEvent {
   subscription   Subscription        @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@index([subscriptionId, at])
+}
+
+enum RadiusActionKind {
+  /// Drop the subscriber's PPPoE session(s); the router re-dials and gets the new answer.
+  DISCONNECT
+  /// Change a live session (new rate limit) without dropping it; falls back to DISCONNECT.
+  COA
+  /// Static link: add its address to the router's fo-suspended address list.
+  STATIC_SUSPEND
+  /// Static link: remove it from that list.
+  STATIC_RESTORE
+}
+
+enum RadiusActionStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// Something the routers must be told (docs/p9-billing.md §3). Queued in the same
+/// transaction as the change, tried at once, retried by billing-worker.
+model RadiusAction {
+  id             BigInt             @id @default(autoincrement())
+  organizationId String             @db.Uuid
+  subscriptionId String             @db.Uuid
+  kind           RadiusActionKind
+  status         RadiusActionStatus @default(PENDING)
+  reason         String?
+  attempts       Int                @default(0)
+  nextAttemptAt  DateTime           @default(now())
+  lastError      String?
+  /// What happened, in words ("Disconnected 1 session on core-1", "Not online").
+  result         String?
+  createdAt      DateTime           @default(now())
+  doneAt         DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription   Subscription       @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([subscriptionId, createdAt])
 }

@@ -2507,3 +2507,11 @@ div.bill-tile { cursor: default; }
 .bill-toolbar .nms-search { position: relative; }
 .bill-toolbar .nms-search svg { position: absolute; left: 9px; color: var(--text-faint); pointer-events: none; }
 .bill-toolbar .nms-search .text-input { padding-left: 28px; }
+
+/* "Service paused" page (app/paused/[orgId]/page.tsx) */
+.paused-card { max-width: 620px; margin: 0 auto; }
+.paused-card h1 { margin: 6px 0 10px; }
+.paused-card p { line-height: 1.55; }
+.paused-steps { display: grid; gap: 8px; margin: 14px 0; padding-left: 20px; line-height: 1.5; }
+.paused-contact a { font-weight: 600; }
+.paused-foot { color: var(--text-soft); font-size: .9em; }

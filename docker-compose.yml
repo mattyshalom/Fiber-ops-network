@@ -202,6 +202,19 @@ services:
       - "${RADIUS_BIND:-0.0.0.0}:1813:1813/udp"
     restart: unless-stopped
 
+  billing-worker:
+    # Tells routers about subscriber changes (disconnect, speed change, static-IP
+    # suspension) with retries; later renewals and Paystack checks (docs/p9-billing.md).
+    # Must reach every router on UDP 3799 (and HTTPS for static-IP routers).
+    profiles: ["billing"]
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      BILLING_ENABLED: ${BILLING_ENABLED:-false}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+    command: ["npm", "run", "billing-worker"]
+
   nms-notifier:
     # Sends alarm alerts by e-mail, Telegram and WhatsApp, escalates
     # unacknowledged alarms, and reads messages sent to the Telegram bot

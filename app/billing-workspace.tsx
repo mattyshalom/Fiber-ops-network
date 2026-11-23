@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCircle, Plus, Router, Search, ShieldCheck, Wifi, WifiOff, X, XCircle } from "lucide-react";
+import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCircle, Plug, Plus, RefreshCw, Router, Search, ShieldCheck, Unplug, Wifi, WifiOff, X, XCircle } from "lucide-react";
 
 /**
  * Subscribers, plans and RADIUS routers (docs/p9-billing.md, slice B1).
@@ -12,7 +12,9 @@ import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCirc
 
 type Status = "PENDING" | "ACTIVE" | "GRACE" | "SUSPENDED" | "TERMINATED";
 type Plan = { id: string; name: string; downloadKbps: number; uploadKbps: number; priceKobo: number; vatPercent: number; vatInclusive: boolean; active: boolean; subscribers: number };
-type Nas = { id: string; name: string; ipAddress: string; secretHint: string; coaPort: number };
+type Nas = { id: string; name: string; ipAddress: string; secretHint: string; coaPort: number; apiUrl: string | null; apiUser: string | null; hasApiPassword: boolean; apiInsecureTls: boolean };
+type RouterResult = { kind: string; status: "PENDING" | "DONE" | "FAILED"; result: string | null; lastError: string | null };
+type Action = RouterResult & { id: string; reason: string | null; attempts: number; createdAt: string; doneAt: string | null; nextAttemptAt: string };
 type Customer = { id: string; accountRef: string; name: string; phone: string | null; status: string; services: number };
 type Sub = {
   id: string; accessType: "PPPOE" | "STATIC"; username: string | null; staticIp: string | null; status: Status; statusChangedAt: string; paidUntil: string | null; graceDays: number; neverSuspend: boolean; notes: string | null; createdAt: string;
@@ -23,7 +25,14 @@ type Detail = Sub & {
   events: Array<{ id: string; kind: string; fromStatus: Status | null; toStatus: Status | null; reason: string | null; at: string; actor: string | null }>;
   sessions: Array<{ start: string | null; stop: string | null; ip: string | null; nas: string; down: number; up: number; cause: string | null }>;
   logins: Array<{ at: string; reply: string }>;
+  actions: Action[];
 };
+const ACTION_TEXT: Record<string, string> = { DISCONNECT: "Disconnect", COA: "Speed change", STATIC_SUSPEND: "Block static IP", STATIC_RESTORE: "Unblock static IP" };
+/** What the routers did, in one line for a notice. */
+function routerNotice(router: RouterResult[] | undefined) {
+  if (!router?.length) return "Saved.";
+  return router.map((r) => r.status === "DONE" ? `Router: ${r.result}.` : r.status === "FAILED" ? `Router: gave up — ${r.lastError}` : `Router has not confirmed yet (${r.lastError ?? "waiting"}); retrying automatically.`).join(" ");
+}
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { credentials: "include", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -32,7 +41,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return d as T;
 }
 const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: kobo % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const speed = (kbps: number) => (kbps >= 1000 ? `${+(kbps / 1024).toFixed(kbps % 1024 ? 1 : 0)} Mb/s` : `${kbps} kb/s`);
+const speed = (kbps: number) => (kbps >= 1000 ? `${+(kbps / 1000).toFixed(kbps % 1000 ? 1 : 0)} Mb/s` : `${kbps} kb/s`);
 const bytes = (b: number) => (b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`);
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "—");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -128,7 +137,7 @@ function PasswordNotice({ username, password, onClose }: { username: string; pas
   </div>;
 }
 
-function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas: Nas[]; onClose: () => void; onCreated: (r: { subscription: Sub; password: string | null }) => Promise<void> }) {
+function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas: Nas[]; onClose: () => void; onCreated: (r: { subscription: Sub; password: string | null; router?: RouterResult[] }) => Promise<void> }) {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Customer[] | null>(null);
@@ -149,7 +158,7 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
       if (!who && newCustomer) who = await api<Customer>("/api/billing/customers", { method: "POST", body: JSON.stringify(newCustomer) });
       if (!who) throw new Error("Choose or add the customer.");
       setCustomer(who); setNewCustomer(null);
-      const r = await api<{ subscription: Sub; password: string | null }>("/api/billing/subscriptions", { method: "POST", body: JSON.stringify({
+      const r = await api<{ subscription: Sub; password: string | null; router?: RouterResult[] }>("/api/billing/subscriptions", { method: "POST", body: JSON.stringify({
         customerId: who.id, planId: form.planId, accessType: form.accessType, status: form.status, neverSuspend: form.neverSuspend,
         ...(form.accessType === "PPPOE" && form.username.trim() ? { username: form.username.trim() } : {}),
         staticIp: form.staticIp.trim() || null, nasId: form.nasId || null, paidUntil: form.paidUntil ? new Date(`${form.paidUntil}T23:59:59`).toISOString() : null,
@@ -200,9 +209,9 @@ function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPa
   const patch = async (body: Record<string, unknown>, what: string) => {
     setBusy(what); setError(""); setNotice("");
     try {
-      const r = await api<{ appliesAt: string | null }>(`/api/billing/subscriptions/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+      const r = await api<{ router: RouterResult[] }>(`/api/billing/subscriptions/${id}`, { method: "PATCH", body: JSON.stringify(body) });
       setChange(null); await Promise.all([load(), onChanged()]);
-      setNotice(r.appliesAt === "NEXT_LOGIN" ? "Saved. It reaches the customer's router when it next connects (automatic disconnect arrives with the next update)." : "Saved.");
+      setNotice(`Saved. ${routerNotice(r.router)}`);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save."); } finally { setBusy(""); }
   };
   const reset = async () => {
@@ -210,6 +219,11 @@ function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPa
     setBusy("password"); setError("");
     try { const r = await api<{ password: string }>(`/api/billing/subscriptions/${id}/password`, { method: "POST" }); onPassword(d.username!, r.password); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to reset."); } finally { setBusy(""); }
+  };
+  const disconnect = async () => {
+    setBusy("disconnect"); setError(""); setNotice("");
+    try { const r = await api<{ router: RouterResult[] }>(`/api/billing/subscriptions/${id}/disconnect`, { method: "POST" }); setNotice(routerNotice(r.router)); await Promise.all([load(), onChanged()]); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to disconnect."); } finally { setBusy(""); }
   };
   if (!d) return <div className="bill-detail">{error ? <div className="form-error">{error}</div> : <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading…</div>}</div>;
   const live = d.status !== "TERMINATED";
@@ -231,6 +245,7 @@ function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPa
       {d.status !== "SUSPENDED" && <button type="button" className="soft-button" disabled={!!busy} onClick={() => setChange({ status: "SUSPENDED", reason: "" })}><CirclePause size={13} aria-hidden /> Suspend</button>}
       <button type="button" className="soft-button" disabled={!!busy} onClick={() => setChange({ planId: d.plan.id, reason: "" })}>Change plan</button>
       <button type="button" className="soft-button" disabled={!!busy} onClick={() => setChange({ paidUntil: d.paidUntil?.slice(0, 10) ?? "", reason: "" })}>Set paid-until</button>
+      {d.accessType === "PPPOE" && d.online && <button type="button" className="soft-button" disabled={!!busy} onClick={() => void disconnect()} title="Drop the session; the customer's router reconnects at once with the current settings">{busy === "disconnect" ? <LoaderCircle size={13} className="spin" aria-hidden /> : <Unplug size={13} aria-hidden />} Disconnect now</button>}
       {d.accessType === "PPPOE" && <button type="button" className="soft-button" disabled={!!busy} onClick={() => void reset()}>{busy === "password" ? <LoaderCircle size={13} className="spin" aria-hidden /> : <KeyRound size={13} aria-hidden />} New password</button>}
       <label className="bill-check"><input type="checkbox" checked={d.neverSuspend} disabled={!!busy} onChange={(e) => void patch({ neverSuspend: e.target.checked }, "flag")} /> Never suspend</label>
       <button type="button" className="text-action danger-action" disabled={!!busy} onClick={() => setChange({ status: "TERMINATED", reason: "" })}>Terminate…</button>
@@ -249,8 +264,9 @@ function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPa
     <div className="bill-grid">
       <section><h3>Sessions</h3>{!d.sessions.length ? <p className="nms-sub">No sessions recorded yet.</p> : <div className="table-wrap"><table className="data-table compact"><thead><tr><th>Started</th><th>Ended</th><th>IP</th><th className="num">Down</th><th className="num">Up</th></tr></thead>
         <tbody>{d.sessions.map((s, i) => <tr key={i}><td>{when(s.start)}</td><td>{s.stop ? `${when(s.stop)}${s.cause ? ` · ${s.cause}` : ""}` : <span className="bill-online">online</span>}</td><td className="nms-mono">{s.ip ?? "—"}</td><td className="num">{bytes(s.down)}</td><td className="num">{bytes(s.up)}</td></tr>)}</tbody></table></div>}</section>
-      <section><h3>Login attempts</h3>{!d.logins.length ? <p className="nms-sub">None yet.</p> : <ul className="bill-list">{d.logins.map((l, i) => <li key={i}>{l.reply === "Access-Accept" ? <CheckCircle2 size={11} className="tone-ok-ink" aria-hidden /> : <XCircle size={11} className="tone-bad-ink" aria-hidden />} {when(l.at)} · {l.reply === "Access-Accept" ? "accepted" : "rejected"}</li>)}</ul>}
-        <h3>History</h3><ul className="bill-list">{d.events.map((e) => <li key={e.id}><time>{when(e.at)}</time> {e.kind === "STATUS" ? `${e.fromStatus ? STATUS[e.fromStatus].label : "—"} → ${e.toStatus ? STATUS[e.toStatus].label : "—"}` : e.kind === "CREATED" ? `Added (${e.toStatus ? STATUS[e.toStatus].label.toLowerCase() : ""})` : e.kind === "PLAN" ? "Plan changed" : e.kind === "PAID_UNTIL" ? "Paid-until set" : e.kind === "PASSWORD_RESET" ? "New password issued" : "Edited"}{e.reason ? ` · ${e.reason}` : ""}{e.actor ? <small className="nms-sub"> by {e.actor}</small> : <small className="nms-sub"> automatically</small>}</li>)}</ul></section>
+      <section>{d.actions.length > 0 && <><h3>Router</h3><ul className="bill-list">{d.actions.map((a) => <li key={a.id}>{a.status === "DONE" ? <CheckCircle2 size={11} className="tone-ok-ink" aria-hidden /> : a.status === "FAILED" ? <XCircle size={11} className="tone-bad-ink" aria-hidden /> : <RefreshCw size={11} aria-hidden />} <time>{when(a.createdAt)}</time> {ACTION_TEXT[a.kind] ?? a.kind}: {a.status === "DONE" ? a.result : a.status === "FAILED" ? `gave up after ${a.attempts} tries — ${a.lastError}` : `retrying (${a.attempts} tries${a.lastError ? `; ${a.lastError}` : ""})`}</li>)}</ul></>}
+        <h3>Login attempts</h3>{!d.logins.length ? <p className="nms-sub">None yet.</p> : <ul className="bill-list">{d.logins.map((l, i) => <li key={i}>{l.reply === "Access-Accept" ? <CheckCircle2 size={11} className="tone-ok-ink" aria-hidden /> : <XCircle size={11} className="tone-bad-ink" aria-hidden />} {when(l.at)} · {l.reply === "Access-Accept" ? "accepted" : "rejected"}</li>)}</ul>}
+        <h3>History</h3><ul className="bill-list">{d.events.map((e) => <li key={e.id}><time>{when(e.at)}</time> {e.kind === "STATUS" ? `${e.fromStatus ? STATUS[e.fromStatus].label : "—"} → ${e.toStatus ? STATUS[e.toStatus].label : "—"}` : e.kind === "CREATED" ? `Added (${e.toStatus ? STATUS[e.toStatus].label.toLowerCase() : ""})` : e.kind === "PLAN" ? "Plan changed" : e.kind === "PAID_UNTIL" ? "Paid-until set" : e.kind === "PASSWORD_RESET" ? "New password issued" : e.kind === "ROUTER" ? "Router" : "Edited"}{e.reason ? ` · ${e.reason}` : ""}{e.actor ? <small className="nms-sub"> by {e.actor}</small> : e.kind === "ROUTER" ? null : <small className="nms-sub"> automatically</small>}</li>)}</ul></section>
     </div>
   </div>;
 }
@@ -263,12 +279,16 @@ function Plans({ plans, canManage, onChanged }: { plans: Plan[]; canManage: bool
   const empty = { id: "", name: "", down: "", up: "", price: "", vat: "7.5", vatInclusive: true, active: true };
   const [form, setForm] = useState<typeof empty | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const edit = (p: Plan) => setForm({ id: p.id, name: p.name, down: String(p.downloadKbps / 1024), up: String(p.uploadKbps / 1024), price: String(p.priceKobo / 100), vat: String(p.vatPercent), vatInclusive: p.vatInclusive, active: p.active });
+  const edit = (p: Plan) => setForm({ id: p.id, name: p.name, down: String(p.downloadKbps / 1000), up: String(p.uploadKbps / 1000), price: String(p.priceKobo / 100), vat: String(p.vatPercent), vatInclusive: p.vatInclusive, active: p.active });
   const save = async (e: FormEvent) => {
     e.preventDefault(); if (!form) return; setBusy(true); setError("");
-    const body = { name: form.name.trim(), downloadKbps: Math.round(Number(form.down) * 1024), uploadKbps: Math.round(Number(form.up) * 1024), priceKobo: Math.round(Number(form.price) * 100), vatPercent: Number(form.vat), vatInclusive: form.vatInclusive, active: form.active };
-    try { await api(form.id ? `/api/billing/plans/${form.id}` : "/api/billing/plans", { method: form.id ? "PATCH" : "POST", body: JSON.stringify(body) }); setForm(null); await onChanged(); }
+    const body = { name: form.name.trim(), downloadKbps: Math.round(Number(form.down) * 1000), uploadKbps: Math.round(Number(form.up) * 1000), priceKobo: Math.round(Number(form.price) * 100), vatPercent: Number(form.vat), vatInclusive: form.vatInclusive, active: form.active };
+    try {
+      const saved = await api<{ speedChanges?: number }>(form.id ? `/api/billing/plans/${form.id}` : "/api/billing/plans", { method: form.id ? "PATCH" : "POST", body: JSON.stringify(body) });
+      setForm(null); setNotice(saved.speedChanges ? `Saved. ${saved.speedChanges} online subscriber${saved.speedChanges === 1 ? "" : "s"} get the new speed now; the rest at their next login.` : "Saved."); await onChanged();
+    }
     catch (err) { setError(err instanceof Error ? err.message : "Unable to save the plan."); } finally { setBusy(false); }
   };
   return <section className="panel ops-panel">
@@ -290,6 +310,7 @@ function Plans({ plans, canManage, onChanged }: { plans: Plan[]; canManage: bool
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
     </form>}
+    {notice && <p className="bill-notice" role="status"><ShieldCheck size={12} aria-hidden /> {notice}</p>}
     {!plans.length ? <div className="ops-empty">No plans yet.{canManage ? " Add your first plan." : ""}</div>
       : <div className="table-wrap"><table className="data-table"><thead><tr><th>Plan</th><th>Download</th><th>Upload</th><th className="num">Monthly price</th><th>VAT</th><th className="num">Subscribers</th><th></th></tr></thead>
         <tbody>{plans.map((p) => <tr key={p.id} className={p.active ? "" : "muted"}><td><strong>{p.name}</strong>{!p.active && <small className="nms-sub"> · not offered</small>}</td><td>{speed(p.downloadKbps)}</td><td>{speed(p.uploadKbps)}</td><td className="num">{naira(p.priceKobo)}</td><td>{p.vatPercent} % {p.vatInclusive ? "included" : "added"}</td><td className="num">{p.subscribers}</td><td>{canManage && <button type="button" className="text-action" onClick={() => edit(p)}>Edit</button>}</td></tr>)}</tbody></table></div>}
@@ -302,6 +323,7 @@ function Plans({ plans, canManage, onChanged }: { plans: Plan[]; canManage: bool
 
 function Routers({ nas, canManage, onChanged }: { nas: Nas[]; canManage: boolean; onChanged: () => Promise<void> }) {
   const [form, setForm] = useState<{ name: string; ipAddress: string; secret: string } | null>(null);
+  const [setupFor, setSetupFor] = useState<string | null>(null);
   const [shown, setShown] = useState<{ name: string; ipAddress: string; secret: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -341,8 +363,69 @@ function Routers({ nas, canManage, onChanged }: { nas: Nas[]; canManage: boolean
       <small>Then restart the <code>radius</code> service so FreeRADIUS loads the new router.</small></div>
       <button type="button" className="icon-button small" aria-label="Close" onClick={() => setShown(null)}><X size={13} /></button></div>}
     {!nas.length ? <div className="ops-empty">No RADIUS routers yet.{canManage ? " Add the router your PPPoE customers connect to." : ""}</div>
-      : <div className="table-wrap"><table className="data-table"><thead><tr><th>Router</th><th>Address</th><th>Secret</th><th>Disconnect port</th><th></th></tr></thead>
-        <tbody>{nas.map((n) => <tr key={n.id}><td><strong>{n.name}</strong></td><td className="nms-mono">{n.ipAddress}</td><td className="nms-mono">{n.secretHint}</td><td>{n.coaPort}</td><td>{canManage && <button type="button" className="text-action danger-action" onClick={() => void remove(n)}>Remove</button>}</td></tr>)}</tbody></table></div>}
+      : <div className="table-wrap"><table className="data-table"><thead><tr><th>Router</th><th>Address</th><th>Secret</th><th>Disconnect port</th><th>Static-IP API</th><th></th></tr></thead>
+        <tbody>{nas.map((n) => <tr key={n.id} className={setupFor === n.id ? "selected" : ""}><td><strong>{n.name}</strong></td><td className="nms-mono">{n.ipAddress}</td><td className="nms-mono">{n.secretHint}</td><td>{n.coaPort}</td>
+          <td>{n.apiUrl ? <span className="bill-online"><Plug size={11} aria-hidden /> API set</span> : <span className="nms-sub">not set</span>}</td>
+          <td><button type="button" className="text-action" onClick={() => setSetupFor(setupFor === n.id ? null : n.id)}>{setupFor === n.id ? "Hide setup" : "Setup"}</button>{canManage && <> · <button type="button" className="text-action danger-action" onClick={() => void remove(n)}>Remove</button></>}</td></tr>)}</tbody></table></div>}
+    {setupFor && nas.find((n) => n.id === setupFor) && <RouterSetup key={setupFor} nas={nas.find((n) => n.id === setupFor)!} canManage={canManage} commands={commands} onChanged={onChanged} />}
     {error && !form && <div className="form-error" role="alert">{error}</div>}
   </section>;
+}
+
+/** Per-router setup: RADIUS and disconnect, the walled garden, and the static-IP API login. */
+function RouterSetup({ nas: n, canManage, commands, onChanged }: { nas: Nas; canManage: boolean; commands: (n: { ipAddress: string; secret?: string }) => string; onChanged: () => Promise<void> }) {
+  const [pausedPath, setPausedPath] = useState<string | null>(null);
+  const [form, setForm] = useState({ apiUrl: n.apiUrl ?? `https://${n.ipAddress}`, apiUser: n.apiUser ?? "fiberops", apiPassword: "", apiInsecureTls: n.apiUrl ? n.apiInsecureTls : true });
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { void api<{ pausedPath: string }>("/api/billing/setup").then((s) => setPausedPath(s.pausedPath)).catch(() => {}); }, []);
+  const host = typeof window === "undefined" ? "<app-host>" : window.location.host;
+  const origin = typeof window === "undefined" ? "https://<app-host>" : window.location.origin;
+  const garden = [
+    `# Walled garden for suspended subscribers (docs/p9-billing.md §3). Their session IP is put in fo-suspended by RADIUS.`,
+    `/ip firewall address-list add list=fo-portal address=${host.replace(/:\d+$/, "")} comment="FiberOps portal"`,
+    `/ip firewall filter add chain=forward src-address-list=fo-suspended protocol=udp dst-port=53 action=accept place-before=0 comment="fo: DNS for suspended"`,
+    `/ip firewall filter add chain=forward src-address-list=fo-suspended dst-address-list=fo-portal action=accept place-before=1 comment="fo: portal for suspended"`,
+    `/ip firewall filter add chain=forward src-address-list=fo-suspended action=drop place-before=2 comment="fo: block suspended"`,
+    `/ip proxy set enabled=yes port=8099`,
+    `/ip proxy access add dst-host=${host.replace(/:\d+$/, "")} action=allow comment="fo: portal"`,
+    `/ip proxy access add action=redirect action-data=${origin}${pausedPath ?? "/paused/<organization>"} comment="fo: show the paused page"`,
+    `/ip firewall nat add chain=dstnat src-address-list=fo-suspended protocol=tcp dst-port=80 action=redirect to-ports=8099 place-before=0 comment="fo: web to the paused page"`,
+    `/ip firewall filter add chain=input protocol=tcp dst-port=8099 src-address-list=!fo-suspended action=drop place-before=0 comment="fo: proxy only for suspended"`,
+  ].join("\n");
+  const apiSetup = [
+    `/user group add name=fiberops-api policy=read,write,api,rest-api`,
+    `/user add name=${form.apiUser || "fiberops"} group=fiberops-api password=<strong password> address=<app server IP>`,
+    `/ip service set www-ssl disabled=no address=<app server IP>   # needs a certificate on the router`,
+  ].join("\n");
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy("save"); setMessage(null);
+    try { await api(`/api/billing/nas/${n.id}`, { method: "PATCH", body: JSON.stringify({ apiUrl: form.apiUrl.trim() || null, apiUser: form.apiUser.trim() || null, apiInsecureTls: form.apiInsecureTls, ...(form.apiPassword ? { apiPassword: form.apiPassword } : {}) }) }); setForm({ ...form, apiPassword: "" }); setMessage({ ok: true, text: "Saved." }); await onChanged(); }
+    catch (err) { setMessage({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(""); }
+  };
+  const test = async () => {
+    setBusy("test"); setMessage(null);
+    try { const r = await api<{ name: string; version: string }>(`/api/billing/nas/${n.id}/test`, { method: "POST" }); setMessage({ ok: true, text: `Connected: ${r.name}, RouterOS ${r.version}.` }); }
+    catch (err) { setMessage({ ok: false, text: err instanceof Error ? err.message : "Unable to connect." }); } finally { setBusy(""); }
+  };
+  return <div className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">SETUP · {n.ipAddress}</span><h2>{n.name}</h2></div></div>
+    <section><h3>1. RADIUS and instant disconnect</h3><pre className="bill-pre">{commands(n)}</pre><CopyText text={commands(n)} label="RADIUS commands" />
+      <p className="bill-lead">The app sends disconnects and speed changes to UDP {n.coaPort} on {n.ipAddress}: allow it from the app server in the router&apos;s firewall.</p></section>
+    <section><h3>2. Walled garden for suspended customers</h3>
+      <p className="bill-lead">Suspended subscribers can reach only DNS and this app; web pages show the &ldquo;service paused&rdquo; page (<a href={pausedPath ?? "#"} target="_blank" rel="noreferrer">preview</a>). Rules go to the top of the lists: check them against your existing firewall first. HTTPS sites cannot be redirected, so those just fail to load.</p>
+      <pre className="bill-pre">{garden}</pre><CopyText text={garden} label="walled garden script" /></section>
+    <section><h3>3. Static-IP links (RouterOS REST API)</h3>
+      <p className="bill-lead">Only needed for enterprise links without PPPoE: their address is added to <code>fo-suspended</code> while suspended. RouterOS v7.</p>
+      <pre className="bill-pre">{apiSetup}</pre>
+      {canManage && <form className="bill-row" onSubmit={(e) => void save(e)}>
+        <label><span className="field-label">API address</span><input className="text-input" value={form.apiUrl} onChange={(e) => setForm({ ...form, apiUrl: e.target.value })} placeholder="https://10.0.0.1" /></label>
+        <label><span className="field-label">API user</span><input className="text-input" value={form.apiUser} onChange={(e) => setForm({ ...form, apiUser: e.target.value })} /></label>
+        <label><span className="field-label">API password</span><input className="text-input" type="password" autoComplete="new-password" value={form.apiPassword} onChange={(e) => setForm({ ...form, apiPassword: e.target.value })} placeholder={n.hasApiPassword ? "saved — type to replace" : ""} /></label>
+        <label className="bill-check"><input type="checkbox" checked={form.apiInsecureTls} onChange={(e) => setForm({ ...form, apiInsecureTls: e.target.checked })} /> Accept the router&apos;s own certificate</label>
+        <button type="submit" className="soft-button" disabled={!!busy}>{busy === "save" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
+        <button type="button" className="soft-button" disabled={!!busy || !n.apiUrl} onClick={() => void test()}>{busy === "test" ? <LoaderCircle size={13} className="spin" aria-hidden /> : <Plug size={13} aria-hidden />} Test</button>
+      </form>}
+      {message && <p className={message.ok ? "bill-notice" : "form-error"} role="status">{message.text}</p>}</section>
+  </div>;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
-import { nasPublic, nasSchema, requireBilling } from "@/lib/billing/api";
+import { nasData, nasPublic, nasSchema, requireBilling } from "@/lib/billing/api";
 import { prisma } from "@/lib/prisma";
 
 /** GET /api/billing/nas — RADIUS routers (PPPoE concentrators). POST — add one (administrators). */
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (await prisma.radiusNas.findUnique({ where: { ipAddress: parsed.data.ipAddress } })) return NextResponse.json({ error: "That address is already registered as a RADIUS router." }, { status: 409 });
   if (await prisma.radiusNas.findFirst({ where: { organizationId: session.organizationId, name: parsed.data.name } })) return NextResponse.json({ error: "A router with that name already exists." }, { status: 409 });
   const nas = await prisma.$transaction(async (tx) => {
-    const created = await tx.radiusNas.create({ data: { ...parsed.data, nmsDeviceId: parsed.data.nmsDeviceId ?? null, organizationId: session.organizationId } });
+    const created = await tx.radiusNas.create({ data: { ...nasData(parsed.data), nmsDeviceId: parsed.data.nmsDeviceId ?? null, organizationId: session.organizationId } });
     await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.RADIUS_NAS_SAVED, entityType: "RadiusNas", entityId: created.id, details: { label: `RADIUS router ${created.name} (${created.ipAddress}) added` } } });
     return created;
   });

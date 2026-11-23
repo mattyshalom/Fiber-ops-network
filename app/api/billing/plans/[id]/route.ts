@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
 import { planSchema, requireBilling, UUID } from "@/lib/billing/api";
+import { enqueue } from "@/lib/billing/enforce";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
 
 /**
  * PATCH /api/billing/plans/:id — change a plan (administrators). A speed change
- * reaches each subscriber at their next login (automatic reconnection: B2);
+ * reaches online subscribers at once (CoA, queued per subscriber), the others at their next login;
  * price changes apply from each subscriber's next renewal.
  */
 export async function PATCH(request: Request, { params }: Context) {
@@ -25,7 +26,16 @@ export async function PATCH(request: Request, { params }: Context) {
   const plan = await prisma.$transaction(async (tx) => {
     const updated = await tx.billingPlan.update({ where: { id }, data: parsed.data });
     await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.BILLING_PLAN_SAVED, entityType: "BillingPlan", entityId: id, details: { label: `Plan ${updated.name} changed`, changes: parsed.data } } });
-    return updated;
+    let speedChanges = 0;
+    if (updated.downloadKbps !== existing.downloadKbps || updated.uploadKbps !== existing.uploadKbps) {
+      // Online subscribers get the new speed in place; the others at their next login.
+      const online = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT DISTINCT s.id FROM "Subscription" s JOIN radius.radacct a ON a.username = s.username AND a.acctstoptime IS NULL
+         WHERE s."planId" = ${id}::uuid AND s."accessType" = 'PPPOE' AND s.status IN ('ACTIVE', 'GRACE')`;
+      for (const s of online) await enqueue(tx, session.organizationId, s.id, ["COA"], `Plan ${updated.name} speed changed`);
+      speedChanges = online.length;
+    }
+    return { ...updated, speedChanges };
   });
   return NextResponse.json(plan);
 }

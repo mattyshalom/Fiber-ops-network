@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/api";
 import { USERNAME_RE } from "@/lib/billing/nt-hash";
 import { flags } from "@/lib/feature-flags";
 import { prisma } from "@/lib/prisma";
+import { encryptSecret } from "@/lib/webhooks/crypto";
 import { canManageBilling, canOperateBilling, canViewBilling } from "@/lib/roles";
 
 /** Billing routes (docs/p9-billing.md): feature switch and who may do what. */
@@ -43,6 +44,12 @@ export const nasSchema = z.object({
   secret: z.string().min(12, "Use a secret of at least 12 characters.").max(128).regex(/^[\x21-\x7e]+$/, "Use printable characters without spaces."),
   coaPort: z.number().int().min(1).max(65535).default(3799),
   nmsDeviceId: z.string().regex(UUID).nullable().optional(),
+  /** RouterOS REST API for static-IP suspension (optional): https://router-address */
+  apiUrl: z.string().trim().url().regex(/^https?:\/\//, "Use http:// or https://").max(200).nullable().optional(),
+  apiUser: z.string().trim().max(64).nullable().optional(),
+  /** Write-only: stored encrypted, never returned. */
+  apiPassword: z.string().max(128).nullable().optional(),
+  apiInsecureTls: z.boolean().optional(),
 });
 
 const status = z.enum(["PENDING", "ACTIVE", "GRACE", "SUSPENDED", "TERMINATED"]);
@@ -113,5 +120,12 @@ export const subscriptionSelect = {
 
 /** Never sent back: only the last 2 characters, to tell secrets apart. */
 const hint = (secret: string) => `••••${secret.slice(-2)}`;
-export const nasPublic = (n: { id: string; name: string; ipAddress: string; secret: string; coaPort: number; nmsDeviceId: string | null; createdAt: Date }) =>
-  ({ id: n.id, name: n.name, ipAddress: n.ipAddress, secretHint: hint(n.secret), coaPort: n.coaPort, nmsDeviceId: n.nmsDeviceId, createdAt: n.createdAt });
+export const nasPublic = (n: { id: string; name: string; ipAddress: string; secret: string; coaPort: number; nmsDeviceId: string | null; createdAt: Date; apiUrl: string | null; apiUser: string | null; apiSecret: string | null; apiInsecureTls: boolean }) =>
+  ({ id: n.id, name: n.name, ipAddress: n.ipAddress, secretHint: hint(n.secret), coaPort: n.coaPort, nmsDeviceId: n.nmsDeviceId, createdAt: n.createdAt,
+    apiUrl: n.apiUrl, apiUser: n.apiUser, hasApiPassword: !!n.apiSecret, apiInsecureTls: n.apiInsecureTls });
+
+/** Router fields as stored: the API password encrypted. */
+export function nasData<T extends { apiPassword?: string | null }>(input: T) {
+  const { apiPassword, ...rest } = input;
+  return { ...rest, ...(apiPassword === undefined ? {} : { apiSecret: apiPassword ? encryptSecret(apiPassword) : null }) };
+}

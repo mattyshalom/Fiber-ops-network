@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Prisma, SubscriptionStatus } from "@prisma/client";
 import { AUDIT } from "@/lib/audit-events";
 import { createSubscriptionSchema, openSessions, requireBilling, subscriptionSelect, usageSince, usernameFor } from "@/lib/billing/api";
+import { actionsFor, enqueue, runForSubscription } from "@/lib/billing/enforce";
 import { newPassword, recordEvent } from "@/lib/billing/subscriptions";
 import { prisma } from "@/lib/prisma";
 
@@ -79,9 +80,11 @@ export async function POST(request: Request) {
     });
     const actor = { organizationId: session.organizationId, id: session.id };
     await recordEvent(tx, actor, row.id, "CREATED", { toStatus: input.status });
+    await enqueue(tx, session.organizationId, row.id, actionsFor(null, { accessType: input.accessType, status: input.status, planId: plan.id, staticIp: input.staticIp ?? null }), "New static link not active yet");
     await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.SUBSCRIPTION_CREATED, entityType: "Subscription", entityId: row.id,
       details: { label: `${customer.accountRef} · ${customer.name}: ${plan.name} (${username ?? input.staticIp}) added`, status: input.status } } });
     return row;
   });
-  return NextResponse.json({ subscription: created, password: secret?.password ?? null }, { status: 201 });
+  const router = await runForSubscription(created.id);
+  return NextResponse.json({ subscription: created, password: secret?.password ?? null, router }, { status: 201 });
 }

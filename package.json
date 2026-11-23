@@ -28,7 +28,8 @@
     "perf:jobs": "tsx scripts/perf/run-jobs.ts",
     "perf:api": "tsx scripts/perf/api-latency.ts",
     "perf:nms": "tsx scripts/perf/nms-load.ts",
-    "radius-db-role": "tsx scripts/radius-db-role.ts"
+    "radius-db-role": "tsx scripts/radius-db-role.ts",
+    "billing-worker": "tsx scripts/billing-worker.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

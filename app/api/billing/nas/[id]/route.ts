@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
-import { nasPublic, nasSchema, requireBilling, UUID } from "@/lib/billing/api";
+import { nasData, nasPublic, nasSchema, requireBilling, UUID } from "@/lib/billing/api";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
@@ -19,9 +19,9 @@ export async function PATCH(request: Request, { params }: Context) {
     return NextResponse.json({ error: "That address is already registered as a RADIUS router." }, { status: 409 });
   }
   const nas = await prisma.$transaction(async (tx) => {
-    const updated = await tx.radiusNas.update({ where: { id }, data: parsed.data });
-    const { secret, ...shown } = parsed.data;
-    await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.RADIUS_NAS_SAVED, entityType: "RadiusNas", entityId: id, details: { label: `RADIUS router ${updated.name} changed${secret ? " (new secret)" : ""}`, changes: shown } } });
+    const updated = await tx.radiusNas.update({ where: { id }, data: nasData(parsed.data) });
+    const { secret, apiPassword, ...shown } = parsed.data;
+    await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: AUDIT.RADIUS_NAS_SAVED, entityType: "RadiusNas", entityId: id, details: { label: `RADIUS router ${updated.name} changed${secret ? " (new secret)" : ""}${apiPassword ? " (new API password)" : ""}`, changes: shown } } });
     return updated;
   });
   return NextResponse.json(nasPublic(nas));

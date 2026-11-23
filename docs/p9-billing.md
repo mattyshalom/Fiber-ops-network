@@ -1,6 +1,6 @@
 # P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
 
-**Status:** B1 built (2026-11-24): see §12. B2–B6 to come.
+**Status:** B1 and B2 built (2026-11-24): see §12–13. B3–B6 to come.
 **Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
 FreeRADIUS reading this app's database; Paystack; prepaid monthly.
 **Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
@@ -176,8 +176,7 @@ runbook for "RADIUS is down" (MikroTik can fall back to local PPP secrets for a 
 - **API:** `/api/billing/plans[/:id]`, `/api/billing/nas[/:id]`, `/api/billing/customers`,
   `/api/billing/subscriptions[/:id]`, `/api/billing/subscriptions/:id/password`. Audited
   (`BILLING_PLAN_SAVED`, `RADIUS_NAS_SAVED`, `SUBSCRIPTION_CREATED/CHANGED/PASSWORD_RESET`).
-- **Not yet (B2):** a change reaches the customer at their router's next login; B2 sends the
-  disconnect so it is immediate, adds the walled-garden firewall rules and static-IP suspension.
+- **Superseded by B2 (§13):** changes now reach the router at once; previously at the next login.
 
 **Tested:** unit (MD4/NT hash), integration (`tests/integration/billing-b1.test.ts`: permissions,
 uniqueness, hash only, what the views tell RADIUS per status, sessions and usage, isolation),
@@ -203,3 +202,45 @@ a second login during an open session refused; login allowed again after stop.
    secrets first), so existing customers are not affected while you test with one RADIUS user.
 5. **Plans → Add plan**, then **Subscribers → Add subscriber** for a test account; put its user
    name and password into a test ONT/router and connect. It appears as online within seconds.
+
+## 13. B2 as built (2026-11-24): telling the routers
+
+- **Queue** `RadiusAction` (migration `20261124160000_billing_radius_actions`): written in the same
+  transaction as the change, tried at once by the request (≈3 s at most), then by
+  **billing-worker** (`npm run billing-worker`, Compose profile `billing`) at 10 s, 30 s, 1 min,
+  5 min, 15 min; then `FAILED`. A newer change replaces older pending actions of the same kind.
+  Each outcome is shown on the subscriber page and kept in its history ("Router: …").
+- **What is sent** (`lib/billing/enforce.ts` `actionsFor`, unit-tested):
+  - PPPoE, answer changes (live ↔ suspended ↔ pending/terminated, or the fixed IP) → **Disconnect-Request**
+    for each open session (User-Name, Acct-Session-Id, Framed-IP-Address); the router re-dials and
+    RADIUS gives the new answer. ACTIVE ↔ GRACE sends nothing (same answer).
+  - PPPoE, plan change on a live session → **CoA-Request** with the new `Mikrotik-Rate-Limit`; if the
+    router refuses, a disconnect instead. A plan's speed change queues this for its online subscribers.
+  - Router answers "session not found" (Error-Cause 503) → our accounting record is closed (so
+    online status and the one-session rule stay right).
+  - Static IP → the address is added to / removed from `fo-suspended` over the **RouterOS v7 REST
+    API** (per-router API address, user, encrypted password, optional self-signed certificate).
+  - Offline subscriber → nothing to send; the new answer applies at the next login.
+- **Packets** (`lib/billing/radius-packet.ts`, `coa.ts`): RFC 5176 request authenticator, response
+  authenticator checked, MikroTik vendor attribute 14988/8, Error-Cause decoded. Cross-checked against
+  FreeRADIUS acting as the router: Disconnect-ACK, CoA-ACK with `Mikrotik-Rate-Limit = "15000k/15000k"`
+  decoded, Disconnect-NAK with Error-Cause 503 read, wrong secret silently dropped.
+- **Walled garden**: the per-router **Setup** in the app gives the MikroTik script — DNS and the app
+  allowed for `fo-suspended`, everything else dropped, plain-HTTP web redirected through the
+  router's proxy to **`/paused/<organization>`** (public, no personal data, says payment restores
+  service automatically; support phone / e-mail from organization settings `supportPhone`,
+  `supportEmail`). HTTPS cannot be redirected (it simply fails). Rules are placed at the top:
+  review them against the existing firewall before pasting.
+- **Staff**: subscriber page shows what the router was told and answered; **Disconnect now**
+  (support, administrators, NOC); routers have API login + **Test** (identity and RouterOS version).
+- **Plans entered** (dev database, 2026-11-24): Net Starter 15M ₦13,750 · Net Plus 25M ₦22,800 ·
+  Net Power 35M ₦27,900 · Net Power Plus 50M ₦33,900 · Net Elite 100M ₦56,400 · Net Max 155M
+  ₦75,000 · Net Pro 200M ₦86,000 · Net Turbo 300M ₦98,400 — symmetric, VAT included (to confirm).
+  Speeds use MikroTik units (1 Mb/s = 1000 kb/s).
+
+**Tested:** unit (packets, the action rules), integration against a fake MikroTik (UDP listener
+checking our authenticators, REST API): disconnect on suspension, nothing when offline, CoA on plan
+change with fallback to disconnect, plan speed change via the worker, stale session closed on 503,
+silent router retried then FAILED after 6 tries, static IP blocked/unblocked, API password never
+returned and stored encrypted. **Still to do on real hardware:** one MikroTik with
+`/radius incoming set accept=yes` (disconnect and CoA), and the walled-garden script.
