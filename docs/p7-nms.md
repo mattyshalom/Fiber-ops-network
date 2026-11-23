@@ -583,3 +583,136 @@ maintenance overlap, coverage through the device tree, weighting, graph source);
 `tests/integration/nms-reports.test.ts` (hourly and daily summaries at local
 midnight, re-running, the poller's positions, long graphs, the report, ports, CSV,
 bad periods, organization isolation).
+
+## 19. Real-equipment pilot (2026-11-23)
+
+Plan: `docs/pilot.md` (set-up, first-day checks against the devices, a week alongside
+the current monitor, pass criteria). To make adding real devices reliable, the device
+form has **Test connection** (`POST /api/nms/devices/test`, administrators, rate-limited,
+allowed networks only, nothing saved): one ping and one SNMP read, the vendor and model
+recognised (`lib/nms/identify.ts`: enterprise number; MikroTik model and RouterOS version
+from sysDescr, format confirmed by the CCR2004), what can be monitored, and advice when
+something fails (`lib/nms/diagnose.ts`: no route, ICMP blocked, v2c community / allowed
+addresses / UDP 161, SNMPv3 credentials, restricted SNMP views). Tests:
+`tests/unit/nms/diagnose.test.ts`, `tests/integration/nms-mikrotik.test.ts`.
+
+## 20. Device dashboard (2026-11-23)
+
+Each device opens on a dashboard (`app/nms-dashboard.tsx`), laid out in rows of
+meter · graph · tiles:
+
+- **Arc meters** for CPU, memory and storage: the fill turns amber within 10 points of
+  the alarm limit and red at it, the limit is marked on the arc, and the state is also
+  written under it (never colour alone).
+- **Graphs** for CPU, memory and response time (or temperature when ping is off), with
+  the alarm limit as a dashed line, the 95th percentile as a dotted line, and min /
+  avg / max underneath. The time range chips (1 h to 1 year) apply to every graph.
+- **Tiles**: uptime (coloured by state, with an icon and words), response time,
+  temperature, ports up, busiest port and lowest SFP light, each with the change over
+  the last hour and a 6-hour trend line.
+- Widgets without data are left out (a ping-only device shows state and response time).
+
+Alarm limits come with the device (`GET /api/nms/devices/:id` → `limits`), so the
+dashboard always draws the organization's own limits from Settings.
+
+## 21. Bandwidth across ports and devices (2026-11-23)
+
+Network monitoring → **Bandwidth** (`app/nms-bandwidth.tsx`, `GET /api/nms/bandwidth?hours=24|168|720`,
+`lib/nms/bandwidth.ts` pure). Covers every port that keeps history, on every device:
+
+1. **Network traffic**: in and out over time, added up over the ports marked
+   **Counts in total** (`NmsInterface.countsInTotal`, migration `20261123100000_nms_bandwidth`;
+   NOC staff tick it in the table). Mark only upstream / transit ports, so traffic between
+   your own devices is not counted twice. Peak and 95th percentile in each direction.
+2. **Busiest ports**, ranked by 95th-percentile utilisation (busier direction as a share of
+   port speed; nearest-rank), with average, peak, a 24-point trend, data in / out, and a
+   flag at or over the utilisation limit from Settings. Clicking a port opens its graph.
+3. **Heatmap** of ports against time (hourly for 24 h, 6-hourly for 7 days, daily for
+   30 days), one hue from light to dark by average utilisation; pointing at a cell reads
+   out the port, time, average and busiest value.
+4. **CSV** per port: speed, 95th percentile / average / peak utilisation, 95th percentile
+   and average in and out (Mb/s, the usual basis for burstable billing), data in / out (GB).
+
+24 hours uses 5-minute averages of the raw readings; 7 and 30 days use the hourly
+summaries, so short peaks are smoothed there. Tests: `tests/unit/nms/bandwidth.test.ts`,
+`tests/integration/nms-bandwidth.test.ts`.
+
+## 22. Overview, dashboard style (2026-11-23)
+
+The Network monitoring page opens on an overview (`app/nms-overview.tsx`) above the alarms
+and the device list:
+
+- **Tiles**: devices up / degraded / down / not polled (click to filter the list), active
+  alarms (critical and major, not acknowledged), and this month's network availability
+  against the target (click for the availability report). A tile that needs attention
+  takes its status background, always with an icon and words.
+- **Network traffic, last 24 hours**: the total over the ports counted in the total, with
+  traffic now and today's peak beside it, and a link to the bandwidth panel.
+- **Busiest ports right now** as arc meters against the utilisation limit; clicking one
+  opens its device.
+
+Bandwidth and availability figures are refreshed at most once a minute, however often
+live updates arrive.
+
+## 23. Customer bandwidth usage (2026-11-23)
+
+Many customers ask to see the bandwidth they use. A port can now be linked to a customer,
+and their traffic is reported to staff and, if wanted, to the customer.
+
+- **Linking**: on a device page, the **Customer** column of the interface list picks a
+  customer for a port (admins and NOC; audited as `NMS_PORT_CUSTOMER_LINKED`). Linking a
+  port also turns on its traffic history. A customer with several ports has them added up.
+- **Direction**: the port is ours, facing the customer, so what leaves it (ifOut) is the
+  customer's **download** and what arrives (ifIn) is their **upload**.
+- **Staff view**: Network monitoring → **Customers** lists every linked customer for the
+  last 24 hours, 7 or 30 days: now, average, 95th percentile, highest, data used, and the
+  95th percentile as a share of their port speed. Opening one shows the graph (download and
+  upload on one axis), the ports, CSV download and the share links.
+- **Monthly statement**: `/nms/customer-report/<customerId>?period=YYYY-MM` (staff only;
+  default last month) with daily totals. **Print → Save as PDF** gives the file to send.
+- **Share links**: a link the customer can open without an account, valid 1–90 days, shown
+  once when created, withdrawable at any time (`CUSTOMER_USAGE_LINK_CREATED` / `_REVOKED`).
+  Only a SHA-256 hash of the token is stored. The page at `/usage/<token>` shows the
+  customer's own figures only (no device names or addresses), is not indexed by search
+  engines and is rate-limited per address. Views are counted.
+- **Data source**: 5-minute buckets of raw readings up to 48 hours, then hourly summaries
+  up to 90 days, then daily summaries (§18).
+- **Data volume** counts only the time each bucket's readings cover: readings × the
+  device's poll interval, never more than the bucket. A port first polled 2 minutes ago
+  therefore shows 2 minutes of data, not a full 5-minute bucket; missed polls are not
+  invented. The same rule applies to the bandwidth panel (§21). Volume is a measurement
+  for information and capacity talks; billing from it should agree a method with the
+  customer (95th percentile is the usual one for burstable plans).
+- **Poller retry** (fixed the same day): a poll that fails part-way (for example the
+  database too busy to start a transaction) is retried at the device's normal interval
+  instead of after the 5-minute claim lease, so a short database hiccup no longer leaves a
+  5-minute hole in a customer's graph. Transactions also wait up to 15 s for a connection.
+
+## 24. Interface page (2026-11-23)
+
+Clicking a port on a device (its name, or anywhere on its row except the controls)
+opens that interface on its own page (`app/nms-interface.tsx`); **All interfaces on …**
+goes back. Links to a port from the overview, the bandwidth panel and alarms open it too.
+
+- **Live**: bandwidth utilisation as an arc meter against the alarm limit (green below,
+  amber within 10 points, red at or over), in and out now, errors per minute. Refreshed
+  with the device on every poll. For a customer's port, in / out are labelled as the
+  customer's upload / download (§23), and the customer can be linked from the page.
+- **Connection**: type (optical / electrical, with the transceiver's description), speed,
+  admin and link state, how the type was found, the SFP module.
+- **Uptime**: how long the link has been up (or down) since the device last saw it change
+  (ifLastChange), and **availability** over the last 24 hours, 7 and 30 days with the
+  number of outages, time down and the longest. The port counts as down while a port-down
+  alarm is open or its whole device is down; planned maintenance is not counted (§18).
+- **History** (ports with history kept): traffic graph against the port speed, the range's
+  average, 95th percentile, highest and data volume per direction (volume as in §23), and
+  errors. Ports without history offer a button to turn it on.
+- **Optical power** (ports whose device reports optical diagnostics): received and
+  transmitted power with status against the low-light limit (alarm at the limit, warning
+  within 3 dB of it, loss of signal shown as "No light"), module temperature, voltage,
+  bias and serial, and a light-level graph. An optical port without diagnostics says so.
+- **Recent events**: the port's last 20 alarm openings and clearances (down, low light,
+  high utilisation, errors, SFP temperature).
+
+API: `GET /api/nms/interfaces/:id/summary?hours=` (any NMS viewer, own organization only)
+returns availability, the range's traffic figures and the events; `lib/nms/interface-summary.ts`.

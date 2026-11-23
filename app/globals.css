@@ -2090,3 +2090,319 @@ p.kpi-sub { margin: 3px 0 0; }
 @media (max-width: 760px) {
   .nms-workspace .nms-report-controls { flex-direction: column; align-items: stretch; }
 }
+
+/* NMS "Test connection" results */
+.nms-workspace .nms-diagnosis { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-left-width: 4px; border-radius: 10px; background: var(--panel); }
+.nms-workspace .nms-diagnosis.passed { border-left-color: var(--status-success-text); }
+.nms-workspace .nms-diagnosis.failed { border-left-color: var(--status-danger-text); }
+.nms-workspace .nms-diagnosis > strong { color: var(--text-strong); font-size: 10px; }
+.nms-workspace .nms-diagnosis ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.nms-workspace .nms-advice { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px; align-items: start; color: var(--text-body); font-size: 9px; line-height: 1.45; }
+.nms-workspace .nms-advice svg { margin-top: 1px; }
+.nms-workspace .nms-advice-ok svg { color: var(--status-success-text); }
+.nms-workspace .nms-advice-warn svg { color: var(--status-warning-text); }
+.nms-workspace .nms-advice-error svg { color: var(--status-danger-text); }
+.nms-workspace .nms-diagnosis-found { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px 12px; margin: 0; }
+.nms-workspace .nms-diagnosis-found dt { color: var(--text-faint); font-size: 7.5px; text-transform: uppercase; letter-spacing: .4px; }
+.nms-workspace .nms-diagnosis-found dd { margin: 1px 0 0; color: var(--text-body); font-size: 9px; }
+
+/* NMS device dashboard (app/nms-dashboard.tsx) */
+.nms-workspace .nms-dashboard { display: grid; gap: 8px; margin: 10px 0 16px; }
+.nms-workspace .nms-dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.nms-workspace .nms-dash-head .nms-range { display: flex; flex-wrap: wrap; gap: 4px; }
+.nms-workspace .nms-dash-grid { display: grid; grid-template-columns: minmax(190px, 220px) minmax(0, 1fr) minmax(250px, 320px); gap: 8px; align-items: stretch; }
+.nms-workspace .nms-dash-side { display: grid; gap: 8px; }
+.nms-workspace .nms-dash-side.full { grid-column: 1 / -1; }
+.nms-workspace .nms-dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.nms-workspace .nms-widget { display: flex; flex-direction: column; min-width: 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.nms-workspace .nms-widget h3 { margin: 0 0 4px; overflow: hidden; color: var(--text-strong); font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.nms-workspace .nms-graph-widget { padding: 4px 10px 8px; }
+.nms-workspace .nms-graph-widget .nms-chart { margin-top: 0; }
+.nms-workspace .nms-graph-widget .ops-panel-heading h2 { font-size: 10px; }
+
+/* Arc meter: lighter track of the same hue, fill by severity, the limit marked. */
+.nms-workspace .nms-meter-widget { align-items: center; text-align: center; }
+.nms-workspace .nms-meter-widget h3 { align-self: stretch; text-align: left; }
+.nms-workspace .nms-arc { width: 100%; max-width: 220px; height: auto; }
+.nms-workspace .nms-arc path { fill: none; stroke-linecap: round; stroke-width: 14; }
+/* Green below the limit, amber within 10 points of it, red at or over it (with words under the meter). */
+.nms-workspace .nms-arc-ok { --arc: var(--status-success-text); }
+.nms-workspace .nms-arc-warn { --arc: var(--status-warning-text); }
+.nms-workspace .nms-arc-bad { --arc: var(--status-danger-text); }
+.nms-workspace .nms-arc-track { stroke: color-mix(in srgb, var(--arc) 16%, var(--panel)); }
+.nms-workspace .nms-arc-fill { stroke: var(--arc); }
+.nms-workspace .nms-arc-limit { stroke: var(--text-soft); stroke-width: 2; }
+.nms-workspace .nms-arc-limit-label, .nms-workspace .nms-arc-scale { fill: var(--text-faint); font-size: 10px; }
+.nms-workspace .nms-arc-value { fill: var(--text-strong); font-size: 26px; font-weight: 700; }
+.nms-workspace .nms-meter-status { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: 8.5px; font-weight: 600; }
+.nms-workspace .nms-meter-status.tone-ok { color: var(--status-success-text); }
+.nms-workspace .nms-meter-status.tone-warn { color: var(--status-warning-text); }
+.nms-workspace .nms-meter-status.tone-bad { color: var(--status-danger-text); }
+.nms-workspace .nms-meter-caption { margin: 2px 0 0; overflow: hidden; color: var(--text-soft); font-size: 8.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Stat tiles */
+.nms-workspace .nms-tile { justify-content: flex-start; gap: 2px; }
+.nms-workspace .nms-stat-value { display: flex; align-items: baseline; gap: 2px; margin: 2px 0; color: var(--text-strong); font-size: 22px; font-weight: 700; line-height: 1.1; }
+.nms-workspace .nms-stat-unit { color: var(--text-soft); font-size: 11px; font-weight: 600; }
+.nms-workspace .nms-stat-delta { display: inline-flex; align-self: center; margin-left: 4px; }
+.nms-workspace .nms-stat-delta.worse { color: var(--status-warning-text); }
+.nms-workspace .nms-stat-delta.better { color: var(--status-success-text); }
+.nms-workspace .nms-stat-delta.steady { color: var(--text-faint); }
+.nms-workspace .nms-spark { width: 100%; height: 30px; margin-top: auto; padding-top: 4px; }
+.nms-workspace .nms-spark-line { fill: none; stroke: var(--text-faint); stroke-width: 1.5; }
+.nms-workspace .nms-spark-area { fill: var(--nms-in); opacity: .08; }
+.nms-workspace .nms-spark-dot { fill: var(--nms-in); stroke: var(--panel); stroke-width: 1.5; }
+.nms-workspace .nms-dash-link { grid-column: 1 / -1; justify-self: start; }
+
+/* Uptime / state tile: status colour with icon and words. */
+.nms-workspace .nms-uptime { justify-content: center; min-height: 120px; }
+.nms-workspace .nms-uptime-value { margin: 4px 0; color: var(--text-strong); font-size: 24px; font-weight: 800; line-height: 1.15; }
+.nms-workspace .nms-uptime-state { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 9px; font-weight: 600; }
+.nms-workspace .nms-uptime.tone-ok { border-color: color-mix(in srgb, var(--status-success-text) 40%, var(--edge-soft)); background: var(--status-success-bg); }
+.nms-workspace .nms-uptime.tone-ok .nms-uptime-state { color: var(--status-success-text); }
+.nms-workspace .nms-uptime.tone-warn { border-color: color-mix(in srgb, var(--status-warning-text) 40%, var(--edge-soft)); background: var(--status-warning-bg); }
+.nms-workspace .nms-uptime.tone-warn .nms-uptime-state { color: var(--status-warning-text); }
+.nms-workspace .nms-uptime.tone-bad { border-color: color-mix(in srgb, var(--status-danger-text) 40%, var(--edge-soft)); background: var(--status-danger-bg); }
+.nms-workspace .nms-uptime.tone-bad .nms-uptime-state { color: var(--status-danger-text); }
+.nms-workspace .nms-uptime.tone-none .nms-uptime-state { color: var(--text-soft); }
+
+/* Graph reference lines and the compact footer */
+.nms-workspace .nms-limit { stroke: var(--status-warning-text); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.nms-workspace .nms-p95 { stroke: var(--status-success-text); stroke-width: 1; stroke-dasharray: 2 3; }
+.nms-workspace .nms-ref-label { fill: var(--text-soft); font-size: 9.5px; }
+.nms-workspace .nms-chart-footer { display: grid; gap: 2px; margin-top: 2px; }
+.nms-workspace .nms-chart-footer-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); align-items: baseline; gap: 14px; color: var(--text-body); font-size: 9px; font-variant-numeric: tabular-nums; }
+.nms-workspace .nms-chart-footer-row small { margin-right: 4px; color: var(--text-faint); font-size: 8px; }
+.nms-workspace .nms-chart-footer-name { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .nms-workspace .nms-dash-grid { grid-template-columns: minmax(170px, 210px) minmax(0, 1fr); }
+  .nms-workspace .nms-dash-side { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+@media (max-width: 640px) {
+  .nms-workspace .nms-dash-grid { grid-template-columns: 1fr; }
+  .nms-workspace .nms-meter-widget .nms-arc { max-width: 180px; }
+}
+
+/* NMS bandwidth panel (app/nms-bandwidth.tsx) */
+.nms-workspace .nms-bw { display: grid; gap: 10px; }
+.nms-workspace .nms-bw-section { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.nms-workspace .nms-bw-section h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--text-strong); font-size: 10.5px; }
+.nms-workspace .nms-bw-over { display: inline-flex; align-items: center; gap: 4px; color: var(--status-warning-text); font-size: 9px; font-weight: 600; }
+.nms-workspace .nms-bw-figures { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.nms-workspace .nms-bw-figures dt { color: var(--text-faint); font-size: 7.5px; letter-spacing: .4px; text-transform: uppercase; }
+.nms-workspace .nms-bw-figures dd { margin: 1px 0 0; color: var(--text-strong); font-size: 13px; font-weight: 700; }
+.nms-workspace .nms-bw-chart { position: relative; }
+.nms-workspace .nms-bw-chart svg { display: block; width: 100%; height: auto; }
+.nms-workspace .nms-bw-table td small.nms-sub { display: block; }
+.nms-workspace .nms-bw-p95 { display: inline-grid; grid-template-columns: 70px auto; align-items: center; gap: 2px 8px; }
+.nms-workspace .nms-bw-p95 .nms-util-track { flex: none; width: 70px; }
+.nms-workspace .nms-bw-p95 strong { color: var(--text-strong); font-size: 9.5px; }
+.nms-workspace .nms-bw-p95 small { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 3px; color: var(--status-warning-text); font-size: 8px; font-weight: 600; }
+.nms-workspace .nms-bw-p95.hot .nms-util-fill { background: var(--status-warning-text); }
+.nms-workspace .nms-bw-trend { width: 90px; height: 22px; }
+.nms-workspace .nms-bw-trend path { fill: none; stroke: var(--nms-in); stroke-width: 1.5; }
+
+/* Heatmap: one hue, light to dark (dark mode: dark to bright), 2px gaps between cells. */
+.nms-workspace .nms-heat { display: grid; gap: 8px; overflow-x: auto; }
+.nms-workspace .nms-heat-grid { display: grid; gap: 2px; align-items: center; min-width: 520px; }
+.nms-workspace .nms-heat-name { overflow: hidden; padding-right: 8px; color: var(--text-body); font-size: 8.5px; text-overflow: ellipsis; white-space: nowrap; }
+.nms-workspace .nms-heat-cell { height: 16px; border-radius: 2px; }
+.nms-workspace .nms-heat-col { overflow: visible; color: var(--text-faint); font-size: 7.5px; white-space: nowrap; }
+.nms-workspace .heat--1 { background: transparent; box-shadow: inset 0 0 0 1px var(--edge-soft); }
+.nms-workspace .heat-0 { background: color-mix(in srgb, var(--nms-in) 8%, var(--panel)); }
+.nms-workspace .heat-1 { background: color-mix(in srgb, var(--nms-in) 22%, var(--panel)); }
+.nms-workspace .heat-2 { background: color-mix(in srgb, var(--nms-in) 40%, var(--panel)); }
+.nms-workspace .heat-3 { background: color-mix(in srgb, var(--nms-in) 60%, var(--panel)); }
+.nms-workspace .heat-4 { background: color-mix(in srgb, var(--nms-in) 80%, var(--panel)); }
+.nms-workspace .heat-5 { background: color-mix(in srgb, var(--nms-in) 70%, #0a1f3d); }
+[data-theme="dark"] .nms-workspace .heat-5 { background: color-mix(in srgb, var(--nms-in) 70%, #ffffff); }
+.nms-workspace .nms-heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.nms-workspace .nms-heat-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--text-soft); font-size: 8px; }
+.nms-workspace .nms-heat-key { display: inline-flex; align-items: center; gap: 4px; }
+.nms-workspace .nms-heat-key i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.nms-workspace .nms-heat-readout { color: var(--text-body); font-size: 8.5px; }
+
+/* NMS overview, dashboard style (app/nms-overview.tsx) */
+.nms-workspace .nms-overview { display: grid; gap: 8px; margin: 4px 0 12px; }
+.nms-workspace .nms-ov-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.nms-workspace .nms-ov-state { display: grid; gap: 2px; align-content: start; padding: 10px 12px; font: inherit; text-align: left; }
+.nms-workspace button.nms-ov-state { cursor: pointer; }
+.nms-workspace button.nms-ov-state:hover { border-color: var(--edge); }
+.nms-workspace button.nms-ov-state:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.nms-workspace .nms-ov-state.active { border-color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.nms-workspace .nms-ov-label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-soft); font-size: 9px; font-weight: 600; }
+.nms-workspace .nms-ov-state strong { color: var(--text-strong); font-size: 24px; font-weight: 800; line-height: 1.15; }
+.nms-workspace .nms-ov-state small { color: var(--text-faint); font-size: 8px; }
+.nms-workspace .nms-ov-state.tone-ok .nms-ov-label svg { color: var(--status-success-text); }
+.nms-workspace .nms-ov-state.tone-warn .nms-ov-label svg { color: var(--status-warning-text); }
+.nms-workspace .nms-ov-state.tone-bad .nms-ov-label svg { color: var(--status-danger-text); }
+.nms-workspace .nms-ov-state.tone-none .nms-ov-label svg { color: var(--text-faint); }
+/* A state that needs attention (something down, degraded, alarming, below target) gets its status background. */
+.nms-workspace .nms-ov-state.lit.tone-warn { border-color: color-mix(in srgb, var(--status-warning-text) 40%, var(--edge-soft)); background: var(--status-warning-bg); }
+.nms-workspace .nms-ov-state.lit.tone-bad { border-color: color-mix(in srgb, var(--status-danger-text) 40%, var(--edge-soft)); background: var(--status-danger-bg); }
+.nms-workspace .nms-ov-state.lit .nms-ov-label { color: var(--text-strong); }
+.nms-workspace .nms-ov-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 8px; }
+.nms-workspace .nms-ov-side { display: grid; gap: 8px; align-content: start; }
+.nms-workspace .nms-ov-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 4px; }
+.nms-workspace .nms-ov-head h3 { margin: 0; color: var(--text-strong); font-size: 10.5px; }
+.nms-workspace .nms-ov-rate { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 2px 0; }
+.nms-workspace .nms-ov-rate span { color: var(--text-soft); font-size: 9px; }
+.nms-workspace .nms-ov-rate strong { color: var(--text-strong); font-size: 18px; font-weight: 800; }
+.nms-workspace .nms-ov-busiest { padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.nms-workspace .nms-ov-meters { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+.nms-workspace .nms-ov-meter { display: block; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; cursor: pointer; }
+.nms-workspace .nms-ov-meter .nms-widget { height: 100%; }
+.nms-workspace .nms-ov-meter:hover .nms-widget { border-color: var(--edge); }
+.nms-workspace .nms-ov-meter:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 10px; }
+.nms-workspace .nms-ov-meter .nms-arc { max-width: 170px; }
+@media (max-width: 1100px) {
+  .nms-workspace .nms-ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .nms-workspace .nms-ov-row { grid-template-columns: 1fr; }
+  .nms-workspace .nms-ov-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .nms-workspace .nms-ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nms-workspace .nms-ov-side { grid-template-columns: 1fr; }
+}
+
+/* Customer usage — staff (app/nms-customers.tsx) */
+.nms-workspace .nms-cust-title { display: flex; align-items: center; gap: 8px; }
+.nms-workspace .nms-cust-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.nms-workspace .nms-cust-actions .soft-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.nms-workspace .nms-cust-share { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.nms-workspace .nms-cust-share label { display: grid; gap: 3px; }
+.nms-workspace .nms-cust-label { flex: 1 1 240px; }
+.nms-workspace .nms-cust-share .primary-button { display: inline-flex; align-items: center; gap: 6px; }
+.nms-workspace .nms-cust-created { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--accent-text); border-radius: 8px; background: var(--accent-bg); color: var(--text-body); font-size: 9px; }
+.nms-workspace .nms-cust-created > div { display: flex; gap: 6px; }
+.nms-workspace .nms-cust-created input { flex: 1; min-width: 0; font-size: 9.5px; }
+.nms-workspace .nms-cust-created .soft-button { display: inline-flex; align-items: center; gap: 5px; }
+.nms-workspace .nms-bw-table td small.nms-sub + small.nms-sub { margin-top: 1px; }
+.nms-workspace .nms-port-customer { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 9px; }
+.nms-workspace .nms-port-customer.editing { display: grid; min-width: 180px; }
+.nms-workspace .nms-port-customer input { min-height: 28px; font-size: 9px; }
+.nms-workspace .nms-port-customer.editing { gap: 6px; min-width: 230px; }
+.nms-workspace .nms-port-customer-title { font-size: 10px; color: var(--text-strong); }
+.nms-workspace .nms-port-customer-list { max-height: 220px; overflow-y: auto; padding: 4px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
+.nms-workspace .nms-port-customer-list ul { margin: 0; padding: 0; list-style: none; }
+.nms-workspace .nms-port-customer-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 8px; color: var(--muted); font-size: 9px; }
+.nms-workspace .nms-port-customer-add { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 2px; padding: 6px 8px; border: 0; border-top: 1px solid var(--edge); border-radius: 0 0 6px 6px; background: none; color: var(--accent-text); font: inherit; font-size: 9px; font-weight: 600; text-align: left; cursor: pointer; }
+.nms-workspace .nms-port-customer-add:hover, .nms-workspace .nms-port-customer-add:focus-visible { background: var(--accent-bg); }
+.nms-workspace .nms-port-customer .soft-button { min-height: 26px; padding: 0 10px; font-size: 9px; }
+.nms-workspace .nms-port-customer-list button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text-body); font: inherit; font-size: 9px; text-align: left; cursor: pointer; }
+.nms-workspace .nms-port-customer-list button:hover, .nms-workspace .nms-port-customer-list button:focus-visible { background: var(--accent-bg); color: var(--accent-text); }
+.nms-workspace .nms-port-customer-actions { display: flex; gap: 8px; }
+
+/* Customer usage — customer-facing page and monthly statement (app/usage-view.tsx) */
+.usage-page { min-height: 100vh; padding: 24px 16px 40px; background: var(--canvas); color: var(--text-body); }
+.usage-card { display: grid; gap: 18px; max-width: 980px; margin: 0 auto; padding: 22px 24px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.usage-message { max-width: 520px; text-align: center; }
+.usage-message h1 { margin: 0; color: var(--text-strong); font-size: 18px; }
+.usage-message p { margin: 0; color: var(--text-soft); font-size: 12px; }
+.usage-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.usage-head h1 { margin: 2px 0 0; color: var(--text-strong); font-size: 20px; }
+.usage-head p { margin: 2px 0 0; color: var(--text-soft); font-size: 12px; }
+.usage-eyebrow { color: var(--accent-text); font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+.usage-ranges { display: flex; flex-wrap: wrap; gap: 6px; }
+.usage-ranges a { padding: 6px 12px; border: 1px solid var(--edge); border-radius: 999px; color: var(--text-body); font-size: 11px; text-decoration: none; }
+.usage-ranges a.active { border-color: var(--accent-text); background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+.usage-ranges a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.usage-figures { display: grid; gap: 14px; }
+.usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.usage-tiles > div { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--edge-soft); border-radius: 10px; }
+.usage-tiles span { color: var(--text-soft); font-size: 11px; }
+.usage-tiles strong { color: var(--text-strong); font-size: 22px; font-weight: 800; }
+.usage-tiles small { color: var(--text-faint); font-size: 10px; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.usage-table th, .usage-table td { padding: 7px 10px; border-bottom: 1px solid var(--edge-soft); text-align: right; }
+.usage-table th:first-child, .usage-table thead th:first-child { text-align: left; }
+.usage-table thead th { color: var(--text-faint); font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.usage-table tbody th { color: var(--text-soft); font-weight: 600; }
+.usage-table td { color: var(--text-strong); }
+.usage-chart { margin: 0; }
+.usage-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: var(--text-strong); font-size: 13px; font-weight: 600; }
+.usage-chart figcaption span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: 11px; font-weight: 500; }
+.usage-chart svg { display: block; width: 100%; height: auto; }
+.usage-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+.usage-key.down, .usage-line.down { background: var(--nms-in, #2a78d6); stroke: #2a78d6; }
+.usage-key.up, .usage-line.up { background: #eb6834; stroke: #eb6834; }
+.usage-line { fill: none; stroke-width: 2; }
+.usage-area.down { fill: #2a78d6; opacity: .14; }
+.usage-area.up { fill: #eb6834; opacity: .14; }
+[data-theme="dark"] .usage-key.down, [data-theme="dark"] .usage-line.down { background: #3987e5; stroke: #3987e5; }
+[data-theme="dark"] .usage-key.up, [data-theme="dark"] .usage-line.up { background: #d95926; stroke: #d95926; }
+.usage-grid { stroke: var(--edge-soft); stroke-width: 1; }
+.usage-base { stroke: var(--edge); stroke-width: 1; }
+.usage-axis { fill: var(--text-faint); font-size: 11px; }
+.usage-empty { color: var(--text-soft); font-size: 12px; }
+.usage-h2 { margin: 0; color: var(--text-strong); font-size: 14px; }
+.usage-foot { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--edge-soft); color: var(--text-soft); font-size: 11px; }
+.usage-foot p { margin: 0; }
+.usage-period { display: grid; justify-items: end; gap: 1px; }
+.usage-period span { color: var(--text-faint); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
+.usage-period strong { color: var(--text-strong); font-size: 16px; }
+.usage-period small { color: var(--status-warning-text); font-size: 10px; }
+.usage-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; max-width: 980px; margin: 0 auto 12px; }
+.usage-toolbar .soft-button, .usage-print { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+@media (max-width: 640px) {
+  .usage-card { padding: 16px; }
+  .usage-head { align-items: flex-start; }
+  .usage-period { justify-items: start; }
+}
+@media print {
+  .usage-toolbar { display: none !important; }
+  .usage-page { padding: 0; background: #fff; }
+  .usage-card { max-width: none; border: 0; box-shadow: none; padding: 0; }
+  .usage-table tr, .usage-chart { break-inside: avoid; }
+}
+
+/* Interface page (app/nms-interface.tsx) */
+.nms-workspace .nms-if-row { cursor: pointer; }
+.nms-workspace .nms-if-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nms-workspace .nms-if-open:hover .nms-name, .nms-workspace .nms-if-open:focus-visible .nms-name { color: var(--accent-text); text-decoration: underline; }
+.nms-workspace .nms-ifview { display: grid; gap: 8px; margin: 10px 0 16px; }
+.nms-workspace .nms-ifview-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.nms-workspace .nms-ifview-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 0; scroll-margin-top: 80px; color: var(--text-strong); font-size: 18px; }
+.nms-workspace .nms-ifview-back { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.nms-workspace .nms-ifview-head .eyebrow { display: block; }
+.nms-workspace .nms-ifview-alias { margin: 2px 0 0; color: var(--text-soft); font-size: 10px; }
+.nms-workspace .nms-ifview-state { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 9px; font-weight: 700; }
+.nms-workspace .nms-ifview-state.tone-ok { background: var(--status-success-bg); color: var(--status-success-text); }
+.nms-workspace .nms-ifview-state.tone-bad { background: var(--status-danger-bg); color: var(--status-danger-text); }
+.nms-workspace .nms-ifview-state.tone-none { background: var(--accent-bg); color: var(--text-soft); }
+.nms-workspace .nms-ifview-customer { display: grid; gap: 4px; min-width: 200px; }
+.nms-workspace .nms-ifview-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.nms-workspace .nms-ifview-rate { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--text-strong); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nms-workspace .nms-ifview-rate span { display: grid; line-height: 1.15; }
+.nms-workspace .nms-ifview-rate small { color: var(--text-faint); font-size: 8px; font-weight: 600; }
+.nms-workspace .nms-in-ink { color: var(--nms-in); }
+.nms-workspace .nms-out-ink { color: var(--nms-out); }
+.nms-workspace .nms-ifview-facts { display: grid; gap: 4px; margin: 2px 0 4px; }
+.nms-workspace .nms-ifview-facts div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 6px; font-size: 9px; }
+.nms-workspace .nms-ifview-facts dt { color: var(--text-faint); }
+.nms-workspace .nms-ifview-facts dd { margin: 0; color: var(--text-body); overflow-wrap: anywhere; }
+.nms-workspace .nms-ifview-avail-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 4px 0 6px; }
+.nms-workspace .nms-ifview-avail-row > div { display: grid; gap: 2px; }
+.nms-workspace .nms-ifview-avail-row strong { color: var(--text-strong); font-size: 20px; font-variant-numeric: tabular-nums; }
+.nms-workspace .nms-ifview-avail-row small { color: var(--text-soft); font-size: 8.5px; }
+.nms-workspace .nms-ifview-figures th[scope="row"] { color: var(--text-body); font-weight: 600; text-align: left; }
+.nms-workspace .nms-ifview-optics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.nms-workspace .nms-ifview-nohistory { gap: 8px; align-items: flex-start; }
+.nms-workspace .nms-ifview-events { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.nms-workspace .nms-ifview-events li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--edge-soft); font-size: 9px; }
+.nms-workspace .nms-ifview-events li:first-child { border-top: 0; }
+.nms-workspace .nms-ifview-events time { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.nms-workspace .nms-ifview-events span { display: inline-flex; align-items: center; gap: 4px; color: var(--text-body); }
+.nms-workspace .nms-ifview-events li.opened svg { color: var(--status-warning-text); }
+.nms-workspace .nms-ifview-events li.cleared svg { color: var(--status-success-text); }
+.nms-workspace .nms-ifview-events small { grid-column: 2; color: var(--text-soft); }
+@media (max-width: 1100px) {
+  .nms-workspace .nms-ifview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .nms-workspace .nms-ifview-grid, .nms-workspace .nms-ifview-optics, .nms-workspace .nms-ifview-avail-row { grid-template-columns: 1fr; }
+  .nms-workspace .nms-ifview-events li { grid-template-columns: 1fr; }
+  .nms-workspace .nms-ifview-events small { grid-column: 1; }
+}
+.nms-workspace .nms-ifview-wrap { white-space: normal; }

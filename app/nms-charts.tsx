@@ -21,7 +21,7 @@ type Point = { t: string; avg: number; min?: number; max: number };
 type Stats = { last: number; avg: number; min?: number; max: number; p95: number } | null;
 type SeriesData = { points: Point[]; stats: Stats; bucketSeconds: number; source?: "RAW" | "HOUR" | "DAY" };
 
-const H = 220;
+const DEFAULT_H = 220;
 const PAD = { top: 14, right: 52, bottom: 26, left: 62 };
 const TIME_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400, 61 * 86400].map((s) => s * 1000);
 
@@ -39,7 +39,7 @@ export function niceMax(value: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * exp;
 }
 
-export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series, format, hours, reloadKey, mode = "overlay", capacity = null, fixedMax, statsLabel, autoRange = false, lowIsBad = false }: {
+export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series, format, hours, reloadKey, mode = "overlay", capacity = null, fixedMax, statsLabel, autoRange = false, lowIsBad = false, limit = null, percentileLine = false, compact = false, height = DEFAULT_H }: {
   deviceId: string;
   interfaceId?: string;
   title: string;
@@ -58,7 +58,15 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
   autoRange?: boolean;
   /** Dips matter more than peaks (e.g. received light): show the lowest value instead of the peak. */
   lowIsBad?: boolean;
+  /** Alarm limit: drawn as a dashed line with its label (dashboard graphs). */
+  limit?: { value: number; label: string } | null;
+  /** Draw the first series' 95th percentile as a dotted reference line. */
+  percentileLine?: boolean;
+  /** Dashboard widget: no statistics panel; min / average / max in a footer under the graph. */
+  compact?: boolean;
+  height?: number;
 }) {
+  const H = height;
   const [data, setData] = useState<Record<string, SeriesData> | null>(null);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
@@ -92,6 +100,7 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
 
   const bucketMs = (data ? Object.values(data)[0]?.bucketSeconds ?? 60 : 60) * 1000;
   const source = (data ? Object.values(data)[0]?.source : undefined) ?? "RAW";
+  const p95 = data?.[series[0]?.metric]?.stats?.p95 ?? null;
   const now = Date.now();
   const [start, end] = zoom ?? [now - hours * 3_600_000, now];
   const values = useMemo(() => Object.fromEntries(Object.entries(data ?? {}).map(([metric, d]) => [metric, new Map(d.points.map((p) => [new Date(p.t).getTime(), p.avg]))])), [data]);
@@ -110,7 +119,8 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
   // Auto range: whole steps of 5 around the readings, at least 10 wide.
   const minY = autoRange && visible.length ? Math.floor((Math.min(...visible) - 1) / 5) * 5 : 0;
   const maxY = autoRange && visible.length ? Math.max(minY + 10, Math.ceil((Math.max(...visible) + 1) / 5) * 5) : fixedMax ?? niceMax(Math.max(visibleMax * 1.1, visibleMax === 0 ? 1 : 0));
-  const span = maxY - minY;
+  const limitTop = limit && !autoRange && fixedMax === undefined ? niceMax(limit.value * 1.05) : 0;
+  const span = Math.max(maxY, limitTop) - minY;
   const mid = PAD.top + plotH / 2;
   const x = (t: number) => PAD.left + ((t - start) / (end - start)) * plotW;
   const tAt = (px: number) => start + ((px - PAD.left) / plotW) * (end - start);
@@ -150,7 +160,7 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
   const longRange = end - start > 20 * 3_600_000;
   const veryLong = end - start > 4 * 86_400_000;
   const tickLabel = (t: number) => new Date(t).toLocaleString([], veryLong ? { day: "numeric", month: "short" } : longRange ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
-  const yTicks = mode === "mirror" ? [maxY, maxY / 2, 0] : [minY, minY + span / 2, maxY];
+  const yTicks = mode === "mirror" ? [maxY, maxY / 2, 0] : [minY, minY + span / 2, minY + span];
 
   const active = hover !== null ? times[hover] ?? null : null;
   const nearestIndex = (t: number) => {
@@ -210,7 +220,7 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
       </div>
     </div>
 
-    {data && series.some((s) => data[s.metric]?.stats) && <div className="nms-stats" aria-label={`${title} statistics`}>
+    {!compact && data && series.some((s) => data[s.metric]?.stats) && <div className="nms-stats" aria-label={`${title} statistics`}>
       {series.map((s) => {
         const st = data[s.metric]?.stats;
         return <div key={s.key} className="nms-stats-row">
@@ -260,6 +270,14 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
             {(mode === "mirror" ? [0, 1] : [0]).map((index) => <line key={index} className="nms-capacity" x1={PAD.left} x2={W - PAD.right} y1={y(capacity, index)} y2={y(capacity, index)} />)}
             <text className="nms-capacity-label" x={W - PAD.right} y={y(capacity, 0) - 4} textAnchor="end">Port speed {format(capacity)}</text>
           </g>}
+          {limit && limit.value >= minY && limit.value <= minY + span && <g>
+            <line className="nms-limit" x1={PAD.left} x2={W - PAD.right} y1={y(limit.value, 0)} y2={y(limit.value, 0)} />
+            <text className="nms-ref-label" x={PAD.left + 4} y={y(limit.value, 0) - 4}>{limit.label}</text>
+          </g>}
+          {percentileLine && p95 !== null && <g>
+            <line className="nms-p95" x1={PAD.left} x2={W - PAD.right} y1={y(p95, 0)} y2={y(p95, 0)} />
+            <text className="nms-ref-label" x={W - PAD.right - 4} y={y(p95, 0) - 4} textAnchor="end">95th percentile {format(p95)}</text>
+          </g>}
           {/* Area washes only where they cannot overlap: mirrored traffic or a single series. */}
           {(mode === "mirror" || series.length === 1) && shapes.map(({ s, area }) => <path key={`a${s.key}`} className={`nms-area nms-area-${s.tone}`} d={area} />)}
           <line className="nms-baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} />
@@ -275,7 +293,13 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
           <span className="nms-tooltip-title">{new Date(active).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}{bucketMs > 60_000 ? ` · ${Math.round(bucketMs / 60_000)}-min average` : ""}</span>
           {series.map((s) => { const v = valueAt(s.metric, active); return <span key={s.key}><i className={`nms-key nms-key-${s.tone}`} />{s.label} <strong>{v === null ? "—" : format(v)}</strong>{utilisation(v)}</span>; })}
         </div>}
-        <p className="nms-chart-hint">{zoom ? `Showing ${new Date(start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}–${new Date(end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ` : ""}Drag across the graph to zoom.</p>
+        {compact && data && <div className="nms-chart-footer">
+          {series.map((s) => { const st = data[s.metric]?.stats; return <div key={s.key} className="nms-chart-footer-row">
+            <span className="nms-chart-footer-name"><i className={`nms-key nms-key-${s.tone}`} />{s.label}</span>
+            {st ? <><span><small>min</small>{format(st.min ?? st.avg)}</span><span><small>avg</small>{format(st.avg)}</span><span><small>max</small>{format(st.max)}</span></> : <span className="nms-sub">no data</span>}
+          </div>; })}
+        </div>}
+        {!compact && <p className="nms-chart-hint">{zoom ? `Showing ${new Date(start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}–${new Date(end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ` : ""}Drag across the graph to zoom.</p>}
       </div>}
   </div>;
 }

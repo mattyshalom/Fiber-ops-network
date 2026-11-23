@@ -188,6 +188,10 @@ Alerts outside the app (P7 N3) go by Telegram (with an Acknowledge button and `/
 
 Graphs go back up to a year (hourly and daily averages beyond 48 hours), and the **Availability** report gives each device and uplink its monthly availability, downtime and outages, with planned maintenance counted separately, plus a CSV download (P7 N6).
 
+Putting real equipment on monitoring: `docs/pilot.md` (a one-week pilot plan; **Test connection** on the device form checks each device before it is added).
+
+Link a port to a customer to report their bandwidth use: a staff view, a monthly statement to print or save as PDF, CSV, and share links the customer can open without an account (`docs/p7-nms.md` §23).
+
 Try it without equipment: `npm run nms-simulator` starts simulated devices on 127.0.0.1 and writes an import file. Design and later slices (alarms, notifications, OLT/ONT data, fibre correlation): `docs/p7-nms.md`. Server requirements: `docs/operations.md`.
 
 ## Team chat (P8)

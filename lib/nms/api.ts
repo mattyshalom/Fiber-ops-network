@@ -36,7 +36,7 @@ export const deviceSelect = {
 
 export const interfaceSelect = {
   id: true, ifIndex: true, name: true, alias: true, ifType: true, media: true, mediaSource: true, mediaDetail: true, mediaOverride: true, speedMbps: true, adminStatus: true, operStatus: true,
-  lastChangeAt: true, monitored: true, inBps: true, outBps: true, inErrorsPerMin: true, outErrorsPerMin: true, optics: true, updatedAt: true,
+  lastChangeAt: true, monitored: true, countsInTotal: true, customer: { select: { id: true, accountRef: true, name: true } }, inBps: true, outBps: true, inErrorsPerMin: true, outErrorsPerMin: true, optics: true, updatedAt: true,
 } as const;
 
 /**

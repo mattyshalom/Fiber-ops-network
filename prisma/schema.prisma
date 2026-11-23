@@ -181,6 +181,7 @@ enum ConnectionSide {
 }
 
 model Organization {
+  customerUsageLinks       CustomerUsageLink[]
   kpiTargets               KpiTarget[]
   kpiExclusions            KpiExclusion[]
   kpiAppraisals            KpiAppraisal[]
@@ -222,6 +223,7 @@ model Organization {
 }
 
 model User {
+  customerUsageLinks        CustomerUsageLink[]
   /// Field engineers: the field supervisor who appraises them and whose team they count toward (docs/kpi.md).
   supervisorId              String?                      @db.Uuid
   supervisor                User?                        @relation("FieldSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
@@ -588,6 +590,8 @@ model FiberConnectionEndpoint {
 }
 
 model Customer {
+  nmsInterfaces    NmsInterface[]
+  usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
   accountRef       String
@@ -1263,6 +1267,11 @@ model NmsInterface {
   lastChangeAt    DateTime?
   /// Monitored interfaces keep traffic history; all interfaces report state.
   monitored       Boolean           @default(false)
+  /// Uplink / transit port: its traffic is added up in the network total (bandwidth panel).
+  countsInTotal   Boolean           @default(false)
+  /// The customer this port serves (their usage page and reports; docs/p7-nms.md §23).
+  customerId      String?           @db.Uuid
+  customer        Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
   inBps           Float?
   outBps          Float?
   inErrorsPerMin  Float?
@@ -1706,4 +1715,26 @@ model KpiAppraisal {
 
   @@unique([organizationId, userId, period])
   @@index([organizationId, period])
+}
+
+/// A private, read-only link a customer opens to see their own bandwidth use
+/// (docs/p7-nms.md §23). Only a SHA-256 hash of the token is stored; the link is
+/// shown once when created. It expires and can be revoked.
+model CustomerUsageLink {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  customerId     String       @db.Uuid
+  tokenHash      String       @unique
+  label          String?
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastViewedAt   DateTime?
+  views          Int          @default(0)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, customerId])
 }

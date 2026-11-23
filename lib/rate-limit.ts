@@ -18,6 +18,9 @@ export const RATE_LIMITS = {
   webhookRedeliver: { name: "webhook-redeliver", limit: 30, windowMs: 60_000 },
   nmsAlertTest: { name: "nms-alert-test", limit: 5, windowMs: 60_000 },
   nmsLinkCode: { name: "nms-link-code", limit: 10, windowMs: 10 * 60_000 },
+  nmsDeviceTest: { name: "nms-device-test", limit: 20, windowMs: 60_000 },
+  usageLinkCreate: { name: "usage-link-create", limit: 20, windowMs: 10 * 60_000 },
+  usageLinkView: { name: "usage-link-view", limit: 60, windowMs: 60_000 },
   chatSend: { name: "chat-send", limit: 30, windowMs: 60_000 },
   chatCreate: { name: "chat-create", limit: 20, windowMs: 10 * 60_000 },
 } satisfies Record<string, RateLimitRule>;

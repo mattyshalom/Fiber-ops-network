@@ -3,14 +3,14 @@ import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
 import { checkDeviceReferences, deviceSelect, interfaceSelect, requireNms, uniqueViolationMessage, updateDeviceSchema, UUID } from "@/lib/nms/api";
 import { credentialHint, encryptCredentials } from "@/lib/nms/credentials";
-import { loadNmsSettings } from "@/lib/nms/settings";
+import { loadNmsSettings, thresholdsFor } from "@/lib/nms/settings";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
 
 const notFound = () => NextResponse.json({ error: "Device not found." }, { status: 404 });
 
-/** GET /api/nms/devices/:id — the device with its interfaces and downstream devices. */
+/** GET /api/nms/devices/:id — the device with its interfaces and downstream devices, and the alarm limits the dashboard draws. */
 export async function GET(_request: Request, { params }: Context) {
   const { session, response } = await requireNms("view");
   if (!session) return response;
@@ -24,7 +24,9 @@ export async function GET(_request: Request, { params }: Context) {
       children: { select: { id: true, name: true, kind: true, state: true }, orderBy: { name: "asc" } },
     },
   });
-  return device ? NextResponse.json(device) : notFound();
+  if (!device) return notFound();
+  const t = thresholdsFor(await loadNmsSettings(session.organizationId));
+  return NextResponse.json({ ...device, limits: { cpuAvgPct: t.cpuAvgPct, memoryPct: t.memoryPct, diskPct: t.diskPct, temperatureC: t.temperatureC, rxLowDbm: t.rxLowDbm, utilizationPct: t.utilizationPct } });
 }
 
 /** PATCH /api/nms/devices/:id — administrators. Omit `snmp` to keep the stored credentials; null removes SNMP. */

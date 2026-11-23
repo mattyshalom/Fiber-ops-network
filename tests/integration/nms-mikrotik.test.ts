@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET as getDevice } from "@/app/api/nms/devices/[id]/route";
 import { GET as samples } from "@/app/api/nms/devices/[id]/samples/route";
+import { POST as testConnection } from "@/app/api/nms/devices/test/route";
 import { encryptCredentials } from "@/lib/nms/credentials";
 import { closeLiveHub } from "@/lib/nms/live";
 import { afterPolls, defaultPollDeps, pollDevice, type PollDeps } from "@/lib/nms/poller";
@@ -107,5 +108,37 @@ describe("MikroTik health and optics", () => {
     sim.setOptics(3, { temperatureC: 39 });
     await poll();
     expect(await open()).toEqual([]);
+  });
+});
+
+describe("test connection", () => {
+  type Result = { allowed: boolean; ping: { ok: boolean }; snmp: { ok: boolean; failure: string | null }; identity: { vendor: string; model: string; version: string } | null; found: { optics: number; sensors: number; interfaces: number } | null; advice: Array<{ level: string; text: string }> };
+  const run = async (body: Record<string, unknown>) => readJson<Result & { error?: string }>(await testConnection(request("/api/nms/devices/test", { body })));
+
+  it("reads the device without saving it, and recognises the CCR2004", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const before = await prisma.nmsDevice.count({ where: { organizationId: a.id } });
+    const ok = await run({ managementIp: "127.0.0.1", snmpPort: PORT, pingEnabled: true, snmp: { version: "V2C", community: COMMUNITY } });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ allowed: true, ping: { ok: true }, snmp: { ok: true }, identity: { vendor: "MikroTik", model: "CCR2004-16G-2S+", version: "7.25.1" }, found: { interfaces: 3, sensors: 1, optics: 2 } });
+    expect(ok.body.advice.every((x) => x.level === "ok")).toBe(true);
+    expect(await prisma.nmsDevice.count({ where: { organizationId: a.id } })).toBe(before);
+  });
+
+  it("explains a wrong community, uses stored credentials, and never contacts other networks", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const wrong = await run({ managementIp: "127.0.0.1", snmpPort: PORT, pingEnabled: false, snmp: { version: "V2C", community: "not-the-community" } });
+    expect(wrong.body.snmp).toMatchObject({ ok: false, failure: "TIMEOUT" });
+    expect(wrong.body.advice.find((x) => x.level === "error")?.text).toContain("wrong community");
+    const stored = await run({ managementIp: "127.0.0.1", snmpPort: PORT, pingEnabled: false, deviceId });
+    expect(stored.body.snmp.ok).toBe(true);
+    const outside = await run({ managementIp: "10.99.1.1", pingEnabled: true, snmp: { version: "V2C", community: COMMUNITY } });
+    expect(outside.body).toMatchObject({ allowed: false, snmp: { ok: false } });
+    expect((await run({ managementIp: "not-an-ip", pingEnabled: true })).status).toBe(400);
+  }, 30_000);
+
+  it("is for administrators", async () => {
+    await signInAs(a.users.NOC_ENGINEER);
+    expect((await run({ managementIp: "127.0.0.1", pingEnabled: true })).status).toBe(403);
   });
 });
