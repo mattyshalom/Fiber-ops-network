@@ -177,7 +177,7 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
     if (gone.length) {
       await tx.nmsInterface.updateMany({ where: { id: { in: gone } }, data: { operStatus: "notPresent", inBps: null, outBps: null, inErrorsPerMin: null, outErrorsPerMin: null } });
     }
-  }, { timeout: 30_000 });
+  }, { timeout: 30_000, maxWait: 15_000 }); // maxWait: queue for a connection when the database is busy (default 2 s)
   if (samples.length) await prisma.nmsSample.createMany({ data: samples });
 
   // Alarms: compare this poll with the previous one.
@@ -237,7 +237,16 @@ export async function runPollCycle(options: { deps?: PollDeps; concurrency?: num
     if (count) claimed.push(device.id);
   }
   const outcomes = await mapLimit(claimed, options.concurrency ?? 16, (id) =>
-    pollDevice(id, deps).catch((error): PollOutcome => ({ deviceId: id, name: "", error: error instanceof Error ? error.message : "Poll failed." })),
+    pollDevice(id, deps).catch(async (error): Promise<PollOutcome> => {
+      const message = error instanceof Error ? error.message : "Poll failed.";
+      // Try again at the device's normal interval, not when the 5-minute claim lease runs out:
+      // a passing database hiccup must not leave a 5-minute hole in its traffic graphs.
+      try {
+        const device = await prisma.nmsDevice.findUnique({ where: { id }, select: { pollIntervalSec: true } });
+        if (device) await prisma.nmsDevice.update({ where: { id }, data: { nextPollAt: new Date(deps.now().getTime() + device.pollIntervalSec * 1000), lastError: message.slice(0, 500) } });
+      } catch { /* the lease still brings it back within 5 minutes */ }
+      return { deviceId: id, name: "", error: message };
+    }),
   );
   await afterPolls(outcomes, deps.now());
   return outcomes;

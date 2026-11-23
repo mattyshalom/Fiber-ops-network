@@ -293,6 +293,17 @@ describe("polling a simulated device", () => {
     await putSettings(request("/api/nms/settings", { method: "PUT", body: { allowedNetworks: ["127.0.0.0/8", "10.20.0.0/16"] } }));
   });
 
+  it("retries a poll that failed part-way at the normal interval, not after the 5-minute claim", async () => {
+    await prisma.nmsDevice.update({ where: { id: ids.device }, data: { nextPollAt: new Date(0) } });
+    const now = new Date();
+    const broken = { ...deps, now: () => now, readDevice: async () => ({ interfaces: null }) as unknown as Awaited<ReturnType<typeof deps.readDevice>> };
+    const [outcome] = await runPollCycle({ deps: broken, organizationId: a.id });
+    expect(outcome.error).toBeTruthy();
+    const device = await prisma.nmsDevice.findUniqueOrThrow({ where: { id: ids.device } });
+    expect(device.nextPollAt.getTime()).toBe(now.getTime() + device.pollIntervalSec * 1000);
+    expect(device.lastError).toBe(outcome.error);
+  });
+
   it("polls on demand for NOC and admins only", async () => {
     await signInAs(a.users.NETWORK_PLANNER);
     expect((await pollNow(request("/x", { method: "POST" }), params({ id: ids.device })))!.status).toBe(403);
