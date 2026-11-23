@@ -2406,3 +2406,35 @@ p.kpi-sub { margin: 3px 0 0; }
   .nms-workspace .nms-ifview-events small { grid-column: 1; }
 }
 .nms-workspace .nms-ifview-wrap { white-space: normal; }
+
+/* Fibre correlation (app/nms-fibre.tsx) */
+.nms-workspace .nms-fibre { gap: 6px; }
+.nms-workspace .nms-fibre-link { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; color: var(--text-body); font-size: 10px; }
+.nms-workspace .nms-fibre-link strong { color: var(--text-strong); }
+.nms-workspace .nms-fibre-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nms-workspace .nms-fibre-choose .select-input { min-width: 260px; max-width: 100%; }
+.nms-workspace .nms-fibre-impact { display: grid; gap: 6px; }
+.nms-workspace .nms-fibre-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text-body); font-size: 10px; }
+.nms-workspace .nms-fibre-counts span { display: inline-flex; align-items: center; gap: 4px; }
+.nms-workspace .nms-fibre-counts svg { color: var(--text-faint); }
+.nms-workspace .nms-fibre-counts strong { color: var(--text-strong); font-size: 13px; }
+.nms-workspace .nms-fibre-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 9px; line-height: 1.45; }
+.nms-workspace .nms-fibre-warn svg { flex: 0 0 auto; margin-top: 1px; }
+.nms-workspace .nms-fibre-ok { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--status-success-text); font-size: 9px; font-weight: 600; }
+.nms-workspace .nms-fibre-boxes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; }
+.nms-workspace .nms-fibre-boxes .field-label { margin-right: 4px; }
+.nms-workspace .nms-chip.static { cursor: default; }
+.nms-workspace .nms-fibre-customers td { font-size: 9px; }
+.nms-workspace .nms-fibre-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--accent-bg); color: var(--accent-text); font-size: 7.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; vertical-align: middle; }
+.nms-workspace .nms-alarm-impact { display: grid; gap: 6px; margin: 6px 0 4px 26px; padding: 8px 10px; border: 1px solid var(--edge-soft); border-radius: 8px; background: var(--panel); }
+.nms-workspace .nms-alarm-impact-title { display: flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 10px; }
+.nms-workspace .nms-alarm-impact > .soft-button { justify-self: start; }
+.nms-workspace .nms-incident-form { display: grid; gap: 8px; }
+.nms-workspace .nms-incident-form label { display: grid; gap: 3px; }
+.nms-workspace .nms-incident-form textarea { min-height: 96px; resize: vertical; font-family: inherit; }
+.nms-workspace .nms-incident-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.nms-workspace .nms-incident-row label { flex: 1 1 140px; }
+@media (max-width: 640px) {
+  .nms-workspace .nms-alarm-impact { margin-left: 0; }
+  .nms-workspace .nms-fibre-choose .select-input { min-width: 0; width: 100%; }
+}

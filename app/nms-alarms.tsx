@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlarmImpact } from "@/app/nms-fibre";
 import { AlertOctagon, AlertTriangle, BellDot, Check, CheckCheck, ChevronDown, ChevronRight, Info, LoaderCircle, MessageSquarePlus, Wrench, X } from "lucide-react";
 
 /** Alarms and maintenance windows for network monitoring (P7 N2, docs/p7-nms.md). */
@@ -187,6 +188,7 @@ function AlarmRow({ alarm: a, now, canOperate, expanded, onToggle, onChanged, on
       <button type="button" className="icon-button small" aria-label="Cancel" onClick={() => { setNoteFor(null); setNote(""); }}><X size={13} /></button>
     </form>}
     {error && <div className="form-error" role="alert">{error}</div>}
+    {expanded && (a.type === "INTERFACE_DOWN" || a.type === "DEVICE_DOWN") && <AlarmImpact alarmId={a.id} canNote={canOperate} />}
     {expanded && <ol className="nms-timeline">
       {!timeline ? <li><LoaderCircle size={12} className="spin" /> Loading…</li>
         : timeline.map((e) => <li key={e.id}><time dateTime={e.at}>{new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>

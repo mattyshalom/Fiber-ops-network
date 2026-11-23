@@ -550,6 +550,7 @@ model FiberEndpoint {
   splitterInput        OpticalSplitter[]         @relation("splitterInput")
   splitterOutput       SplitterOutput[]          @relation("splitterOutput")
   splitterReservations OpticalSplitterEndpoint[]
+  nmsInterface         NmsInterface?
 
   @@unique([strandId, end])
   @@index([organizationId])
@@ -1272,6 +1273,9 @@ model NmsInterface {
   /// The customer this port serves (their usage page and reports; docs/p7-nms.md §23).
   customerId      String?           @db.Uuid
   customer        Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// The fibre this port lights: its strand end at the PoP (docs/p7-nms.md §25). One port per strand end.
+  fiberEndpointId String?           @unique @db.Uuid
+  fiberEndpoint   FiberEndpoint?    @relation(fields: [fiberEndpointId], references: [id], onDelete: SetNull)
   inBps           Float?
   outBps          Float?
   inErrorsPerMin  Float?

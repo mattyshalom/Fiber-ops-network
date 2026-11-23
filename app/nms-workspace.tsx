@@ -36,6 +36,7 @@ type Interface = {
   lastChangeAt: string | null; monitored: boolean; inBps: number | null; outBps: number | null; inErrorsPerMin: number | null; outErrorsPerMin: number | null;
   optics: Optics | null;
   customer: { id: string; accountRef: string; name: string } | null;
+  fiberEndpointId: string | null;
 };
 type Sensor = { name: string; value: number; unit: "C" | "rpm" | "V" | "A" | "W" | "status" | "unknown"; verified: boolean };
 type Optics = { rxLoss: boolean; txFault: boolean; rxDbm: number | null; txDbm: number | null; temperatureC: number | null; voltageV: number | null; biasMa: number | null; wavelengthNm: number | null; vendor: string | null; part: string | null; serial: string | null };
@@ -459,7 +460,7 @@ function DevicePanel({ deviceId, focusInterfaceId, alarms, onAlarmsChanged, relo
           return <tr key={item.id} className={`nms-if-row ${graphInterface?.id === item.id ? "selected" : ""}`} title="Open this interface"
             onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, select, label, form, .nms-port-customer")) openInterface(item.id); }}>
             <td><span className={`nms-if-status nms-if-${up ? "up" : item.adminStatus === "down" ? "off" : "down"}`}>{up ? <CheckCircle2 size={11} aria-hidden /> : item.adminStatus === "down" ? <PauseCircle size={11} aria-hidden /> : <XCircle size={11} aria-hidden />}{status}</span></td>
-            <td><button type="button" className="nms-if-open" onClick={() => openInterface(item.id)} aria-label={`Open interface ${item.name}`}><strong className="nms-name">{item.name}</strong></button>{item.alias && <small className="nms-sub">{item.alias}</small>}</td>
+            <td><button type="button" className="nms-if-open" onClick={() => openInterface(item.id)} aria-label={`Open interface ${item.name}`}><strong className="nms-name">{item.name}</strong></button>{item.fiberEndpointId && <span className="nms-fibre-tag" title="Linked to the fibre it lights: open the port to see what it feeds">fibre</span>}{item.alias && <small className="nms-sub">{item.alias}</small>}</td>
             <td><PortCustomerPicker portId={item.id} customer={item.customer} canOperate={canOperate} onChanged={load} /></td>
             <td>
               {editingMedia === item.id && canOperate

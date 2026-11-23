@@ -716,3 +716,37 @@ goes back. Links to a port from the overview, the bandwidth panel and alarms ope
 
 API: `GET /api/nms/interfaces/:id/summary?hours=` (any NMS viewer, own organization only)
 returns availability, the range's traffic figures and the events; `lib/nms/interface-summary.ts`.
+
+## 25. Fibre correlation, first part: what a port feeds (2026-11-24)
+
+The first part of §6 that needs no OLT data: from a port at the PoP down through the
+fibre records to the customers, so a port or device going down names who is affected.
+
+- **Link a port to its fibre**: on the interface page (§24), **Fibre and customers** lists the
+  strand ends recorded at the device's site (its PoP), each with where the strand goes
+  ("FDR-01 · F03 → CL-12"). NOC staff and administrators pick the one the port lights. A
+  strand end belongs to one port; links are audited (`NMS_PORT_FIBRE_LINKED`). The device
+  needs its site set to a PoP; the port list shows a **fibre** tag on linked ports.
+- **The trace** (`lib/nms/fibre-downstream.ts`, pure and unit-tested) follows the strand to its
+  far end, then commissioned splices, and commissioned splitters from input to outputs (never
+  back up from an output). Another PoP is a boundary: reported, not crossed. Customers are
+  found on drop ends, splitter outputs and FAT ports fed by a traced strand; customers linked
+  to a port directly (§23) count too.
+- **Where the records stop** is said, not guessed: a traced strand end with nothing recorded
+  beyond it (no splice, splitter, customer or FAT port) is listed as "the records stop at
+  CL-12", with a warning that more customers may be affected. An undrawn drop beyond a known
+  customer is not flagged.
+- **Alarms**: expanding a port-down or device-down alarm shows **Affects N customers**, the
+  strands, the boxes on the path and the customer list (a device adds up all its linked ports
+  and says how many ports are not linked). **Open incident** fills the incident form: the first
+  box on the path as the asset, the PoP as serving PoP (and its project's region), category
+  (service outage for a port, equipment failure for a device), severity by customers affected
+  (≥50 critical, ≥10 high, otherwise medium), a description of the fibre and the affected
+  active customers (the incident form takes up to 100). Opening incidents stays with Customer
+  Support and administrators; NOC staff see the impact. A note is added to the alarm.
+
+API: `GET /api/nms/interfaces/:id/fibre`, `PATCH /api/nms/interfaces/:id { fiberEndpointId }`,
+`GET /api/nms/alarms/:id/impact`. Migration `20261124090000_nms_fibre_link`.
+
+Still to come (needs the OLT walks, N4): ONTs matched to customers, LOS / dying-gasp grouping
+to the furthest shared point (§6 points 1, 3 and 4), and the map overlay.

@@ -6,6 +6,7 @@ import { TimeSeriesChart } from "@/app/nms-charts";
 import { ArcMeter, type DashboardLimits } from "@/app/nms-dashboard";
 import { formatRate } from "@/app/nms-bandwidth";
 import { PortCustomerPicker } from "@/app/nms-customers";
+import { PortFibre } from "@/app/nms-fibre";
 
 /**
  * One interface on its own page (docs/p7-nms.md §24), opened by clicking a port
@@ -158,6 +159,8 @@ export function InterfaceView({ device, item, hours, onHours, reloadKey, now, ca
         })}</div>}
       <p className="nms-meter-caption nms-ifview-wrap">Down while a port-down alarm is open or the whole device is down; planned maintenance is not counted.</p>
     </section>
+
+    <PortFibre interfaceId={item.id} onChanged={onChanged} />
 
     {/* Traffic history */}
     {item.monitored
