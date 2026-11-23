@@ -213,6 +213,14 @@ services:
       BILLING_ENABLED: ${BILLING_ENABLED:-false}
       WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+      P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
+      BILLING_RUN_MINUTES: ${BILLING_RUN_MINUTES:-5}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     command: ["npm", "run", "billing-worker"]
 
   nms-notifier:

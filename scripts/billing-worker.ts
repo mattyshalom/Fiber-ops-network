@@ -1,16 +1,21 @@
 /**
  * Billing worker (docs/p9-billing.md): carries out queued router actions —
- * disconnects, speed changes, static-IP suspension — with retries. B3 adds
- * renewals, grace and suspension; B4 Paystack reconciliation. Plain script,
+ * disconnects, speed changes, static-IP suspension — with retries; runs the
+ * billing cycle (B3) and sends customer notices; B4 adds Paystack checks. Plain script,
  * no Redis, like nms-poller.
  *
  *   BILLING_ENABLED=true npm run billing-worker
  */
 import { runDue } from "@/lib/billing/enforce";
+import { sendPendingNotices } from "@/lib/billing/notices";
+import { runAllDue } from "@/lib/billing/run";
 import { flags } from "@/lib/feature-flags";
 import { prisma } from "@/lib/prisma";
 
 const CYCLE_MS = Number(process.env.BILLING_CYCLE_MS ?? 2000);
+/** Billing runs (renew, grace, suspend; dry run until switched to live in the app). */
+const RUN_MS = Number(process.env.BILLING_RUN_MINUTES ?? 5) * 60_000;
+let lastRun = 0;
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { stopping = true; });
 
@@ -20,12 +25,18 @@ async function main() {
     while (!stopping) await new Promise((r) => setTimeout(r, 60_000));
     return;
   }
-  console.log(`[billing] Worker started: router actions every ${CYCLE_MS / 1000} s.`);
+  console.log(`[billing] Worker started: router actions every ${CYCLE_MS / 1000} s, billing runs every ${RUN_MS / 60_000} min.`);
   while (!stopping) {
     const started = Date.now();
     try {
       const { due, finished } = await runDue(50);
       if (due) console.log(`[billing] ${due} router action(s) due, ${finished} finished.`);
+      if (Date.now() - lastRun >= RUN_MS) {
+        lastRun = Date.now();
+        for (const r of await runAllDue()) console.log(`[billing] ${r.mode} run: ${JSON.stringify(r.summary)}${r.tripped ? " — CIRCUIT BREAKER: suspensions stopped" : ""}`);
+      }
+      const notices = await sendPendingNotices();
+      if (notices.pending) console.log(`[billing] ${notices.pending} customer notice(s), ${notices.sent} e-mailed.`);
     } catch (error) {
       console.error("[billing] cycle failed:", error instanceof Error ? error.message : error);
     }

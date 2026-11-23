@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { BillingCycle, naira, WalletPanel } from "@/app/billing-cycle";
 import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCircle, Plug, Plus, RefreshCw, Router, Search, ShieldCheck, Unplug, Wifi, WifiOff, X, XCircle } from "lucide-react";
 
 /**
@@ -19,7 +20,7 @@ type Customer = { id: string; accountRef: string; name: string; phone: string | 
 type Sub = {
   id: string; accessType: "PPPOE" | "STATIC"; username: string | null; staticIp: string | null; status: Status; statusChangedAt: string; paidUntil: string | null; graceDays: number; neverSuspend: boolean; notes: string | null; createdAt: string;
   customer: { id: string; accountRef: string; name: string; phone: string | null }; plan: { id: string; name: string; downloadKbps: number; uploadKbps: number; priceKobo: number }; nas: { id: string; name: string; ipAddress: string } | null;
-  online: { ip: string | null; nas: string; since: string } | null; usageThisMonth?: { down: number; up: number } | null;
+  online: { ip: string | null; nas: string; since: string } | null; usageThisMonth?: { down: number; up: number } | null; balanceKobo?: number;
 };
 type Detail = Sub & {
   events: Array<{ id: string; kind: string; fromStatus: Status | null; toStatus: Status | null; reason: string | null; at: string; actor: string | null }>;
@@ -40,7 +41,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!r.ok) throw new Error((d as { error?: string }).error ?? "Request failed.");
   return d as T;
 }
-const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: kobo % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const speed = (kbps: number) => (kbps >= 1000 ? `${+(kbps / 1000).toFixed(kbps % 1000 ? 1 : 0)} Mb/s` : `${kbps} kb/s`);
 const bytes = (b: number) => (b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`);
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -62,7 +62,7 @@ function CopyText({ text, label }: { text: string; label: string }) {
 }
 
 export function BillingWorkspace({ canOperate, canManage }: { canOperate: boolean; canManage: boolean }) {
-  const [tab, setTab] = useState<"subs" | "plans" | "nas">("subs");
+  const [tab, setTab] = useState<"subs" | "cycle" | "plans" | "nas">("subs");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nas, setNas] = useState<Nas[]>([]);
   const loadRefs = useCallback(async () => { const [p, n] = await Promise.all([api<Plan[]>("/api/billing/plans"), api<Nas[]>("/api/billing/nas")]); setPlans(p); setNas(n); }, []);
@@ -71,9 +71,10 @@ export function BillingWorkspace({ canOperate, canManage }: { canOperate: boolea
     <div className="workspace-title"><span className="eyebrow">SUBSCRIBERS · RADIUS · BILLING</span><h1>Subscribers</h1>
       <p className="bill-lead">PPPoE customers log in through RADIUS; their status and plan decide what the router gives them.</p></div>
     <div className="bill-tabs" role="tablist">
-      {([["subs", "Subscribers"], ["plans", "Plans"], ["nas", "RADIUS routers"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
+      {([["subs", "Subscribers"], ["cycle", "Billing cycle"], ["plans", "Plans"], ["nas", "RADIUS routers"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
     </div>
-    {tab === "subs" && <Subscribers plans={plans} nas={nas} canOperate={canOperate} />}
+    {tab === "subs" && <Subscribers plans={plans} nas={nas} canOperate={canOperate} canManage={canManage} />}
+    {tab === "cycle" && <BillingCycle canManage={canManage} />}
     {tab === "plans" && <Plans plans={plans} canManage={canManage} onChanged={loadRefs} />}
     {tab === "nas" && <Routers nas={nas} canManage={canManage} onChanged={loadRefs} />}
   </div>;
@@ -83,7 +84,7 @@ export function BillingWorkspace({ canOperate, canManage }: { canOperate: boolea
 // Subscribers
 // ---------------------------------------------------------------------------
 
-function Subscribers({ plans, nas, canOperate }: { plans: Plan[]; nas: Nas[]; canOperate: boolean }) {
+function Subscribers({ plans, nas, canOperate, canManage }: { plans: Plan[]; nas: Nas[]; canOperate: boolean; canManage: boolean }) {
   const [data, setData] = useState<{ subscriptions: Sub[]; counts: Partial<Record<Status, number>>; onlineNow: number } | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -112,18 +113,19 @@ function Subscribers({ plans, nas, canOperate }: { plans: Plan[]; nas: Nas[]; ca
     {!data ? <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading subscribers…</div>
       : !data.subscriptions.length ? <div className="ops-empty">{q || status ? "No subscribers match." : plans.length ? "No subscribers yet. Add the first one." : "Start with a plan (Plans tab) and a RADIUS router, then add subscribers."}</div>
       : <div className="table-wrap"><table className="data-table bill-table">
-        <thead><tr><th>Customer</th><th>Plan</th><th>Login</th><th>Status</th><th>Paid until</th><th>Online</th><th className="num">Data this month</th></tr></thead>
+        <thead><tr><th>Customer</th><th>Plan</th><th>Login</th><th>Status</th><th>Paid until</th><th className="num">Wallet</th><th>Online</th><th className="num">Data this month</th></tr></thead>
         <tbody>{data.subscriptions.map((s) => <tr key={s.id} className={openId === s.id ? "selected" : ""} onClick={() => setOpenId(openId === s.id ? null : s.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setOpenId(openId === s.id ? null : s.id); }}>
           <td><strong>{s.customer.name}</strong><small className="nms-sub">{s.customer.accountRef}{s.neverSuspend ? " · never suspended" : ""}</small></td>
           <td>{s.plan.name}<small className="nms-sub">{speed(s.plan.downloadKbps)} · {naira(s.plan.priceKobo)}/month</small></td>
           <td className="nms-mono">{s.accessType === "PPPOE" ? s.username : `static ${s.staticIp}`}</td>
           <td><StatusPill status={s.status} /></td>
           <td>{day(s.paidUntil)}</td>
+          <td className={`num ${(s.balanceKobo ?? 0) < 0 ? "tone-bad-ink" : ""}`}>{s.balanceKobo !== undefined ? naira(s.balanceKobo) : "—"}</td>
           <td>{s.online ? <span className="bill-online"><Wifi size={11} aria-hidden /> {s.online.ip ?? "online"}<small className="nms-sub">since {when(s.online.since)}</small></span> : s.accessType === "PPPOE" ? <span className="bill-offline"><WifiOff size={11} aria-hidden /> offline</span> : <span className="nms-sub">—</span>}</td>
           <td className="num">{s.usageThisMonth ? `↓ ${bytes(s.usageThisMonth.down)} · ↑ ${bytes(s.usageThisMonth.up)}` : "—"}</td>
         </tr>)}</tbody>
       </table></div>}
-    {openId && <SubscriberDetail id={openId} plans={plans.filter((p) => p.active)} nas={nas} canOperate={canOperate} onClose={() => setOpenId(null)} onChanged={load} onPassword={(username, password) => setSecret({ username, password })} />}
+    {openId && <SubscriberDetail id={openId} plans={plans.filter((p) => p.active)} nas={nas} canOperate={canOperate} canManage={canManage} onClose={() => setOpenId(null)} onChanged={load} onPassword={(username, password) => setSecret({ username, password })} />}
   </section>;
 }
 
@@ -141,7 +143,7 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Customer[] | null>(null);
-  const [newCustomer, setNewCustomer] = useState<{ accountRef: string; name: string; phone: string } | null>(null);
+  const [newCustomer, setNewCustomer] = useState<{ accountRef: string; name: string; phone: string; email: string } | null>(null);
   const [form, setForm] = useState({ planId: plans[0]?.id ?? "", accessType: "PPPOE" as "PPPOE" | "STATIC", username: "", staticIp: "", nasId: nas[0]?.id ?? "", status: "ACTIVE" as "PENDING" | "ACTIVE", paidUntil: "", neverSuspend: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -174,11 +176,12 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
             <label><span className="field-label">Account number</span><input className="text-input" required value={newCustomer.accountRef} onChange={(e) => setNewCustomer({ ...newCustomer, accountRef: e.target.value })} /></label>
             <label><span className="field-label">Name</span><input className="text-input" required value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} /></label>
             <label><span className="field-label">Phone</span><input className="text-input" value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} /></label>
+            <label><span className="field-label">E-mail (reminders, receipts)</span><input className="text-input" type="email" value={newCustomer.email} onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })} /></label>
             <button type="button" className="text-action" onClick={() => setNewCustomer(null)}>Find an existing customer instead</button></div>
         : <><input className="text-input" placeholder="Search account, name or phone" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find the customer" autoFocus />
           <ul className="bill-pick-list">{found === null ? <li className="nms-sub">Searching…</li> : found.map((c) => <li key={c.id}><button type="button" onClick={() => setCustomer(c)}><strong>{c.accountRef}</strong> · {c.name}{c.services ? <small> · {c.services} service{c.services > 1 ? "s" : ""}</small> : null}</button></li>)}
             {found && !found.length && <li className="nms-sub">No customer matches.</li>}
-            <li><button type="button" className="bill-pick-add" onClick={() => setNewCustomer({ accountRef: "", name: q.trim(), phone: "" })}><Plus size={11} aria-hidden /> New customer</button></li></ul></>}
+            <li><button type="button" className="bill-pick-add" onClick={() => setNewCustomer({ accountRef: "", name: q.trim(), phone: "", email: "" })}><Plus size={11} aria-hidden /> New customer</button></li></ul></>}
     </fieldset>
     <div className="bill-row">
       <label><span className="field-label">Plan</span><select className="select-input" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {speed(p.downloadKbps)} · {naira(p.priceKobo)}</option>)}</select></label>
@@ -197,7 +200,7 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
   </form>;
 }
 
-function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPassword }: { id: string; plans: Plan[]; nas: Nas[]; canOperate: boolean; onClose: () => void; onChanged: () => Promise<unknown>; onPassword: (u: string, p: string) => void }) {
+function SubscriberDetail({ id, plans, nas, canOperate, canManage, onClose, onChanged, onPassword }: { id: string; plans: Plan[]; nas: Nas[]; canOperate: boolean; canManage: boolean; onClose: () => void; onChanged: () => Promise<unknown>; onPassword: (u: string, p: string) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -261,12 +264,13 @@ function SubscriberDetail({ id, plans, nas, canOperate, onClose, onChanged, onPa
     {notice && <p className="bill-notice" role="status"><ShieldCheck size={12} aria-hidden /> {notice}</p>}
     {error && <div className="form-error" role="alert">{error}</div>}
     {nas.length === 0 && d.accessType === "PPPOE" && <p className="bill-notice">No RADIUS router is registered yet: add one under RADIUS routers so this customer can log in.</p>}
+    <WalletPanel customerId={d.customer.id} canOperate={canOperate} canManage={canManage} onChanged={async () => { await Promise.all([load(), onChanged()]); }} />
     <div className="bill-grid">
       <section><h3>Sessions</h3>{!d.sessions.length ? <p className="nms-sub">No sessions recorded yet.</p> : <div className="table-wrap"><table className="data-table compact"><thead><tr><th>Started</th><th>Ended</th><th>IP</th><th className="num">Down</th><th className="num">Up</th></tr></thead>
         <tbody>{d.sessions.map((s, i) => <tr key={i}><td>{when(s.start)}</td><td>{s.stop ? `${when(s.stop)}${s.cause ? ` · ${s.cause}` : ""}` : <span className="bill-online">online</span>}</td><td className="nms-mono">{s.ip ?? "—"}</td><td className="num">{bytes(s.down)}</td><td className="num">{bytes(s.up)}</td></tr>)}</tbody></table></div>}</section>
       <section>{d.actions.length > 0 && <><h3>Router</h3><ul className="bill-list">{d.actions.map((a) => <li key={a.id}>{a.status === "DONE" ? <CheckCircle2 size={11} className="tone-ok-ink" aria-hidden /> : a.status === "FAILED" ? <XCircle size={11} className="tone-bad-ink" aria-hidden /> : <RefreshCw size={11} aria-hidden />} <time>{when(a.createdAt)}</time> {ACTION_TEXT[a.kind] ?? a.kind}: {a.status === "DONE" ? a.result : a.status === "FAILED" ? `gave up after ${a.attempts} tries — ${a.lastError}` : `retrying (${a.attempts} tries${a.lastError ? `; ${a.lastError}` : ""})`}</li>)}</ul></>}
         <h3>Login attempts</h3>{!d.logins.length ? <p className="nms-sub">None yet.</p> : <ul className="bill-list">{d.logins.map((l, i) => <li key={i}>{l.reply === "Access-Accept" ? <CheckCircle2 size={11} className="tone-ok-ink" aria-hidden /> : <XCircle size={11} className="tone-bad-ink" aria-hidden />} {when(l.at)} · {l.reply === "Access-Accept" ? "accepted" : "rejected"}</li>)}</ul>}
-        <h3>History</h3><ul className="bill-list">{d.events.map((e) => <li key={e.id}><time>{when(e.at)}</time> {e.kind === "STATUS" ? `${e.fromStatus ? STATUS[e.fromStatus].label : "—"} → ${e.toStatus ? STATUS[e.toStatus].label : "—"}` : e.kind === "CREATED" ? `Added (${e.toStatus ? STATUS[e.toStatus].label.toLowerCase() : ""})` : e.kind === "PLAN" ? "Plan changed" : e.kind === "PAID_UNTIL" ? "Paid-until set" : e.kind === "PASSWORD_RESET" ? "New password issued" : e.kind === "ROUTER" ? "Router" : "Edited"}{e.reason ? ` · ${e.reason}` : ""}{e.actor ? <small className="nms-sub"> by {e.actor}</small> : e.kind === "ROUTER" ? null : <small className="nms-sub"> automatically</small>}</li>)}</ul></section>
+        <h3>History</h3><ul className="bill-list">{d.events.map((e) => <li key={e.id}><time>{when(e.at)}</time> {e.kind === "STATUS" ? `${e.fromStatus ? STATUS[e.fromStatus].label : "—"} → ${e.toStatus ? STATUS[e.toStatus].label : "—"}` : e.kind === "CREATED" ? `Added (${e.toStatus ? STATUS[e.toStatus].label.toLowerCase() : ""})` : e.kind === "PLAN" ? "Plan changed" : e.kind === "PAID_UNTIL" ? "Paid-until set" : e.kind === "PASSWORD_RESET" ? "New password issued" : e.kind === "ROUTER" ? "Router" : e.kind === "RENEWED" ? "Renewed" : "Edited"}{e.reason ? ` · ${e.reason}` : ""}{e.actor ? <small className="nms-sub"> by {e.actor}</small> : e.kind === "ROUTER" ? null : <small className="nms-sub"> automatically</small>}</li>)}</ul></section>
     </div>
   </div>;
 }

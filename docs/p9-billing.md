@@ -1,6 +1,6 @@
 # P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
 
-**Status:** B1 and B2 built (2026-11-24): see §12–13. B3–B6 to come.
+**Status:** B1–B3 built (2026-11-24): see §12–14. B4–B6 to come.
 **Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
 FreeRADIUS reading this app's database; Paystack; prepaid monthly.
 **Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
@@ -244,3 +244,50 @@ change with fallback to disconnect, plan speed change via the worker, stale sess
 silent router retried then FAILED after 6 tries, static IP blocked/unblocked, API password never
 returned and stored encrypted. **Still to do on real hardware:** one MikroTik with
 `/radius incoming set accept=yes` (disconnect and CoA), and the walled-garden script.
+
+## 14. B3 as built (2026-11-24): wallet, renewals, grace, suspension
+
+**Settings** (Subscribers → Billing cycle; administrators; stored in organization settings `billing`):
+mode **DRY_RUN** (default) or **LIVE** (switching to live must be confirmed by typing LIVE; audited
+`BILLING_MODE_CHANGED`), grace days **2**, suspension hours **09:00–19:00** Lagos time
+(`P5_TIME_ZONE`), suspension days (all by default; untick Sunday to skip it), circuit breaker
+**> 5 % and > 10** suspensions in one run, reminders **5 and 1** days before.
+
+- **Wallet** (`LedgerEntry`, migration `20261124200000_billing_ledger`): append-only, in kobo;
+  payments +, renewals −, adjustments ±; balance = sum. One entry per payment reference: the same
+  reference, customer and amount again is ignored (resent webhook, double click); different → refused.
+  Changes for a customer are serialized with a row lock on the customer.
+- **Cycle** (`lib/billing/cycle.ts`, pure, unit-tested; `lib/billing/run.ts` carries it out):
+  - due + wallet covers the monthly charge → **renew** one calendar month (local time; the 31st →
+    last day of the month). Live or in grace → continues from the paid-up date (no gap, no double
+    charge); suspended or never active → starts now (no charge for days without service). Several
+    months if several are due; services share the wallet, oldest due first.
+  - due + not covered → **grace** until paid-up + grace days → **suspend**, only inside suspension
+    hours (outside: stays in grace, "waiting for hours"), never for never-suspend services.
+  - paid-up date moved forward by staff → reactivated.
+  - each status change queues the router actions of B2 (disconnect / static IP).
+- **Runs** (`BillingRun`): billing-worker every `BILLING_RUN_MINUTES` (5) in live mode, hourly in dry
+  run; empty scheduled runs are not kept; **Run now** for administrators; after every payment or
+  credit for that customer at once (and the reconnection is sent at once). Dry run records the report
+  and changes nothing. Live runs are planned for all customers, then carried out customer by customer
+  inside the lock, re-planned there so a payment arriving meanwhile is never missed or counted twice.
+- **Circuit breaker**: a run that would suspend more than both limits suspends **nobody** (renewals and
+  reactivations still happen), is flagged in the report and audited (`BILLING_BREAKER_TRIPPED`):
+  a payment outage or a mistake must never cut off a large part of the network.
+- **Payments at the office** (Customer Support, administrators): cash / transfer / POS / other, with a
+  reference (generated if left out); above **₦100,000** only administrators. **Adjustments** (credit,
+  debit, opening balance, refund) with a reason: administrators. Audited.
+- **Notices** (`BillingNotice`): due in 5 days / tomorrow (only when the wallet will not cover the
+  renewal), grace, suspended, back on, receipt — once per service, kind and paid-up date. E-mailed
+  by billing-worker to customers with an e-mail address (new field) when SMTP is set; otherwise kept
+  as "not sent" with the reason, visible on the subscriber page. SMS: B5.
+- **Screens**: Billing cycle tab (mode, settings, Run now, run reports with each item — "would be" in
+  dry run); wallet on the subscriber page (balance, record payment, adjust, statement, messages);
+  wallet column in the subscriber list; e-mail on new customers.
+
+**Tested:** unit (`cycle.test.ts`: months and the 31st, suspension hours and days, VAT, renew / grace /
+suspend / wait / never-suspend, reactivation from now, shared wallet, several months, reminders,
+breaker limits) and integration (`billing-b3.test.ts`: dry run changes nothing; live needs confirmation
+by an administrator; grace with notice; payment renews continuously, once per reference; ₦100,000
+limit; suspension only inside hours, router told; credit reconnects from now; never-suspend; breaker
+stops 12 suspensions and is audited; notices e-mailed or marked not reachable; organizations apart).

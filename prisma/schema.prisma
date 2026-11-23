@@ -223,6 +223,9 @@ model Organization {
   subscriptions            Subscription[]
   subscriptionEvents       SubscriptionEvent[]
   radiusActions            RadiusAction[]
+  ledgerEntries            LedgerEntry[]
+  billingRuns              BillingRun[]
+  billingNotices           BillingNotice[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
 }
@@ -598,12 +601,16 @@ model FiberConnectionEndpoint {
 model Customer {
   nmsInterfaces    NmsInterface[]
   subscriptions    Subscription[]
+  ledgerEntries    LedgerEntry[]
+  billingNotices   BillingNotice[]
   usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
   accountRef       String
   name             String
   phone            String?
+  /// For billing reminders and receipts (P9).
+  email            String?
   address          String?
   latitude         Float?
   longitude        Float?
@@ -1846,6 +1853,8 @@ model Subscription {
   nas             RadiusNas?          @relation(fields: [nasId], references: [id], onDelete: SetNull)
   events          SubscriptionEvent[]
   actions         RadiusAction[]
+  ledgerEntries   LedgerEntry[]
+  notices         BillingNotice[]
 
   @@index([organizationId, status])
   @@index([customerId])
@@ -1908,4 +1917,83 @@ model RadiusAction {
 
   @@index([status, nextAttemptAt])
   @@index([subscriptionId, createdAt])
+}
+
+enum LedgerKind {
+  OPENING
+  PAYMENT
+  RENEWAL
+  ADJUSTMENT
+  REFUND
+}
+
+/// A customer's wallet (docs/p9-billing.md §4): append-only, in kobo. Credits are
+/// positive (payments), debits negative (renewals); the balance is the sum.
+model LedgerEntry {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  customerId     String        @db.Uuid
+  subscriptionId String?       @db.Uuid
+  kind           LedgerKind
+  amountKobo     Int
+  description    String
+  /// Payment reference (Paystack, bank, receipt number): one entry per reference.
+  reference      String?
+  /// CASH / TRANSFER / POS / PAYSTACK / OTHER
+  method         String?
+  periodFrom     DateTime?
+  periodTo       DateTime?
+  actorId        String?       @db.Uuid
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, reference])
+  @@index([customerId, id])
+}
+
+/// One pass of the billing cycle (renew, grace, suspend), live or dry run.
+model BillingRun {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  /// DRY_RUN (report only) or LIVE.
+  mode           String
+  /// SCHEDULE / MANUAL / PAYMENT
+  trigger        String
+  startedAt      DateTime     @default(now())
+  finishedAt     DateTime?
+  /// The circuit breaker stopped the suspensions of this run.
+  tripped        Boolean      @default(false)
+  summary        Json         @default("{}")
+  /// What was (or would have been) done, per subscription (first 1000).
+  items          Json         @default("[]")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, startedAt])
+}
+
+/// Customer messages about their service: due soon, grace, suspended, restored, renewed.
+model BillingNotice {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  customerId     String       @db.Uuid
+  subscriptionId String       @db.Uuid
+  /// DUE_5D / DUE_1D / GRACE / SUSPENDED / RESTORED / RENEWED
+  kind           String
+  /// One message per subscription, kind and paid-up date.
+  dueKey         String
+  /// EMAIL (SMS with B5)
+  channel        String?
+  /// PENDING / SENT / NO_CHANNEL / FAILED
+  status         String       @default("PENDING")
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, kind, dueKey])
+  @@index([status, createdAt])
 }

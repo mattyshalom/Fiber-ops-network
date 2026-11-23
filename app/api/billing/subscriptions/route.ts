@@ -3,6 +3,7 @@ import type { Prisma, SubscriptionStatus } from "@prisma/client";
 import { AUDIT } from "@/lib/audit-events";
 import { createSubscriptionSchema, openSessions, requireBilling, subscriptionSelect, usageSince, usernameFor } from "@/lib/billing/api";
 import { actionsFor, enqueue, runForSubscription } from "@/lib/billing/enforce";
+import { balances } from "@/lib/billing/ledger";
 import { newPassword, recordEvent } from "@/lib/billing/subscriptions";
 import { prisma } from "@/lib/prisma";
 
@@ -30,10 +31,10 @@ export async function GET(request: Request) {
   ]);
   const usernames = rows.map((r) => r.username).filter((u): u is string => !!u);
   const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
-  const [online, usage] = await Promise.all([openSessions(usernames), usageSince(usernames, monthStart)]);
+  const [online, usage, wallet] = await Promise.all([openSessions(usernames), usageSince(usernames, monthStart), balances([...new Set(rows.map((r) => r.customer.id))])]);
   let list = rows.map((r) => {
     const s = r.username ? online.get(r.username) : undefined;
-    return { ...r, online: s ? { ip: s.ip, nas: s.nas, since: s.since } : null, usageThisMonth: r.username ? usage.get(r.username) ?? { down: 0, up: 0 } : null };
+    return { ...r, balanceKobo: wallet.get(r.customer.id) ?? 0, online: s ? { ip: s.ip, nas: s.nas, since: s.since } : null, usageThisMonth: r.username ? usage.get(r.username) ?? { down: 0, up: 0 } : null };
   });
   if (url.searchParams.get("online") === "1") list = list.filter((r) => r.online);
   return NextResponse.json({
