@@ -6,6 +6,7 @@
  *
  *   BILLING_ENABLED=true npm run billing-worker
  */
+import { sendDueDigests } from "@/lib/billing/digest";
 import { runDue } from "@/lib/billing/enforce";
 import { sendPendingNotices } from "@/lib/billing/notices";
 import { reconcilePaystack } from "@/lib/billing/paystack-credit";
@@ -20,6 +21,8 @@ let lastRun = 0;
 /** Paystack reconciliation: payments whose webhook never arrived. */
 const RECONCILE_MS = 15 * 60_000;
 let lastReconcile = 0;
+/** Daily billing summary on Telegram (checked once a minute; sent once a day). */
+let lastDigestCheck = 0;
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { stopping = true; });
 
@@ -42,6 +45,10 @@ async function main() {
       if (Date.now() - lastReconcile >= RECONCILE_MS) {
         lastReconcile = Date.now();
         for (const r of await reconcilePaystack()) if (r.credited || r.unmatched || r.error) console.log(`[billing] Paystack check: ${r.seen} seen, ${r.credited} credited, ${r.unmatched} unmatched${r.error ? `, error: ${r.error}` : ""}`);
+      }
+      if (Date.now() - lastDigestCheck >= 60_000) {
+        lastDigestCheck = Date.now();
+        for (const r of await sendDueDigests()) console.log(`[billing] Daily summary: sent to ${r.sent} Telegram chat(s)${r.error ? ` — ${r.error}` : ""}`);
       }
       const notices = await sendPendingNotices();
       if (notices.pending) console.log(`[billing] ${notices.pending} customer notice(s), ${notices.sent} e-mailed.`);

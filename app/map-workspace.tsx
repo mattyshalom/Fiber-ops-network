@@ -266,6 +266,15 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const kpiAppraiser = isAdminRole(user.role) || user.role === "FIELD_SUPERVISOR";
   const kpiVisible = kpiEnabled && (kpiAppraiser || isKpiRole(user.role));
   const billingVisible = billingEnabled && canViewBilling(user.role);
+  // The daily billing summary links to /?open=billing.
+  useEffect(() => {
+    if (!billingVisible) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("open") !== "billing") return;
+    setWorkspace("billing");
+    params.delete("open");
+    window.history.replaceState(null, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`);
+  }, [billingVisible]);
   const [kpiPending, setKpiPending] = useState(0);
   useEffect(() => {
     if (!kpiEnabled || !isKpiRole(user.role)) return;

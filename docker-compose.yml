@@ -222,6 +222,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      # Daily billing summary (Subscribers → Billing cycle → Daily summary).
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     command: ["npm", "run", "billing-worker"]
 
   nms-notifier:

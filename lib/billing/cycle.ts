@@ -55,6 +55,20 @@ function instant(y: number, m: number, d: number, h: number, min: number, s: num
   return new Date(guess - offset);
 }
 
+/** Local midnight of the day `date` falls on, `days` days later (negative: earlier), and that day as YYYY-MM-DD. */
+export function localDay(date: Date, timeZone: string, days = 0) {
+  const p = parts(date, timeZone);
+  const noon = new Date(Date.UTC(p.y, p.m - 1, p.d + days, 12));
+  const y = noon.getUTCFullYear(); const m = noon.getUTCMonth() + 1; const d = noon.getUTCDate();
+  return { start: instant(y, m, d, 0, 0, 0, 0, timeZone), date: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
+}
+
+/** Local wall-clock time HH:MM. */
+export function localTime(date: Date, timeZone: string) {
+  const p = parts(date, timeZone);
+  return `${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`;
+}
+
 /** Same local time, `months` calendar months later; the 31st becomes the month's last day. */
 export function addMonths(date: Date, months: number, timeZone: string) {
   const p = parts(date, timeZone);

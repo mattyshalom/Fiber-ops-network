@@ -418,6 +418,13 @@ The billing cycle renews services from the customer's wallet, puts unpaid servic
 5. For staff and VIP accounts, tick **Never suspend** on the subscriber.
 6. When the reports match your records, switch the mode to **Live** and type `LIVE` to confirm.
 
+### Steps: daily summary on Telegram (optional)
+1. Each administrator connects Telegram first (section 7). To send it to a group, link the group too.
+2. In **Billing cycle** → **Daily summary**, tick **Send a daily summary**, choose the time (for example 08:00), and tick who receives it.
+3. Press **Save**, then **Send yesterday's summary now** to see it.
+
+The summary lists yesterday's payments, renewals, suspensions and reconnections, how many services are live, in grace or suspended, and anything that needs a person.
+
 ### Check it worked
 - In dry run, each report lists "would renew / would suspend" and no subscriber changes.
 - In live, a test customer paid at the office (**Record payment** on the wallet) is renewed at once.

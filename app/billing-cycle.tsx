@@ -90,6 +90,7 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
     <PaystackPanel canManage={canManage} />
     <WhatsAppPanel canManage={canManage} />
     <SupportContactPanel canManage={canManage} />
+    {canManage && <DigestPanel />}
 
     <h3 className="bill-h3">Runs</h3>
     {!runs.length ? <div className="ops-empty">No runs yet. The billing worker runs the cycle every few minutes (dry runs hourly){canManage ? "; or press Run now." : "."}</div>
@@ -298,6 +299,51 @@ function WhatsAppPanel({ canManage }: { canManage: boolean }) {
         <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save{form.testTo ? " and test" : ""}</button>
       </div>
     </form>}
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+  </section>;
+}
+
+type DigestView = { enabled: boolean; at: string; toAdmins: boolean; groupIds: string[]; groups: Array<{ id: string; title: string }>; adminsConnected: number; telegramReady: boolean; timeZone: string };
+
+/** Daily billing summary on Telegram (administrators). */
+function DigestPanel() {
+  const [v, setV] = useState<DigestView | null>(null);
+  const [form, setForm] = useState<{ enabled: boolean; at: string; toAdmins: boolean; groupIds: string[] } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const take = (x: DigestView) => { setV(x); setForm({ enabled: x.enabled, at: x.at, toAdmins: x.toAdmins, groupIds: x.groupIds }); };
+  useEffect(() => { void api<DigestView>("/api/billing/digest").then(take).catch(() => {}); }, []);
+  if (!v || !form) return null;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy("save"); setMsg(null);
+    try { take(await api<DigestView>("/api/billing/digest", { method: "PUT", body: JSON.stringify(form) })); setMsg({ ok: true, text: form.enabled ? `Saved. The summary goes out daily at ${form.at}.` : "Saved. The daily summary is off." }); }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(""); }
+  };
+  const sendNow = async () => {
+    setBusy("send"); setMsg(null);
+    try { const r = await api<{ sent: number }>("/api/billing/digest", { method: "POST" }); setMsg({ ok: true, text: `Yesterday's summary sent to ${r.sent} Telegram chat${r.sent === 1 ? "" : "s"}.` }); }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to send." }); } finally { setBusy(""); }
+  };
+  const who = [form.toAdmins ? `${v.adminsConnected} administrator${v.adminsConnected === 1 ? "" : "s"}` : null, form.groupIds.length ? `${form.groupIds.length} group${form.groupIds.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ") || "nobody";
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">MANAGEMENT · TELEGRAM</span><h2><MessageCircle size={15} aria-hidden /> {v.enabled ? `Daily summary at ${v.at} (${v.timeZone})` : "Daily billing summary is off"}</h2></div></div>
+    <p className="bill-lead">Each morning: yesterday&apos;s payments, renewals, suspensions and reconnections, how many services are live, in grace or suspended, and anything that needs a person (circuit breaker, failed router actions, unmatched Paystack payments, support requests waiting).{" "}
+      {!v.telegramReady ? "The Telegram bot is not set up on the server yet (TELEGRAM_BOT_TOKEN)." : "Administrators receive it once they connect Telegram under Network monitoring → Alerts → My alerts; groups are linked under Who is told."}</p>
+    <form className="bill-wa" onSubmit={(e) => void save(e)}>
+      <div className="bill-row">
+        <label className="bill-check"><input id="digest-enabled" type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Send a daily summary</label>
+        <label><span className="field-label">At</span><input id="digest-at" className="text-input" type="time" value={form.at} onChange={(e) => setForm({ ...form, at: e.target.value })} /></label>
+        <label className="bill-check"><input id="digest-admins" type="checkbox" checked={form.toAdmins} onChange={(e) => setForm({ ...form, toAdmins: e.target.checked })} /> Administrators with Telegram ({v.adminsConnected})</label>
+      </div>
+      {v.groups.length ? <div className="bill-days" role="group" aria-labelledby="digest-groups-label"><span className="field-label" id="digest-groups-label">Telegram groups</span>
+        {v.groups.map((g) => <label key={g.id} className="bill-check"><input type="checkbox" checked={form.groupIds.includes(g.id)} onChange={(e) => setForm({ ...form, groupIds: e.target.checked ? [...form.groupIds, g.id] : form.groupIds.filter((x) => x !== g.id) })} /> {g.title}</label>)}</div>
+        : <p className="nms-sub">No Telegram groups linked yet.</p>}
+      <div className="bill-row">
+        <small className="nms-sub">Goes to {who}.</small>
+        <button type="submit" className="soft-button" disabled={!!busy}>{busy === "save" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
+        <button type="button" className="text-action" disabled={!!busy || !v.telegramReady} onClick={() => void sendNow()}>{busy === "send" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Send yesterday&apos;s summary now</button>
+      </div>
+    </form>
     {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
   </section>;
 }

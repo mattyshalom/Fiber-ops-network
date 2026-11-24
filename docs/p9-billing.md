@@ -504,3 +504,24 @@ each password (RADIUS sees its hash), disabled → suspended, no router actions,
 CSV with account, paid-until and balance; switch-over status and commands, only real user names).
 FreeRADIUS lab: PAP accepted with the right password (also into the walled garden when suspended),
 refused with a wrong one; CHAP refused; MS-CHAPv2 and the rest unchanged.
+
+## 20. Daily billing summary on Telegram (2026-11-24)
+
+**Subscribers → Billing cycle → Daily summary** (administrators): on/off, the time (organization
+time zone, default 08:00), administrators who connected Telegram (Network monitoring → Alerts →
+My alerts) and any linked Telegram groups. Settings in organization settings `billingDigest`;
+audited `BILLING_DIGEST_SAVED`. **Send yesterday's summary now** sends it at once.
+
+- **Content** (`lib/billing/digest.ts`, the local day before): payments (Paystack and office),
+  renewals, suspended / reconnected / into grace; now: live, in grace, suspended, due in the next
+  2 days; in dry run the latest run's "would renew / suspend"; **needs attention**: circuit breaker
+  trips, failed router actions, unmatched Paystack payments, support requests waiting for a reply.
+  Links to `APP_URL/?open=billing`.
+- **Sending**: billing-worker checks once a minute and sends at or after the time, once a day
+  (the day is claimed in `NmsWorkerState` `billing.digest.<organization>` first, so two workers
+  never send twice). billing-worker needs `TELEGRAM_BOT_TOKEN` (added to its Compose environment).
+
+**Tested:** unit (`digest.test.ts`: wording, amounts, escaping, Lagos day boundaries) and integration
+(`billing-digest.test.ts`: yesterday only, administrators only, groups of the organization only,
+not before its time, once a day, next day again). Sent once for real to a linked administrator.
+
