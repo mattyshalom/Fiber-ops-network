@@ -4,6 +4,9 @@ import { AUDIT } from "@/lib/audit-events";
 import { usernameFor } from "@/lib/billing/api";
 import { actionsFor, enqueue } from "@/lib/billing/enforce";
 import { isRequestManager } from "@/lib/billing/request-roles";
+import { chargeFor } from "@/lib/billing/cycle";
+import { balanceOf, naira, recordPayment } from "@/lib/billing/ledger";
+import { dedicatedAccount, PaystackActionError, paymentLink } from "@/lib/billing/paystack-actions";
 import { runBilling } from "@/lib/billing/run";
 import { newPassword, recordEvent } from "@/lib/billing/subscriptions";
 import { normalizePhone } from "@/lib/billing/whatsapp";
@@ -37,6 +40,12 @@ export const requestSettingsSchema = z.object({
   accountPrefix: z.string().trim().regex(/^[A-Z0-9]{1,8}$/, "Use 1–8 capital letters or digits.").default("TN"),
   /** Telegram groups told about new requests (administrators, support and supervisors with Telegram are told anyway). */
   groupIds: z.array(z.string().uuid()).max(20).default([]),
+  /** One-off installation fee in kobo (0: none), charged to the wallet when payment is asked for (§6). */
+  installFeeKobo: z.number().int().min(0).max(100_000_000).default(0),
+  /** Ask for the first month together with the fee. */
+  firstMonthUpfront: z.boolean().default(true),
+  /** An installation can only be scheduled once the customer has paid what was asked. */
+  payBeforeInstall: z.boolean().default(false),
 });
 export type RequestSettings = z.infer<typeof requestSettingsSchema>;
 export function readRequestSettings(settings: unknown): RequestSettings {
@@ -122,20 +131,12 @@ export async function createRequest(organizationId: string, input: RequestInput,
 export async function announceRequest(organizationId: string, id: bigint, appUrl = process.env.APP_URL?.trim() || null) {
   const r = await prisma.serviceRequest.findUnique({ where: { id }, include: { plan: { select: { name: true } }, organization: { select: { name: true, settings: true } } } });
   if (!r) return;
-  const config = telegramConfig();
-  if (config) {
-    const s = readRequestSettings(r.organization.settings);
-    const [people, groups] = await Promise.all([
-      prisma.nmsAlertPreference.findMany({ where: { organizationId, telegram: true, telegramChatId: { not: null }, user: { isActive: true, role: { in: ["ORG_ADMIN", "PLATFORM_ADMIN", "CUSTOMER_SUPPORT", "FIELD_SUPERVISOR"] } } }, select: { telegramChatId: true } }),
-      s.groupIds.length ? prisma.nmsTelegramChat.findMany({ where: { organizationId, id: { in: s.groupIds } }, select: { chatId: true } }) : [],
-    ]);
+  if (telegramConfig()) {
     const where = r.nearestMeters == null ? "no location given" : `${r.nearestMeters} m from the nearest FAT`;
     const html = [`🆕 <b>New connection request #${r.id}</b>`, `${escapeTelegram(r.name)} · ${escapeTelegram(r.phone)}`, escapeTelegram(r.address),
       `${r.plan ? `Plan: ${escapeTelegram(r.plan.name)} · ` : ""}${where}`, r.message ? `“${escapeTelegram(r.message.slice(0, 300))}”` : null,
       appUrl ? `<a href="${escapeTelegram(appUrl.replace(/\/$/, ""))}/?open=requests">Open requests</a>` : null].filter(Boolean).join("\n");
-    for (const chat of new Set([...people.map((p) => p.telegramChatId!), ...groups.map((g) => g.chatId)])) {
-      await sendTelegramMessage(config, chat, html).catch((e) => console.error("[requests] Telegram failed:", e instanceof Error ? e.message : e));
-    }
+    await tellStaff(organizationId, readRequestSettings(r.organization.settings), html);
   }
   const smtp = smtpConfig();
   if (r.email && smtp) {
@@ -145,11 +146,64 @@ export async function announceRequest(organizationId: string, id: bigint, appUrl
   }
 }
 
+/** Telegram to administrators, support and supervisors who connected it, and the chosen groups. */
+async function tellStaff(organizationId: string, s: RequestSettings, html: string) {
+  const config = telegramConfig();
+  if (!config) return;
+  const [people, groups] = await Promise.all([
+    prisma.nmsAlertPreference.findMany({ where: { organizationId, telegram: true, telegramChatId: { not: null }, user: { isActive: true, role: { in: ["ORG_ADMIN", "PLATFORM_ADMIN", "CUSTOMER_SUPPORT", "FIELD_SUPERVISOR"] } } }, select: { telegramChatId: true } }),
+    s.groupIds.length ? prisma.nmsTelegramChat.findMany({ where: { organizationId, id: { in: s.groupIds } }, select: { chatId: true } }) : [],
+  ]);
+  for (const chat of new Set([...people.map((p) => p.telegramChatId!), ...groups.map((g) => g.chatId)])) {
+    await sendTelegramMessage(config, chat, html).catch((e) => console.error("[requests] Telegram failed:", e instanceof Error ? e.message : e));
+  }
+}
+
+// ── Payment before installation (§6) ────────────────────────────────────────
+
+/** What is still owed on a request that was asked to pay. The fee is already in the wallet as a charge. */
+export async function paymentState(r: { customerId: string | null; feeKobo: number | null; amountDueKobo: number | null; paymentRequestedAt: Date | null; paidAt: Date | null }) {
+  if (!r.paymentRequestedAt || !r.customerId || r.amountDueKobo == null) return null;
+  const balance = await balanceOf(r.customerId);
+  // The fee was charged when payment was asked for, so the wallet must still cover the first month (if asked).
+  const needed = r.amountDueKobo - (r.feeKobo ?? 0);
+  const outstanding = r.paidAt ? 0 : Math.max(0, needed - balance);
+  return { dueKobo: r.amountDueKobo, feeKobo: r.feeKobo ?? 0, balanceKobo: balance, outstandingKobo: outstanding, paid: !!r.paidAt || outstanding === 0 };
+}
+
+/**
+ * Mark requests paid once the wallet covers what was asked (Paystack, bank transfer
+ * or office payment all land in the wallet). billing-worker calls this every minute;
+ * staff are told on Telegram so they can schedule the installation.
+ */
+export async function checkPaidRequests(organizationId?: string, appUrl = process.env.APP_URL?.trim() || null) {
+  const waiting = await prisma.serviceRequest.findMany({ where: { ...(organizationId ? { organizationId } : {}), paymentRequestedAt: { not: null }, paidAt: null, stage: { in: OPEN_STAGES } },
+    include: { organization: { select: { settings: true } } }, take: 200 });
+  let paid = 0;
+  for (const r of waiting) {
+    const st = await paymentState(r);
+    if (!st || st.outstandingKobo > 0) continue;
+    const marked = await prisma.serviceRequest.updateMany({ where: { id: r.id, paidAt: null }, data: { paidAt: new Date() } });
+    if (!marked.count) continue;
+    paid++;
+    await prisma.serviceRequestEvent.create({ data: { organizationId: r.organizationId, requestId: r.id, kind: "PAID", note: `Paid ${naira(r.amountDueKobo ?? 0)}: ready to schedule the installation` } });
+    await tellStaff(r.organizationId, readRequestSettings(r.organization.settings), [`💰 <b>Request #${r.id} is paid</b>`, `${escapeTelegram(r.name)} · ${escapeTelegram(r.address)}`, "Ready to schedule the installation.",
+      appUrl ? `<a href="${escapeTelegram(appUrl.replace(/\/$/, ""))}/?open=requests">Open requests</a>` : null].filter(Boolean).join("\n"));
+  }
+  return paid;
+}
+
 // ── Working a request ───────────────────────────────────────────────────────
 
 const when = z.string().datetime({ offset: true }).nullable().optional();
 export const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("assign"), ownerId: z.string().uuid().nullable().optional(), surveyorId: z.string().uuid().nullable().optional(), surveyAt: when, installerId: z.string().uuid().nullable().optional(), installAt: when }),
+  z.object({ action: z.literal("assign"), ownerId: z.string().uuid().nullable().optional(), surveyorId: z.string().uuid().nullable().optional(), surveyAt: when, installerId: z.string().uuid().nullable().optional(), installAt: when,
+    /** Schedule the installation although payment has not arrived (recorded with the reason). */
+    unpaidReason: z.string().trim().min(3).max(300).optional() }),
+  z.object({ action: z.literal("charge"), planId: z.string().uuid().optional(), feeKobo: z.number().int().min(0).max(100_000_000).optional() }),
+  z.object({ action: z.literal("paylink") }),
+  z.object({ action: z.literal("bankaccount") }),
+  z.object({ action: z.literal("payment"), amountKobo: z.number().int().min(100).max(100_000_000), method: z.enum(["CASH", "TRANSFER", "POS", "OTHER"]), reference: z.string().trim().min(2).max(60).optional() }),
   z.object({ action: z.literal("survey"), result: z.enum(["FEASIBLE", "NOT_FEASIBLE"]), notes: z.string().trim().max(2000).optional(), dropMeters: z.number().int().min(0).max(20000).nullable().optional(), fatId: z.string().uuid().nullable().optional(), portNumber: z.number().int().min(1).max(256).nullable().optional() }),
   z.object({ action: z.literal("port"), fatId: z.string().uuid(), portNumber: z.number().int().min(1).max(256) }),
   z.object({ action: z.literal("login"), accountRef: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9._@-]+$/, "Use letters, digits, dot, dash, @ or underscore.").optional(), planId: z.string().uuid().optional(), nasId: z.string().uuid().nullable().optional() }),
@@ -164,8 +218,22 @@ type Actor = { id: string; organizationId: string; role: string };
 
 const ENGINEER_ACTIONS: Record<string, "surveyor" | "installer" | "either"> = { survey: "surveyor", port: "either", login: "installer", installed: "installer", note: "either" };
 
-/** Carry out one action. Returns the generated PPPoE password once for "login". */
-export async function act(actor: Actor, id: bigint, input: RequestAction): Promise<{ password?: string; username?: string }> {
+/** The request's customer record, created the first time it is needed (asking for payment, or the login). */
+async function ensureCustomer(tx: Prisma.TransactionClient, actor: Actor, r: { id: bigint; customerId: string | null; reservationId: string | null; name: string; phone: string; email: string | null; address: string; latitude: number | null; longitude: number | null; whatsappOptIn: boolean }, prefix: string, accountRef?: string) {
+  if (r.customerId) return r.customerId;
+  const ref = accountRef ?? await nextAccountRef(actor.organizationId, prefix);
+  if (await tx.customer.findFirst({ where: { organizationId: actor.organizationId, accountRef: ref } })) throw new RequestError(`Account number ${ref} is taken.`, 409);
+  const customer = await tx.customer.create({ data: { organizationId: actor.organizationId, accountRef: ref, name: r.name, phone: r.phone, email: r.email, address: r.address, latitude: r.latitude, longitude: r.longitude, whatsappOptIn: r.whatsappOptIn } });
+  await tx.serviceRequest.update({ where: { id: r.id }, data: { customerId: customer.id } });
+  if (r.reservationId) await tx.portReservation.updateMany({ where: { id: r.reservationId }, data: { customerId: customer.id } });
+  await tx.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: r.id, actorId: actor.id, kind: "CUSTOMER", note: `Customer ${ref} created` } });
+  return customer.id;
+}
+
+export type ActResult = { password?: string; username?: string; link?: string; account?: { bankName: string | null; accountNumber: string | null; accountName: string | null } };
+
+/** Carry out one action. Returns the PPPoE password once for "login", the Paystack link for "paylink", the account for "bankaccount". */
+export async function act(actor: Actor, id: bigint, input: RequestAction): Promise<ActResult> {
   const r = await prisma.serviceRequest.findFirst({ where: { id, organizationId: actor.organizationId } });
   if (!r) throw new RequestError("Request not found.", 404);
   if (!isRequestManager(actor.role)) {
@@ -190,6 +258,18 @@ export async function act(actor: Actor, id: bigint, input: RequestAction): Promi
       if (input.surveyAt !== undefined) data.surveyAt = input.surveyAt ? new Date(input.surveyAt) : null;
       if (input.installerId !== undefined) data.installer = input.installerId ? { connect: { id: input.installerId } } : { disconnect: true };
       if (input.installAt !== undefined) data.installAt = input.installAt ? new Date(input.installAt) : null;
+      // Payment before installation: no installer until the customer has paid, or a manager says why not.
+      let unpaidNote: string | null = null;
+      if (input.installerId && input.installerId !== r.installerId) {
+        const org = await prisma.organization.findUniqueOrThrow({ where: { id: actor.organizationId }, select: { settings: true } });
+        if (readRequestSettings(org.settings).payBeforeInstall) {
+          const st = await paymentState(r);
+          if (!st?.paid) {
+            if (!input.unpaidReason) throw new RequestError(st ? `Waiting for payment: ${naira(st.outstandingKobo)} still to pay. Give a reason to schedule anyway.` : "Ask the customer to pay first (Payment), or give a reason to schedule without payment.", 409);
+            unpaidNote = input.unpaidReason;
+          }
+        }
+      }
       let to: Stage = stage;
       if (input.installerId && r.surveyResult !== "NOT_FEASIBLE") to = "INSTALL";
       else if (input.surveyorId && stage === "NEW") to = "SURVEY";
@@ -199,7 +279,7 @@ export async function act(actor: Actor, id: bigint, input: RequestAction): Promi
         const n = (uid?: string | null) => names.find((x) => x.id === uid)?.displayName ?? "nobody";
         const parts = [input.ownerId !== undefined ? `follow-up: ${n(input.ownerId)}` : null, input.surveyorId !== undefined ? `survey: ${n(input.surveyorId)}${input.surveyAt ? ` on ${new Date(input.surveyAt).toISOString().slice(0, 16).replace("T", " ")}` : ""}` : null,
           input.installerId !== undefined ? `installation: ${n(input.installerId)}${input.installAt ? ` on ${new Date(input.installAt).toISOString().slice(0, 16).replace("T", " ")}` : ""}` : null].filter(Boolean).join("; ");
-        await event(tx, "ASSIGNED", { fromStage: stage, toStage: to, note: parts });
+        await event(tx, "ASSIGNED", { fromStage: stage, toStage: to, note: `${parts}${unpaidNote ? ` · scheduled before payment: ${unpaidNote}` : ""}` });
       });
       return {};
     }
@@ -222,6 +302,55 @@ export async function act(actor: Actor, id: bigint, input: RequestAction): Promi
       return {};
     }
     case "login": return createLogin(actor, r, input);
+    case "charge": {
+      if (!open || r.surveyResult === "NOT_FEASIBLE") throw new RequestError("Payment can only be asked for on an open, feasible request.");
+      if (r.paymentRequestedAt) throw new RequestError("Payment has already been asked for.");
+      const org = await prisma.organization.findUniqueOrThrow({ where: { id: actor.organizationId }, select: { settings: true } });
+      const s = readRequestSettings(org.settings);
+      const planId = input.planId ?? r.planId;
+      const plan = planId ? await prisma.billingPlan.findFirst({ where: { id: planId, organizationId: actor.organizationId, active: true } }) : null;
+      if (s.firstMonthUpfront && !plan) throw new RequestError("Choose the plan first: the first month is asked for with the fee.");
+      const fee = input.feeKobo ?? s.installFeeKobo;
+      const month = s.firstMonthUpfront && plan ? chargeFor(plan) : 0;
+      const parts = [fee ? `installation ${naira(fee)}` : null, month ? `first month ${naira(month)}` : null].filter(Boolean).join(" + ");
+      await prisma.$transaction(async (tx) => {
+        const customerId = await ensureCustomer(tx, actor, r, s.accountPrefix);
+        if (fee > 0) await tx.ledgerEntry.create({ data: { organizationId: actor.organizationId, customerId, kind: "FEE", amountKobo: -fee, reference: `FEE-REQ-${r.id}`, description: `Installation fee (request #${r.id})`, actorId: actor.id } });
+        await tx.serviceRequest.update({ where: { id }, data: { feeKobo: fee, amountDueKobo: fee + month, paymentRequestedAt: new Date(), ...(plan ? { planId: plan.id } : {}) } });
+        await event(tx, "PAYMENT", { note: `Payment asked: ${naira(fee + month)}${parts ? ` (${parts})` : ""}` });
+      });
+      await checkPaidRequests(actor.organizationId);
+      return {};
+    }
+    case "paylink":
+    case "bankaccount": {
+      if (!r.customerId || !r.paymentRequestedAt) throw new RequestError("Ask for payment first.");
+      try {
+        if (input.action === "bankaccount") {
+          const account = await dedicatedAccount(actor.organizationId, r.customerId);
+          await prisma.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: id, actorId: actor.id, kind: "PAYMENT", note: `Bank account for transfers: ${[account.bankName, account.accountNumber].filter(Boolean).join(" ") || "being assigned"}` } });
+          return { account };
+        }
+        const st = await paymentState(r);
+        if (st?.paid) throw new RequestError("Already paid.");
+        const link = await paymentLink(actor.organizationId, r.customerId, { amountKobo: Math.max(10_000, st?.outstandingKobo ?? 0) });
+        await prisma.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: id, actorId: actor.id, kind: "PAYMENT", note: `Paystack link for ${naira(link.amountKobo)} made` } });
+        return { link: link.url };
+      } catch (e) {
+        if (e instanceof PaystackActionError) throw new RequestError(e.message, e.status);
+        throw e;
+      }
+    }
+    case "payment": {
+      if (!r.customerId || !r.paymentRequestedAt) throw new RequestError("Ask for payment first.");
+      if (!isRequestManager(actor.role)) throw new RequestError("Only support, supervisors and administrators record payments.", 403);
+      try {
+        await recordPayment({ organizationId: actor.organizationId, customerId: r.customerId, amountKobo: input.amountKobo, method: input.method, reference: input.reference ?? `REQ-${r.id}-${Date.now().toString(36).toUpperCase()}`, note: `request #${r.id}`, actorId: actor.id });
+      } catch (e) { throw new RequestError(e instanceof Error ? e.message : "Unable to record the payment.", 409); }
+      await prisma.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: id, actorId: actor.id, kind: "PAYMENT", note: `${naira(input.amountKobo)} received (${input.method.toLowerCase()})` } });
+      await checkPaidRequests(actor.organizationId);
+      return {};
+    }
     case "installed": return completeInstall(actor, r, input);
     case "lost": {
       if (!open) throw new RequestError("This request is already closed.");
@@ -318,19 +447,19 @@ async function createLogin(actor: Actor, r: Awaited<ReturnType<typeof prisma.ser
   const routers = await prisma.radiusNas.findMany({ where: { organizationId: actor.organizationId }, select: { id: true } });
   const nasId = input.nasId !== undefined ? input.nasId : routers.length === 1 ? routers[0].id : null;
   if (nasId && !routers.some((x) => x.id === nasId)) throw new RequestError("Router not found.", 404);
-  const accountRef = input.accountRef ?? await nextAccountRef(actor.organizationId, readRequestSettings(org.settings).accountPrefix);
-  if (await prisma.customer.findFirst({ where: { organizationId: actor.organizationId, accountRef } })) throw new RequestError(`Account number ${accountRef} is taken.`, 409);
+  const existing = r.customerId ? await prisma.customer.findUniqueOrThrow({ where: { id: r.customerId }, select: { accountRef: true } }) : null;
+  const accountRef = existing?.accountRef ?? input.accountRef ?? await nextAccountRef(actor.organizationId, readRequestSettings(org.settings).accountPrefix);
+  if (!existing && await prisma.customer.findFirst({ where: { organizationId: actor.organizationId, accountRef } })) throw new RequestError(`Account number ${accountRef} is taken.`, 409);
   const username = usernameFor(accountRef);
   if (await prisma.subscription.findUnique({ where: { username } })) throw new RequestError(`The PPPoE user name ${username} is taken. Choose another account number.`, 409);
   const { password, hash } = newPassword();
   await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.create({ data: { organizationId: actor.organizationId, accountRef, name: r.name, phone: r.phone, email: r.email, address: r.address, latitude: r.latitude, longitude: r.longitude, whatsappOptIn: r.whatsappOptIn } });
+    const customer = { id: await ensureCustomer(tx, actor, r, readRequestSettings(org.settings).accountPrefix, accountRef) };
     const sub = await tx.subscription.create({ data: { organizationId: actor.organizationId, customerId: customer.id, planId: plan.id, accessType: "PPPOE", username, ntHash: hash, nasId, status: "PENDING", notes: `From request #${r.id}` }, select: { id: true } });
     await recordEvent(tx, actor, sub.id, "CREATED", { toStatus: "PENDING", reason: `Request #${r.id}` });
     await enqueue(tx, actor.organizationId, sub.id, actionsFor(null, { accessType: "PPPOE", status: "PENDING", planId: plan.id, staticIp: null }), null);
-    await tx.serviceRequest.update({ where: { id: r.id }, data: { customerId: customer.id, subscriptionId: sub.id, planId: plan.id } });
-    if (r.reservationId) await tx.portReservation.updateMany({ where: { id: r.reservationId }, data: { customerId: customer.id } });
-    await tx.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: r.id, actorId: actor.id, kind: "LOGIN", note: `Customer ${accountRef} and PPPoE login ${username} created (${plan.name}, awaiting payment)` } });
+    await tx.serviceRequest.update({ where: { id: r.id }, data: { subscriptionId: sub.id, planId: plan.id } });
+    await tx.serviceRequestEvent.create({ data: { organizationId: actor.organizationId, requestId: r.id, actorId: actor.id, kind: "LOGIN", note: `PPPoE login ${username} created for ${accountRef} (${plan.name}; starts when the first month is paid)` } });
     await tx.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: AUDIT.SUBSCRIPTION_CREATED, entityType: "Subscription", entityId: sub.id,
       details: { label: `${accountRef} · ${r.name}: ${plan.name} (${username}) added from request #${r.id}`, status: "PENDING" } } });
   });

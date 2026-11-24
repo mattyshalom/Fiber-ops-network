@@ -81,6 +81,38 @@ account number; "paid already" starts it active.
 
 ## 5. Not yet
 
-- No installation fee: charge it at the office or as a wallet adjustment for now.
 - The welcome and thank-you messages go by e-mail only (no WhatsApp template yet).
 - Field engineers use this screen; installations do not appear in the Department portal.
+
+## 6. Payment before installation (2026-11-24)
+
+Settings (Connection requests → Sign-up page; administrators): **installation fee** (₦, default 0),
+**ask for the first month with the fee** (default on), **schedule installations only after payment**
+(default off). Migration `20261126120000_request_payment`: wallet entry kind `FEE`, and on the
+request `feeKobo`, `amountDueKobo`, `paymentRequestedAt`, `paidAt`.
+
+- **Ask for payment** (support, supervisors, administrators; any open, feasible request): creates the
+  customer and wallet now (account number as usual), charges the fee to the wallet (`FEE`, reference
+  `FEE-REQ-<request>`, once), and records what is asked: fee + first month (the plan's price). The
+  fee can be changed for this customer before asking.
+- **How the customer pays** — all of it lands in the customer's wallet:
+  **Paystack payment link** for what is still owed (needs their e-mail and Paystack set up),
+  **bank account for transfer** (their own dedicated Paystack account; transfers are credited by
+  themselves), or **record payment** at the office (cash, transfer, POS, other).
+- **Paid** = the wallet covers what was asked (the fee was already taken from it). Office payments
+  are checked at once; Paystack and transfers by billing-worker every minute. The request is marked
+  paid, it shows in the list, and staff are told on Telegram ("Request #N is paid: ready to schedule
+  the installation").
+- **Schedule only after payment**: choosing an installer is refused until paid ("Waiting for
+  payment: ₦37,800 still to pay"), unless a manager gives a reason, which is kept in the history.
+- **After installation** the first month in the wallet renews the service at once (live billing):
+  the customer is online the same day with no further step.
+- Fees appear in the revenue report ("Installation fees charged", CSV) and as a receipt on the
+  customer page.
+
+**Tested** (`requests.test.ts`): not asked → no installer and no payment link; asked once; fee in the
+wallet; Paystack not set up is said plainly; refused until paid with the amount; part payments; paid
+noticed (office at once, other channels by the worker, once); installer then allowed; the same
+customer reused for the login; installed in live billing → active, wallet back to zero; a manager
+schedules before payment with the reason recorded.
+

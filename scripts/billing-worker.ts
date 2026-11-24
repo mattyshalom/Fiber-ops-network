@@ -9,6 +9,7 @@
 import { sendDueDigests } from "@/lib/billing/digest";
 import { runDue } from "@/lib/billing/enforce";
 import { deliverOutageNotices, planOutageNotices } from "@/lib/billing/outage";
+import { checkPaidRequests } from "@/lib/billing/requests";
 import { sendPendingNotices } from "@/lib/billing/notices";
 import { reconcilePaystack } from "@/lib/billing/paystack-credit";
 import { runAllDue } from "@/lib/billing/run";
@@ -57,6 +58,8 @@ async function main() {
         lastOutagePlan = Date.now();
         const queued = await planOutageNotices();
         if (queued) console.log(`[billing] ${queued} outage notice(s) queued.`);
+        const paid = await checkPaidRequests();
+        if (paid) console.log(`[billing] ${paid} connection request(s) paid.`);
       }
       const outage = await deliverOutageNotices();
       if (outage.pending) console.log(`[billing] ${outage.pending} outage notice(s), ${outage.sent} sent.`);

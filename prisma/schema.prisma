@@ -1961,6 +1961,8 @@ enum LedgerKind {
   RENEWAL
   ADJUSTMENT
   REFUND
+  /// One-off charges such as installation (docs/p10-requests.md §6).
+  FEE
 }
 
 /// A customer's wallet (docs/p9-billing.md §4): append-only, in kobo. Credits are
@@ -2167,56 +2169,61 @@ model OutageNotice {
 /// A request for a new connection (docs/p10-requests.md): from the public sign-up
 /// page or entered by staff, through survey and installation to a subscriber.
 model ServiceRequest {
-  id             BigInt                @id @default(autoincrement())
-  organizationId String                @db.Uuid
+  id                 BigInt                @id @default(autoincrement())
+  organizationId     String                @db.Uuid
   /// WEB (sign-up page) / STAFF
-  source         String                @default("WEB")
+  source             String                @default("WEB")
   /// NEW / SURVEY / INSTALL / DONE / LOST
-  stage          String                @default("NEW")
-  stageChangedAt DateTime              @default(now())
-  name           String
-  phone          String
-  email          String?
-  address        String
-  latitude       Float?
-  longitude      Float?
-  whatsappOptIn  Boolean               @default(false)
-  planId         String?               @db.Uuid
+  stage              String                @default("NEW")
+  stageChangedAt     DateTime              @default(now())
+  name               String
+  phone              String
+  email              String?
+  address            String
+  latitude           Float?
+  longitude          Float?
+  whatsappOptIn      Boolean               @default(false)
+  planId             String?               @db.Uuid
   /// What the customer wrote.
-  message        String?               @db.Text
+  message            String?               @db.Text
   /// Coverage when the location was given: nearest FAT and the straight-line distance.
-  nearestFatId   String?               @db.Uuid
-  nearestMeters  Int?
+  nearestFatId       String?               @db.Uuid
+  nearestMeters      Int?
   /// Staff member following it up.
-  ownerId        String?               @db.Uuid
-  surveyorId     String?               @db.Uuid
-  surveyAt       DateTime?
+  ownerId            String?               @db.Uuid
+  surveyorId         String?               @db.Uuid
+  surveyAt           DateTime?
   /// FEASIBLE / NOT_FEASIBLE
-  surveyResult   String?
-  surveyNotes    String?               @db.Text
-  dropMeters     Int?
-  fatId          String?               @db.Uuid
-  portNumber     Int?
-  reservationId  String?               @db.Uuid
-  installerId    String?               @db.Uuid
-  installAt      DateTime?
-  installedAt    DateTime?
-  ontSerial      String?
-  customerId     String?               @db.Uuid
-  subscriptionId String?               @unique @db.Uuid
-  lostReason     String?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  plan           BillingPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
-  nearestFat     Asset?                @relation("ServiceRequestNearestFat", fields: [nearestFatId], references: [id], onDelete: SetNull)
-  fat            Asset?                @relation("ServiceRequestFat", fields: [fatId], references: [id], onDelete: SetNull)
-  owner          User?                 @relation("ServiceRequestOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  surveyor       User?                 @relation("ServiceRequestSurveyor", fields: [surveyorId], references: [id], onDelete: SetNull)
-  installer      User?                 @relation("ServiceRequestInstaller", fields: [installerId], references: [id], onDelete: SetNull)
-  customer       Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  subscription   Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
-  events         ServiceRequestEvent[]
+  surveyResult       String?
+  surveyNotes        String?               @db.Text
+  dropMeters         Int?
+  fatId              String?               @db.Uuid
+  portNumber         Int?
+  reservationId      String?               @db.Uuid
+  installerId        String?               @db.Uuid
+  installAt          DateTime?
+  installedAt        DateTime?
+  ontSerial          String?
+  customerId         String?               @db.Uuid
+  subscriptionId     String?               @unique @db.Uuid
+  /// Payment before installation (§6): the installation fee charged to the wallet, and fee + first month asked for.
+  feeKobo            Int?
+  amountDueKobo      Int?
+  paymentRequestedAt DateTime?
+  paidAt             DateTime?
+  lostReason         String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  organization       Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan               BillingPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  nearestFat         Asset?                @relation("ServiceRequestNearestFat", fields: [nearestFatId], references: [id], onDelete: SetNull)
+  fat                Asset?                @relation("ServiceRequestFat", fields: [fatId], references: [id], onDelete: SetNull)
+  owner              User?                 @relation("ServiceRequestOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  surveyor           User?                 @relation("ServiceRequestSurveyor", fields: [surveyorId], references: [id], onDelete: SetNull)
+  installer          User?                 @relation("ServiceRequestInstaller", fields: [installerId], references: [id], onDelete: SetNull)
+  customer           Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  subscription       Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  events             ServiceRequestEvent[]
 
   @@index([organizationId, stage, createdAt])
   @@index([surveyorId, stage])

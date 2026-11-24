@@ -12,7 +12,7 @@ type Report = {
   month: string; live: boolean;
   billed: { kobo: number; count: number };
   received: { kobo: number; count: number; byMethod: Array<{ method: string; kobo: number; count: number }> };
-  adjustmentsKobo: number; collectionRate: number | null; arpuKobo: number | null;
+  fees: { kobo: number; count: number }; adjustmentsKobo: number; collectionRate: number | null; arpuKobo: number | null;
   subscribers: { added: number; terminated: number; suspended: number; reconnected: number; live: number; grace: number; suspendedNow: number };
   byPlan: Array<{ plan: string; renewals: number; kobo: number; liveNow: number }>;
   byRouter: Array<{ router: string; renewals: number; kobo: number }>;
@@ -80,6 +80,7 @@ export function BillingReports() {
           </dl>
           <h3 className="bill-h3">Payments by method</h3>
           {r.received.byMethod.length ? <table className="data-table bill-table"><tbody>{r.received.byMethod.map((m) => <tr key={m.method}><td>{METHOD[m.method] ?? m.method}</td><td className="num">{m.count}</td><td className="num">{naira(m.kobo)}</td></tr>)}</tbody></table> : <p className="nms-sub">No payments this month.</p>}
+          {r.fees.count > 0 && <p className="nms-sub">Installation fees charged: {naira(r.fees.kobo)} ({r.fees.count})</p>}
           {r.adjustmentsKobo !== 0 && <p className="nms-sub">Adjustments, refunds and opening balances: {naira(r.adjustmentsKobo)}</p>}
         </div>
       </div>

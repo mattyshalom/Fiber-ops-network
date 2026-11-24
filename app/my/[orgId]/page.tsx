@@ -83,7 +83,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
         <h2 className="my-h2">Payments and renewals</h2>
         {!d.entries.length ? <p className="my-sub">Nothing yet.</p> : <div className="my-scroll"><table className="my-table"><thead><tr><th>Date</th><th>What</th><th>Amount</th><th></th></tr></thead>
           <tbody>{d.entries.map((e) => <tr key={e.id}><td>{new Date(e.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: TZ })}</td><td>{e.description}</td><td className={e.amountKobo > 0 ? "my-in" : ""}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td>
-            <td>{(e.kind === "PAYMENT" || e.kind === "RENEWAL") && <Link href={`/my/${orgId}/receipt/${e.id}`}>Receipt</Link>}</td></tr>)}</tbody></table></div>}
+            <td>{(e.kind === "PAYMENT" || e.kind === "RENEWAL" || e.kind === "FEE") && <Link href={`/my/${orgId}/receipt/${e.id}`}>Receipt</Link>}</td></tr>)}</tbody></table></div>}
       </>}
 
       <footer className="usage-foot">{d.org.supportPhone || d.org.supportEmail ? <>Help: {d.org.supportPhone}{d.org.supportPhone && d.org.supportEmail ? " · " : ""}{d.org.supportEmail} · </> : null}<Link href="?tab=support">Ask for help</Link></footer>

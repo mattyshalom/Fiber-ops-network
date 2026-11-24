@@ -2741,3 +2741,6 @@ div.bill-tile { cursor: default; }
 @media (max-width: 1000px) { .req-layout { grid-template-columns: minmax(0, 1fr); } }
 .join-card h1 { font-size: 1.7em; color: var(--text-strong); }
 .req-box > .soft-button, .req-box > .primary-button { justify-self: start; }
+.req-sum { line-height: 1.5; }
+.req-sum strong { color: var(--text-strong); font-size: 10px; }
+.req-box > strong .bill-status { margin-left: 6px; }

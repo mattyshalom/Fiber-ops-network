@@ -198,7 +198,8 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
     const claimed = await prisma.$executeRaw`INSERT INTO "NmsWorkerState" (key, value, "updatedAt") VALUES (${key}, ${today}, now())
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now() WHERE "NmsWorkerState".value < EXCLUDED.value`;
     if (!claimed) continue;
-    const r = await sendDigest(org.id, { now, send });
+    // One organization's failure must not stop the others' summaries.
+    const r = await sendDigest(org.id, { now, send }).catch((e: unknown) => ({ sent: 0, failed: 0, recipients: 0, error: e instanceof Error ? e.message : "failed" }));
     results.push({ organizationId: org.id, sent: r.sent, error: r.error });
   }
   // On the 1st (local), after the daily time: last month's revenue, once.
@@ -212,7 +213,7 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
       const claimed = await prisma.$executeRaw`INSERT INTO "NmsWorkerState" (key, value, "updatedAt") VALUES (${key}, ${last.label}, now())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now() WHERE "NmsWorkerState".value < EXCLUDED.value`;
       if (!claimed) continue;
-      const r = await sendMonthly(org.id, last.year, last.month, { send });
+      const r = await sendMonthly(org.id, last.year, last.month, { send }).catch((e: unknown) => ({ sent: 0, error: e instanceof Error ? e.message : "failed" }));
       results.push({ organizationId: org.id, sent: r.sent, error: r.error, monthly: true } as (typeof results)[number]);
     }
   }

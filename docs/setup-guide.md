@@ -569,15 +569,17 @@ New customers ask for a connection on a public page. The request then moves thro
 1. Open **Connection requests** → **Sign-up page**.
 2. Tick **Take requests from the sign-up page**. Check the coverage distance (250 m) and the account-number prefix (for example `TN` gives `TN-00001`).
 3. Press **Save**, then **Copy** the link and put it on your website, WhatsApp status and flyers.
+4. Optional: set the **installation fee**, keep **Ask for the first month with the fee** ticked, and tick **Schedule installations only after payment** if engineers should only go out to customers who have paid.
 
 ### Steps: work a request
 1. A new request arrives on Telegram (for administrators, support and supervisors who connected Telegram) and under **Connection requests** → **New**.
 2. Call the customer. Under **Who does what**, choose who surveys and when, then **Save**. To skip the survey, choose the installer straight away.
 3. The engineer records the **Survey result**: feasible or not, the drop length, and the FAT and port. The port is held for 30 days.
-4. Choose the installer and date.
-5. At the installation, the installer presses **Create account and PPPoE login** and types the user name and password (shown once) into the customer's router.
-6. The installer enters the ONT serial and presses **Installed**. The port is recorded for the customer.
-7. The service starts as soon as the first month is paid (payment link, bank account or office payment). If the customer already paid, support can tick **Paid already** at step 6.
+4. Under **Payment**, press **Ask for payment** (installation fee + first month). Send the customer the **Paystack payment link**, give them their **bank account for transfer**, or **record payment** when they pay at the office. When the money arrives, the request shows **Paid** and staff are told on Telegram.
+5. Choose the installer and date. (With "only after payment" on, this waits for payment unless you give a reason.)
+6. At the installation, the installer presses **Create account and PPPoE login** and types the user name and password (shown once) into the customer's router.
+7. The installer enters the ONT serial and presses **Installed**. The port is recorded for the customer.
+8. The service starts as soon as the first month is paid (payment link, bank account or office payment). If the customer already paid, support can tick **Paid already** at step 7.
 
 ### Check it worked
 - Open the sign-up link on a phone, tap **use my location** near a FAT: it says the address is covered.

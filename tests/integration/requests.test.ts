@@ -105,7 +105,7 @@ describe("working a request", () => {
     expect((await prisma.fatPort.findUniqueOrThrow({ where: { fatId_number: { fatId: ids.fat, number: 3 } } })).customerId).toBe(sub.customerId);
     expect((await prisma.portReservation.findFirstOrThrow({ where: { fatId: ids.fat, portNumber: 3 } })).status).toBe("CONVERTED");
     expect((await prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe("PENDING");
-    expect(done.body.events.map((e) => e.kind)).toEqual(["INSTALLED", "LOGIN", "LOGIN", "ASSIGNED", "SURVEYED", "PORT", "ASSIGNED", "CREATED"]);
+    expect(done.body.events.map((e) => e.kind)).toEqual(["INSTALLED", "LOGIN", "LOGIN", "CUSTOMER", "ASSIGNED", "SURVEYED", "PORT", "ASSIGNED", "CREATED"]);
   });
 
   it("staff enter requests; lost releases the port; reopen; next account number", async () => {
@@ -122,5 +122,65 @@ describe("working a request", () => {
     expect(login.body.customer!.accountRef).toBe("TN-00002");
     const done = await readJson<Detail>(await step(r.body.id, { action: "installed", ontSerial: "ZTEG5555", paidUntil: "2026-12-31T22:59:59.000Z" }));
     expect(done.body.subscription!.status).toBe("ACTIVE");
+  });
+});
+
+describe("payment before installation", () => {
+  it("asks for the fee and first month, holds the installation until paid, then the service starts", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    expect((await putSettings(request("/x", { method: "PUT", body: { enabled: true, coverageMeters: 250, accountPrefix: "TN", groupIds: [], installFeeKobo: 1_500_000, firstMonthUpfront: true, payBeforeInstall: true } })))!.status).toBe(200);
+    await signInAs(a.users.CUSTOMER_SUPPORT);
+    const r = await readJson<{ id: string }>(await staffCreate(request("/api/requests", { method: "POST", body: { name: "Chi Eze", phone: "07011112222", address: "9 Market Street, Ikorodu", ...NEAR, planId: ids.plan } })));
+    const id = r.body.id;
+    // Not asked yet, not paid: no installer without a reason.
+    expect((await step(id, { action: "assign", installerId: a.users.ENGINEER.id }))!.status).toBe(409);
+    expect((await step(id, { action: "paylink" }))!.status).toBe(400);
+    type Pay = Detail & { payment: { dueKobo: number; outstandingKobo: number; paid: boolean; balanceKobo: number } | null; link?: string };
+    const asked = await readJson<Pay>(await step(id, { action: "charge" }));
+    expect(asked.body.payment).toEqual({ dueKobo: 3_780_000, feeKobo: 1_500_000, balanceKobo: -1_500_000, outstandingKobo: 3_780_000, paid: false });
+    expect(asked.body.customer!.accountRef).toBe("TN-00003");
+    expect((await step(id, { action: "charge" }))!.status).toBe(400); // once
+    const fee = await prisma.ledgerEntry.findFirstOrThrow({ where: { reference: `FEE-REQ-${id}` } });
+    expect(fee).toMatchObject({ kind: "FEE", amountKobo: -1_500_000 });
+    // Paystack is not set up for this organization.
+    expect((await readJson<{ error: string }>(await step(id, { action: "paylink" }))).body.error).toBe("Online payment is not set up yet.");
+    const waiting = await readJson<{ error: string }>(await step(id, { action: "assign", installerId: a.users.ENGINEER.id }));
+    expect(waiting.status).toBe(409);
+    expect(waiting.body.error).toBe("Waiting for payment: ₦37,800 still to pay. Give a reason to schedule anyway.");
+    // Part payment, then the rest: paid once the wallet covers it.
+    await step(id, { action: "payment", amountKobo: 2_000_000, method: "CASH" });
+    const paid = await readJson<Pay>(await step(id, { action: "payment", amountKobo: 1_780_000, method: "TRANSFER", reference: `TRF-${a.tag}` }));
+    expect(paid.body.payment).toMatchObject({ paid: true, outstandingKobo: 0, balanceKobo: 2_280_000 });
+    expect(paid.body.events.map((e) => e.kind)).toContain("PAID");
+    expect((await step(id, { action: "assign", installerId: a.users.ENGINEER.id }))!.status).toBe(200);
+    // Installed in live billing: the first month comes out of the wallet and the service is on.
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: a.id } });
+    await prisma.organization.update({ where: { id: a.id }, data: { settings: { ...(org.settings as object), billing: { mode: "LIVE" } } } });
+    await signInAs(a.users.ENGINEER);
+    const login = await readJson<Detail>(await step(id, { action: "login" }));
+    expect(login.body.customer!.accountRef).toBe("TN-00003");
+    expect(await prisma.customer.count({ where: { organizationId: a.id, name: "Chi Eze" } })).toBe(1);
+    await step(id, { action: "installed", ontSerial: "VSOL7777" });
+    const sub = await prisma.subscription.findUniqueOrThrow({ where: { username: "tn-00003" } });
+    expect(sub.status).toBe("ACTIVE");
+    const wallet = await prisma.ledgerEntry.aggregate({ where: { customerId: sub.customerId }, _sum: { amountKobo: true } });
+    expect(wallet._sum.amountKobo).toBe(0);
+  });
+
+  it("a manager can schedule before payment with a reason; payments from elsewhere are noticed", async () => {
+    await signInAs(a.users.FIELD_SUPERVISOR);
+    const r = await readJson<{ id: string }>(await staffCreate(request("/api/requests", { method: "POST", body: { name: "Dayo Bello", phone: "07033334444", address: "1 School Road, Ikorodu", planId: ids.plan } })));
+    await step(r.body.id, { action: "charge", feeKobo: 0 });
+    const d = await readJson<Detail & { events: Array<{ note: string | null }> }>(await step(r.body.id, { action: "assign", installerId: a.users.ENGINEER.id, unpaidReason: "Paying cash to the installer" }));
+    expect(d.status).toBe(200);
+    expect(d.body.events[0].note).toContain("scheduled before payment: Paying cash to the installer");
+    // A payment that arrives another way (Paystack webhook, bank transfer) is noticed by the worker.
+    const row = await prisma.serviceRequest.findUniqueOrThrow({ where: { id: BigInt(r.body.id) } });
+    const { recordPayment } = await import("@/lib/billing/ledger");
+    const { checkPaidRequests } = await import("@/lib/billing/requests");
+    await recordPayment({ organizationId: a.id, customerId: row.customerId!, amountKobo: 2_280_000, method: "PAYSTACK", reference: `PSTK-${a.tag}`, actorId: null });
+    expect(await checkPaidRequests(a.id)).toBe(1);
+    expect((await prisma.serviceRequest.findUniqueOrThrow({ where: { id: row.id } })).paidAt).not.toBeNull();
+    expect(await checkPaidRequests(a.id)).toBe(0);
   });
 });

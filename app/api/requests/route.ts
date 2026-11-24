@@ -5,7 +5,7 @@ import { requireRequests } from "@/lib/billing/requests-api";
 import { prisma } from "@/lib/prisma";
 
 const listSelect = {
-  id: true, source: true, stage: true, stageChangedAt: true, name: true, phone: true, address: true, nearestMeters: true, surveyResult: true, surveyAt: true, installAt: true, createdAt: true, lostReason: true,
+  id: true, source: true, stage: true, stageChangedAt: true, name: true, phone: true, address: true, nearestMeters: true, surveyResult: true, surveyAt: true, installAt: true, createdAt: true, lostReason: true, paymentRequestedAt: true, paidAt: true,
   plan: { select: { name: true } }, owner: { select: { displayName: true } }, surveyor: { select: { id: true, displayName: true } }, installer: { select: { id: true, displayName: true } },
 } satisfies Prisma.ServiceRequestSelect;
 

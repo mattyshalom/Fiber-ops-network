@@ -11,7 +11,7 @@ import { CheckCircle2, Copy, ExternalLink, KeyRound, LoaderCircle, Plus, Setting
  */
 
 type Stage = "NEW" | "SURVEY" | "INSTALL" | "DONE" | "LOST";
-type Row = { id: string; source: string; stage: Stage; stageChangedAt: string; name: string; phone: string; address: string; nearestMeters: number | null; surveyResult: string | null; surveyAt: string | null; installAt: string | null; createdAt: string; lostReason: string | null;
+type Row = { id: string; source: string; stage: Stage; stageChangedAt: string; name: string; phone: string; address: string; nearestMeters: number | null; surveyResult: string | null; surveyAt: string | null; installAt: string | null; createdAt: string; lostReason: string | null; paymentRequestedAt: string | null; paidAt: string | null;
   plan: { name: string } | null; owner: { displayName: string } | null; surveyor: { id: string; displayName: string } | null; installer: { id: string; displayName: string } | null };
 type Fat = { id: string; code: string; name: string; meters: number; capacity: number | null; used: number; reserved: number; free: number | null };
 type Detail = Row & { email: string | null; latitude: number | null; longitude: number | null; whatsappOptIn: boolean; message: string | null; surveyNotes: string | null; dropMeters: number | null; portNumber: number | null; ontSerial: string | null; installedAt: string | null;
@@ -19,12 +19,15 @@ type Detail = Row & { email: string | null; latitude: number | null; longitude: 
   customer: { id: string; accountRef: string } | null; subscription: { id: string; username: string | null; status: string; paidUntil: string | null } | null;
   events: Array<{ id: string; kind: string; fromStage: string | null; toStage: string | null; note: string | null; at: string; actor: { displayName: string } | null }>;
   nearby: Fat[]; coverageMeters: number; staff: Array<{ id: string; displayName: string; role: string }>; plans: Array<{ id: string; name: string; priceKobo: number }>; routers: Array<{ id: string; name: string }>;
-  manager: boolean; me: string; password?: string; username?: string };
+  manager: boolean; me: string; password?: string; username?: string; link?: string; account?: { bankName: string | null; accountNumber: string | null; accountName: string | null };
+  paymentRequestedAt: string | null; paidAt: string | null;
+  payment: { dueKobo: number; feeKobo: number; balanceKobo: number; outstandingKobo: number; paid: boolean } | null;
+  paymentSettings: { installFeeKobo: number; firstMonthUpfront: boolean; payBeforeInstall: boolean } };
 
 const STAGE: Record<Stage, { label: string; tone: string }> = { NEW: { label: "New", tone: "tone-none" }, SURVEY: { label: "Survey", tone: "tone-warn" }, INSTALL: { label: "Install", tone: "tone-warn" }, DONE: { label: "Connected", tone: "tone-ok" }, LOST: { label: "Lost", tone: "tone-bad" } };
 const LOST_REASONS = ["Not feasible", "No response", "Too expensive", "Chose another provider", "Duplicate", "Other"];
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
-const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
+const naira = (kobo: number) => `${kobo < 0 ? "−" : ""}₦${(Math.abs(kobo) / 100).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 /** datetime-local value ↔ ISO */
 const toLocalInput = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
@@ -75,7 +78,9 @@ export function RequestsWorkspace() {
             : <ul className="req-rows">{data.requests.map((r) => <li key={r.id}><button type="button" className={`req-row ${openId === r.id ? "selected" : ""}`} onClick={() => setOpenId(r.id)}>
               <span className="req-row-main"><strong>#{r.id} · {r.name}</strong><span>{r.address}</span>
                 <span className="nms-sub">{r.plan?.name ?? "No plan chosen"}{r.nearestMeters != null ? ` · ${r.nearestMeters} m from a FAT` : " · no location"}{r.surveyor ? ` · survey ${r.surveyor.displayName}${r.surveyAt ? ` ${when(r.surveyAt)}` : ""}` : ""}{r.installer ? ` · install ${r.installer.displayName}${r.installAt ? ` ${when(r.installAt)}` : ""}` : ""}</span></span>
-              <span className="req-row-side"><span className={`bill-status ${STAGE[r.stage].tone}`}>{STAGE[r.stage].label}</span><small className="nms-sub">{when(r.stageChangedAt)}</small></span>
+              <span className="req-row-side"><span className={`bill-status ${STAGE[r.stage].tone}`}>{STAGE[r.stage].label}</span>
+                {r.paymentRequestedAt && r.stage !== "DONE" && r.stage !== "LOST" && <span className={`bill-status ${r.paidAt ? "tone-ok" : "tone-none"}`}>{r.paidAt ? "Paid" : "Awaiting payment"}</span>}
+                <small className="nms-sub">{when(r.stageChangedAt)}</small></span>
             </button></li>)}</ul>}
       </section>
       {openId ? <RequestDetail key={openId} id={openId} onChanged={() => void load()} onClose={() => setOpenId(null)} /> : <section className="panel ops-panel req-detail req-empty"><UserPlus size={22} aria-hidden /><p>Choose a request to see it and move it on.</p></section>}
@@ -119,7 +124,7 @@ function NewRequest({ onDone, onCancel }: { onDone: (id: string) => void; onCanc
   </form>;
 }
 
-type SettingsView = { enabled: boolean; coverageMeters: number; accountPrefix: string; groupIds: string[]; groups: Array<{ id: string; title: string }>; organizationId: string; canEdit: boolean };
+type SettingsView = { enabled: boolean; coverageMeters: number; accountPrefix: string; groupIds: string[]; installFeeKobo: number; firstMonthUpfront: boolean; payBeforeInstall: boolean; groups: Array<{ id: string; title: string }>; organizationId: string; canEdit: boolean };
 function RequestSettings() {
   const [v, setV] = useState<SettingsView | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -129,7 +134,7 @@ function RequestSettings() {
   const link = typeof window !== "undefined" ? `${window.location.origin}/join/${v.organizationId}` : `/join/${v.organizationId}`;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setMsg(null);
-    try { const { enabled, coverageMeters, accountPrefix, groupIds } = v; await api("/api/requests/settings", { method: "PUT", body: JSON.stringify({ enabled, coverageMeters, accountPrefix, groupIds }) }); setMsg({ ok: true, text: enabled ? "Saved. The sign-up page is open." : "Saved. The sign-up page is closed." }); }
+    try { const { enabled, coverageMeters, accountPrefix, groupIds, installFeeKobo, firstMonthUpfront, payBeforeInstall } = v; await api("/api/requests/settings", { method: "PUT", body: JSON.stringify({ enabled, coverageMeters, accountPrefix, groupIds, installFeeKobo, firstMonthUpfront, payBeforeInstall }) }); setMsg({ ok: true, text: enabled ? "Saved. The sign-up page is open." : "Saved. The sign-up page is closed." }); }
     catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(false); }
   };
   return <form className="panel ops-panel bill-form" onSubmit={(e) => void save(e)}>
@@ -142,6 +147,11 @@ function RequestSettings() {
         <label className="bill-check"><input id="rs-enabled" type="checkbox" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} /> Take requests from the sign-up page</label>
         <label><span className="field-label">Covered within (m of a FAT with a free port)</span><input id="rs-cover" className="text-input" type="number" min={50} max={5000} value={v.coverageMeters} onChange={(e) => setV({ ...v, coverageMeters: Number(e.target.value) })} /></label>
         <label><span className="field-label">Account numbers</span><input id="rs-prefix" className="text-input" value={v.accountPrefix} onChange={(e) => setV({ ...v, accountPrefix: e.target.value.toUpperCase() })} /><small className="nms-sub">{v.accountPrefix}-00001, {v.accountPrefix}-00002, …</small></label>
+      </div>
+      <div className="bill-row">
+        <label><span className="field-label">Installation fee (₦)</span><input id="rs-fee" className="text-input" type="number" min={0} step={500} value={v.installFeeKobo / 100} onChange={(e) => setV({ ...v, installFeeKobo: Math.round(Number(e.target.value || 0) * 100) })} /></label>
+        <label className="bill-check"><input id="rs-month" type="checkbox" checked={v.firstMonthUpfront} onChange={(e) => setV({ ...v, firstMonthUpfront: e.target.checked })} /> Ask for the first month with the fee</label>
+        <label className="bill-check"><input id="rs-before" type="checkbox" checked={v.payBeforeInstall} onChange={(e) => setV({ ...v, payBeforeInstall: e.target.checked })} /> Schedule installations only after payment</label>
       </div>
       {v.groups.length > 0 && <div className="bill-days" role="group" aria-labelledby="rs-groups"><span className="field-label" id="rs-groups">Also tell these Telegram groups</span>
         {v.groups.map((g) => <label key={g.id} className="bill-check"><input type="checkbox" checked={v.groupIds.includes(g.id)} onChange={(e) => setV({ ...v, groupIds: e.target.checked ? [...v.groupIds, g.id] : v.groupIds.filter((x) => x !== g.id) })} /> {g.title}</label>)}</div>}
@@ -202,7 +212,8 @@ function RequestDetail({ id, onChanged, onClose }: { id: string; onChanged: () =
             <td>{open && canSurvey && <PortPicker fat={f} busy={!!busy} onHold={(port) => void run({ action: "port", fatId: f.id, portNumber: port }, "port")} />}</td></tr>)}</tbody></table></div>}
 
     {open && <div className="req-actions">
-      {d.manager && <Assign d={d} busy={busy} run={run} />}
+      {d.surveyResult !== "NOT_FEASIBLE" && <Payment key={`${d.paymentRequestedAt}-${d.payment?.outstandingKobo}`} d={d} busy={busy} run={run} canAct={d.manager} />}
+      {d.manager && <Assign key={`${d.payment?.paid}`} d={d} busy={busy} run={run} />}
       {(d.stage === "NEW" || d.stage === "SURVEY") && canSurvey && <Survey d={d} busy={busy} run={run} />}
       {d.stage === "INSTALL" && canInstall && <Install d={d} busy={busy} run={run} login={login} />}
       {d.manager && <Lost busy={busy} run={run} />}
@@ -225,10 +236,12 @@ function PortPicker({ fat, busy, onHold }: { fat: Fat; busy: boolean; onHold: (p
 }
 
 function Assign({ d, busy, run }: { d: Detail; busy: string; run: Run }) {
-  const [f, setF] = useState({ ownerId: d.owner?.id ?? "", surveyorId: d.surveyor?.id ?? "", surveyAt: toLocalInput(d.surveyAt), installerId: d.installer?.id ?? "", installAt: toLocalInput(d.installAt) });
+  const [f, setF] = useState({ ownerId: d.owner?.id ?? "", surveyorId: d.surveyor?.id ?? "", surveyAt: toLocalInput(d.surveyAt), installerId: d.installer?.id ?? "", installAt: toLocalInput(d.installAt), unpaidReason: "" });
   const people = (roles: string[]) => d.staff.filter((s) => roles.includes(s.role));
   const field = ["ENGINEER", "FIELD_SUPERVISOR"];
-  return <form className="req-box" onSubmit={(e) => { e.preventDefault(); void run({ action: "assign", ownerId: f.ownerId || null, surveyorId: f.surveyorId || null, surveyAt: fromLocalInput(f.surveyAt), installerId: f.installerId || null, installAt: fromLocalInput(f.installAt) }, "assign"); }}>
+  // Payment before installation: choosing a new installer before payment needs a reason.
+  const needsReason = d.paymentSettings.payBeforeInstall && !d.payment?.paid && !!f.installerId && f.installerId !== (d.installer?.id ?? "");
+  return <form className="req-box" onSubmit={(e) => { e.preventDefault(); void run({ action: "assign", ownerId: f.ownerId || null, surveyorId: f.surveyorId || null, surveyAt: fromLocalInput(f.surveyAt), installerId: f.installerId || null, installAt: fromLocalInput(f.installAt), ...(needsReason && f.unpaidReason.trim() ? { unpaidReason: f.unpaidReason.trim() } : {}) }, "assign"); }}>
     <strong>Who does what</strong>
     <div className="bill-row">
       <label><span className="field-label">Follow-up</span><select className="select-input" value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}><option value="">—</option>{d.staff.map((s) => <option key={s.id} value={s.id}>{s.displayName}</option>)}</select></label>
@@ -238,8 +251,50 @@ function Assign({ d, busy, run }: { d: Detail; busy: string; run: Run }) {
       <label><span className="field-label">Install on</span><input className="text-input" type="datetime-local" value={f.installAt} onChange={(e) => setF({ ...f, installAt: e.target.value })} /></label>
       <button type="submit" className="soft-button" disabled={!!busy}>{busy === "assign" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
     </div>
-    <small className="nms-sub">Choosing an installer moves the request to Install (skipping the survey when it is not needed).</small>
+    {needsReason && <label><span className="field-label">Not paid yet: why schedule anyway?</span><input className="text-input" value={f.unpaidReason} onChange={(e) => setF({ ...f, unpaidReason: e.target.value })} placeholder="e.g. paying cash to the installer" /></label>}
+    <small className="nms-sub">Choosing an installer moves the request to Install (skipping the survey when it is not needed).{d.paymentSettings.payBeforeInstall ? " Installations are scheduled after payment." : ""}</small>
   </form>;
+}
+
+/** Ask for the installation fee (and first month), then follow the payment: Paystack link, bank account, office payment. */
+function Payment({ d, busy, run, canAct }: { d: Detail; busy: string; run: Run; canAct: boolean }) {
+  const s = d.paymentSettings;
+  const monthKobo = s.firstMonthUpfront ? (d.plan?.priceKobo ?? 0) : 0;
+  const [fee, setFee] = useState(String(s.installFeeKobo / 100));
+  const [pay, setPay] = useState({ amount: d.payment ? String(d.payment.outstandingKobo / 100) : "", method: "CASH", reference: "" });
+  const [copied, setCopied] = useState(false);
+  const p = d.payment;
+  if (!p) {
+    if (!canAct) return null;
+    const feeKobo = Math.round(Number(fee || 0) * 100);
+    return <div className="req-box">
+      <strong>Payment</strong>
+      <div className="bill-row">
+        <label><span className="field-label">Installation fee (₦)</span><input className="text-input" type="number" min={0} step={500} value={fee} onChange={(e) => setFee(e.target.value)} /></label>
+        <span className="nms-sub req-sum">{s.firstMonthUpfront ? (d.plan ? `+ first month ${naira(monthKobo)} (${d.plan.name})` : "Choose the plan with Edit first: the first month is asked for too.") : ""}<br /><strong>Total {naira(feeKobo + monthKobo)}</strong></span>
+        <button type="button" className="primary-button" disabled={!!busy || (s.firstMonthUpfront && !d.plan)} onClick={() => void run({ action: "charge", feeKobo }, "charge")}>{busy === "charge" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Ask for payment</button>
+      </div>
+      <small className="nms-sub">Creates the customer&apos;s account and wallet{feeKobo ? " and charges the fee to it" : ""}. Whatever they pay (Paystack, transfer, office) goes into the wallet{s.firstMonthUpfront ? "; the first month starts the service after installation" : ""}.</small>
+    </div>;
+  }
+  return <div className="req-box">
+    <strong>Payment {p.paid ? <span className="bill-status tone-ok"><CheckCircle2 size={10} aria-hidden /> Paid</span> : <span className="bill-status tone-none">{naira(p.outstandingKobo)} to pay</span>}</strong>
+    <span className="nms-sub">Asked {naira(p.dueKobo)}{p.feeKobo ? ` (installation ${naira(p.feeKobo)}${p.dueKobo > p.feeKobo ? ` + first month ${naira(p.dueKobo - p.feeKobo)}` : ""})` : ""} · wallet now {naira(p.balanceKobo)}</span>
+    {!p.paid && canAct && <>
+      <div className="bill-row">
+        <button type="button" className="soft-button" disabled={!!busy} onClick={() => void run({ action: "paylink" }, "paylink")}>{busy === "paylink" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Paystack payment link</button>
+        <button type="button" className="soft-button" disabled={!!busy} onClick={() => void run({ action: "bankaccount" }, "bankaccount")}>{busy === "bankaccount" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Bank account for transfer</button>
+      </div>
+      {d.link && <div className="req-link"><span className="nms-mono">{d.link}</span><button type="button" className="text-action" onClick={() => void navigator.clipboard?.writeText(d.link!).then(() => setCopied(true), () => setCopied(false))}><Copy size={12} aria-hidden /> {copied ? "Copied" : "Copy"}</button><span className="nms-sub">Send it to the customer by WhatsApp or SMS.</span></div>}
+      {d.account && <div className="req-link"><span>{d.account.accountNumber ? <><strong className="nms-mono">{d.account.accountNumber}</strong> · {d.account.bankName} · {d.account.accountName}</> : "The bank is still assigning the account number; look again in a minute."}</span><span className="nms-sub">Transfers to it are credited automatically.</span></div>}
+      <form className="bill-row" onSubmit={(e) => { e.preventDefault(); void run({ action: "payment", amountKobo: Math.round(Number(pay.amount) * 100), method: pay.method, ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }, "payment"); }}>
+        <label><span className="field-label">Paid at the office (₦)</span><input className="text-input" type="number" min={1} step="any" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></label>
+        <label><span className="field-label">How</span><select className="select-input" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}><option value="CASH">Cash</option><option value="TRANSFER">Bank transfer</option><option value="POS">POS</option><option value="OTHER">Other</option></select></label>
+        <label><span className="field-label">Reference (optional)</span><input className="text-input" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></label>
+        <button type="submit" className="soft-button" disabled={!!busy || !Number(pay.amount)}>{busy === "payment" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Record payment</button>
+      </form>
+    </>}
+  </div>;
 }
 
 function Survey({ d, busy, run }: { d: Detail; busy: string; run: Run }) {

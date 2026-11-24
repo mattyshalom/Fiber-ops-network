@@ -15,6 +15,8 @@ export type MonthlyReport = {
   live: boolean;
   billed: { kobo: number; count: number };
   received: { kobo: number; count: number; byMethod: Array<{ method: string; kobo: number; count: number }> };
+  /** Installation and other one-off fees charged (docs/p10-requests.md §6). */
+  fees: { kobo: number; count: number };
   adjustmentsKobo: number;
   /** Received ÷ billed (null when nothing was billed). */
   collectionRate: number | null;
@@ -97,6 +99,7 @@ export async function monthlyReport(organizationId: string, year: number, month:
     live: readBillingSettings(org.settings).mode === "LIVE",
     billed: { kobo: billed, count: kind("RENEWAL")?._count ?? 0 },
     received: { kobo: received, count: kind("PAYMENT")?._count ?? 0, byMethod: byMethod.map((m) => ({ method: m.method ?? "OTHER", kobo: n(m._sum.amountKobo), count: m._count })).sort((a, b) => b.kobo - a.kobo) },
+    fees: { kobo: Math.abs(n(kind("FEE")?._sum.amountKobo)), count: kind("FEE")?._count ?? 0 },
     adjustmentsKobo: n(kind("ADJUSTMENT")?._sum.amountKobo) + n(kind("REFUND")?._sum.amountKobo) + n(kind("OPENING")?._sum.amountKobo),
     collectionRate: billed ? received / billed : null,
     arpuKobo: renewedSubs.length ? Math.round(billed / renewedSubs.length) : null,
@@ -127,6 +130,7 @@ export function reportCsv(r: MonthlyReport) {
     ["Revenue report", r.month, r.live ? "live" : "dry run"], [],
     ["Measure", "Value"],
     ["Billed (renewals), NGN", naira(r.billed.kobo)], ["Renewals", r.billed.count],
+    ["Installation fees, NGN", naira(r.fees.kobo)], ["Fees charged", r.fees.count],
     ["Received (payments), NGN", naira(r.received.kobo)], ["Payments", r.received.count],
     ["Collection rate", r.collectionRate === null ? "" : `${(r.collectionRate * 100).toFixed(1)}%`],
     ["Average revenue per service, NGN", r.arpuKobo === null ? "" : naira(r.arpuKobo)],

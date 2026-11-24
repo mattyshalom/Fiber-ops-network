@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRequests } from "@/lib/billing/requests-api";
-import { act, actionSchema, isRequestManager, nearestFats, readRequestSettings, RequestError } from "@/lib/billing/requests";
+import { act, actionSchema, isRequestManager, nearestFats, paymentState, readRequestSettings, RequestError } from "@/lib/billing/requests";
 import { prisma } from "@/lib/prisma";
 
 const toId = (raw: string) => (/^\d{1,18}$/.test(raw) ? BigInt(raw) : null);
@@ -14,7 +14,7 @@ async function load(organizationId: string, id: bigint, userId: string, manager:
       fat: { select: { id: true, code: true, name: true } },
       customer: { select: { id: true, accountRef: true } },
       subscription: { select: { id: true, username: true, status: true, paidUntil: true } },
-      events: { orderBy: { at: "desc" }, take: 100, include: { actor: { select: { displayName: true } } } },
+      events: { orderBy: [{ at: "desc" }, { id: "desc" }], take: 100, include: { actor: { select: { displayName: true } } } },
     },
   });
   if (!r) return null;
@@ -25,7 +25,10 @@ async function load(organizationId: string, id: bigint, userId: string, manager:
     prisma.billingPlan.findMany({ where: { organizationId, active: true }, select: { id: true, name: true, priceKobo: true }, orderBy: { priceKobo: "asc" } }),
     prisma.radiusNas.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
+  const s = readRequestSettings(org.settings);
   return {
+    payment: await paymentState(r),
+    paymentSettings: { installFeeKobo: s.installFeeKobo, firstMonthUpfront: s.firstMonthUpfront, payBeforeInstall: s.payBeforeInstall },
     ...r, id: String(r.id), events: r.events.map((e) => ({ ...e, id: String(e.id), requestId: undefined })),
     nearby: fats, coverageMeters: readRequestSettings(org.settings).coverageMeters, staff, plans, routers,
   };
@@ -52,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     const result = await act({ id: session.id, organizationId: session.organizationId, role: session.role }, id, parsed.data);
     const data = await load(session.organizationId, id, session.id, isRequestManager(session.role));
-    return NextResponse.json({ ...data, manager: isRequestManager(session.role), me: session.id, ...(result.password ? { password: result.password, username: result.username } : {}) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...data, manager: isRequestManager(session.role), me: session.id, ...result }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof RequestError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;
