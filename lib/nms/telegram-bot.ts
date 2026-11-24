@@ -1,3 +1,4 @@
+import { connectionCheck } from "@/lib/billing/connection-check";
 import { askForContact, linkCustomerChat, replyAndClearKeyboard, unlinkCustomerChat } from "@/lib/billing/customer-telegram";
 import { flags } from "@/lib/feature-flags";
 import { AlarmActionError, alarmAction } from "@/lib/nms/alarms";
@@ -77,7 +78,21 @@ export async function handleUpdate(config: TelegramConfig, update: TelegramUpdat
     const linked = await linkCustomerChat(chatId, message.contact.phone_number);
     if (!linked.length) return replyAndClearKeyboard(chatId, "We could not find an account with this phone number. Ask your internet provider to put this number on your account, then try again with /start.");
     return replyAndClearKeyboard(chatId, [`✅ <b>Connected.</b> Sign-in codes and messages about your internet service will come here:`,
-      ...linked.map((c) => `• ${escapeTelegram(c.organization.name)}: account <b>${escapeTelegram(c.accountRef)}</b>`), "", "Send /stop at any time to stop them."].join("\n"));
+      ...linked.map((c) => `• ${escapeTelegram(c.organization.name)}: account <b>${escapeTelegram(c.accountRef)}</b>`), "", "Send <b>status</b> any time to check your connection, or /stop to stop these messages."].join("\n"));
+  }
+  // A customer asks "status" (or /status): the connection check for each of their accounts (p9 §24).
+  if (message && message.chat.type === "private" && flags.billing && /^\s*\/?status(@\w+)?\s*$/i.test(message.text ?? "")) {
+    const chatId = String(message.chat.id);
+    const accounts = await prisma.customer.findMany({ where: { telegramChatId: chatId }, select: { id: true, organizationId: true, accountRef: true, organization: { select: { name: true } } } });
+    if (!accounts.length) return reply(config, chatId, "This chat is not connected to an internet account yet. Send /start and share your phone number.");
+    const parts: string[] = [];
+    for (const a of accounts) {
+      const c = await connectionCheck(a.organizationId, a.id);
+      const mark = c.tone === "ok" ? "✅" : c.tone === "warn" ? "⚠️" : "🔴";
+      parts.push([`${mark} <b>${escapeTelegram(c.title)}</b>`, `<i>${escapeTelegram(a.organization.name)} · ${escapeTelegram(a.accountRef)}</i>`, ...c.advice.map((x) => `• ${escapeTelegram(x)}`),
+        c.report ? "To report it, open your account page → Support." : null].filter(Boolean).join("\n"));
+    }
+    return reply(config, chatId, parts.join("\n\n"));
   }
   const parsed = parseCommand(message?.text);
   if (!message || !parsed) return;

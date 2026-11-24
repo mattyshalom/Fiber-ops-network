@@ -602,3 +602,32 @@ is the main customer channel for now, with e-mail as the fallback. Migration
 two organizations, not others; unknown number links nothing; /stop; code by Telegram signs in;
 notice and outage message sent by Telegram; disconnect from the page affects that account only.
 
+## 24. "Is my internet down?" — connection check (2026-11-24)
+
+The commonest support call, answered from what the network already knows: the account, the PPPoE
+session (RADIUS), the customer's ONT (docs/p7-nms.md §26–29: status, why it went down, light) and any
+open fault on their PON port, OLT or an incident they are attached to. `lib/billing/connection-check.ts`
+(`diagnose` is pure and unit-tested); one answer, most useful first:
+
+| State | When | Tells the customer |
+|---|---|---|
+| Paused / not active | no live service | pay to come back (automatic) / starts when the first month is paid |
+| Fault in your area | PON alarm or OLT down, or an open incident with them | we know, no need to report, it comes back by itself and we will tell you |
+| No power at the fibre box | ONT offline, dying gasp | check the box's power and adapter, NEPA / generator; give it two minutes |
+| No signal at the fibre box | ONT offline, lost signal | check the fibre cable isn't unplugged or bent; red LOS light → report |
+| Router not logged in | ONT online, no PPPoE session | restart the router; check the cable; PPPoE details may be wrong → report |
+| Weak fibre signal | online, received light ≤ −27 dBm | report so an engineer checks before it fails |
+| Everything fine | online | speed test and Wi-Fi tips |
+| Cannot see your router | no ONT linked and no session | power and restart, then report |
+
+- **Customer page** (Overview, top): the check with **Check again** (`GET /api/my/:org/status`,
+  rate-limited) and, when useful, **Report this**, which opens a support request about the connection
+  already filled in with the finding. Hidden in staff previews.
+- **Telegram**: a connected customer sends **status** (or /status) to the bot and gets the same answer for
+  each of their accounts; the "connected" message now mentions it.
+
+**Tested:** unit (`connection-check.test.ts`: every state and the order between them) and integration
+(`billing-connection-check.test.ts`: power off; a PON alarm on their port turns a lost signal into "known
+fault", cleared → no signal; ONT up without a session; with a RADIUS session → fine with the light; the
+route needs the customer signed in).
+

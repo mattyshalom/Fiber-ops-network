@@ -228,9 +228,10 @@ type Thread = { id: string; subject: string; status: string; messages: Array<{ i
 const CATEGORY_TEXT: Record<string, string> = { CONNECTION: "No internet / connection drops", SLOW: "Slow speed", BILLING: "Billing or payment", PASSWORD: "Password change (Wi-Fi or PPPoE)", PLAN: "Plan or service change", OTHER: "Something else" };
 const TICKET_STATUS: Record<string, string> = { OPEN: "Open", IN_PROGRESS: "Being worked on", WAITING_CUSTOMER: "Waiting for your reply", RESOLVED: "Resolved", CLOSED: "Closed" };
 
-export function SupportTickets({ orgId, services, preview }: { orgId: string; services: Array<{ id: string; label: string }>; preview: boolean }) {
+export function SupportTickets({ orgId, services, preview, prefill }: { orgId: string; services: Array<{ id: string; label: string }>; preview: boolean; prefill?: { subject: string; body: string } | null }) {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
-  const [form, setForm] = useState<{ category: string; subject: string; body: string; subscriptionId: string } | null>(null);
+  // Arriving from the connection check's "Report this": a request about the connection, already filled in.
+  const [form, setForm] = useState<{ category: string; subject: string; body: string; subscriptionId: string } | null>(prefill && !preview ? { category: "CONNECTION", subject: prefill.subject, body: prefill.body, subscriptionId: services[0]?.id ?? "" } : null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -271,3 +272,24 @@ export function SupportTickets({ orgId, services, preview }: { orgId: string; se
       : <ul className="my-tickets">{tickets.map((t) => <li key={t.id}><button type="button" onClick={() => void open(t.id)}><strong>#{t.id} · {t.subject}</strong><span className="my-sub">{CATEGORY_TEXT[t.category] ?? t.category} · {TICKET_STATUS[t.status] ?? t.status}{t.unread ? " · new reply" : ""}</span></button></li>)}</ul>}
   </section>;
 }
+
+type CheckView = { state: string; tone: "ok" | "warn" | "bad"; title: string; advice: string[]; report: boolean; since: string | null; lightDbm: number | null; checkedAt: string | null };
+
+/** "Is my internet down?" — the connection check at the top of the customer page (docs/p9-billing.md §24). */
+export function ConnectionCheck({ orgId, initial, preview }: { orgId: string; initial: CheckView; preview: boolean }) {
+  const [c, setC] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const again = async () => {
+    setBusy(true);
+    try { const r = await fetch(`/api/my/${orgId}/status`, { credentials: "include", cache: "no-store" }); if (r.ok) setC(await r.json() as CheckView); } finally { setBusy(false); }
+  };
+  const ago = (iso: string | null) => { if (!iso) return null; const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000); return m < 2 ? "just now" : m < 120 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+  return <section className={`my-check-card ${c.tone}`} aria-live="polite">
+    <div className="my-check-head"><strong>{c.tone === "ok" ? "✅" : c.tone === "warn" ? "⚠️" : "🔴"} {c.title}</strong>
+      <button type="button" className="text-action" onClick={() => void again()} disabled={busy}>{busy ? "Checking…" : "Check again"}</button></div>
+    <ul>{c.advice.map((a, i) => <li key={i}>{a}</li>)}</ul>
+    <p className="my-sub">{[c.since ? `Since ${new Date(c.since).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : null, c.lightDbm !== null ? `Fibre signal ${c.lightDbm.toFixed(1)} dBm` : null, c.checkedAt ? `checked ${ago(c.checkedAt)}` : null].filter(Boolean).join(" · ")}</p>
+    {c.report && !preview && <p><a className="primary-button" href="?tab=support&report=1">Report this</a></p>}
+  </section>;
+}
+

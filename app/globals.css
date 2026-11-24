@@ -2769,3 +2769,14 @@ div.bill-tile { cursor: default; }
 .nms-ont-match-actions .primary-button, .nms-ont-match-actions .soft-button { display: inline-flex; align-items: center; gap: 5px; }
 .nms-upload { position: relative; overflow: hidden; cursor: pointer; }
 .nms-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+/* Connection check on the customer page (docs/p9-billing.md §24). */
+.my-check-card { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--edge); background: var(--panel); }
+.my-check-card.ok { border-color: var(--ok-text); background: var(--ok-bg); }
+.my-check-card.warn { border-color: var(--warn-text); background: var(--warn-bg); }
+.my-check-card.bad { border-color: var(--err-text); background: var(--err-bg); }
+.my-check-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.my-check-head strong { color: var(--text-strong); font-size: 1.05em; }
+.my-check-card ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
+.my-check-card p { margin: 0; }
+.my-check-card .primary-button { display: inline-block; text-decoration: none; }

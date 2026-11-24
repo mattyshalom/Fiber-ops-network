@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LiveTraffic, PlanChanger, PortalActions, PortalSignIn, PreviewBanner, SpeedTest, SupportTickets } from "@/app/my-portal";
+import { ConnectionCheck, LiveTraffic, PlanChanger, PortalActions, PortalSignIn, PreviewBanner, SpeedTest, SupportTickets } from "@/app/my-portal";
+import { connectionCheck } from "@/lib/billing/connection-check";
 import { customerBotLink } from "@/lib/billing/customer-telegram";
 import { customerSession } from "@/lib/billing/portal";
 import { portalData, type PortalData } from "@/lib/billing/portal-data";
@@ -46,15 +47,17 @@ function PeriodBar({ start, end, now }: { start: string | null; end: string | nu
   </div>;
 }
 
-export default async function MyAccount({ params, searchParams }: { params: Promise<{ orgId: string }>; searchParams: Promise<{ paid?: string; tab?: string }> }) {
+export default async function MyAccount({ params, searchParams }: { params: Promise<{ orgId: string }>; searchParams: Promise<{ paid?: string; tab?: string; report?: string }> }) {
   const { orgId } = await params;
-  const { paid, tab: tabParam } = await searchParams;
+  const { paid, tab: tabParam, report } = await searchParams;
   const org = flags.billing && UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }) : null;
   if (!org) return <main className="usage-page"><section className="usage-card usage-message"><h1>Page not found</h1><p>Check the address you were given.</p></section></main>;
   const session = await customerSession(orgId);
   if (!session) return <main className="usage-page"><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;
 
-  const d = await portalData(orgId, session.customerId);
+  const [d, check] = await Promise.all([portalData(orgId, session.customerId), connectionCheck(orgId, session.customerId)]);
+  const checkView = { ...check, since: check.since?.toISOString() ?? null, checkedAt: check.checkedAt?.toISOString() ?? null };
+  const prefill = report ? { subject: check.title.slice(0, 120), body: [`${check.title}.`, ...check.advice, "", "What I have tried: "].join("\n") } : null;
   const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0]) ?? "overview";
   const now = Date.now();
   return <main className="usage-page">
@@ -67,6 +70,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
       {d.outages.map((o, i) => <p key={i} className="my-note bad" role="status"><strong>We know about a problem affecting your service</strong> — {o.title} (since {when(o.since)}, {o.status.toLowerCase().replace(/_/g, " ")}). Our team is on it; no need to report it.</p>)}
       <nav className="my-tabs" aria-label="Sections">{TABS.map(([k, label]) => <Link key={k} href={`?tab=${k}`} className={tab === k ? "active" : ""} aria-current={tab === k ? "page" : undefined}>{label}{k === "support" && d.unreadReplies > 0 ? <span className="my-badge">{d.unreadReplies}</span> : null}</Link>)}</nav>
 
+      {tab === "overview" && <ConnectionCheck orgId={orgId} initial={checkView} preview={!!session.preview} />}
       {tab === "overview" && <Overview d={d} orgId={orgId} now={now} />}
       {tab === "usage" && <>
         <LiveTraffic orgId={orgId} />
@@ -78,7 +82,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
           <table className="my-table"><thead><tr><th>Month</th><th>Downloaded</th><th>Uploaded</th></tr></thead>
             <tbody>{d.usage.map((u) => <tr key={u.month}><td>{new Date(u.month).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</td><td>{size(u.down)}</td><td>{size(u.up)}</td></tr>)}</tbody></table></>}
       </>}
-      {tab === "support" && <SupportTickets orgId={orgId} services={d.services.map((s) => ({ id: s.id, label: `${s.plan}${s.login ? ` (${s.login})` : ""}` }))} preview={!!session.preview} />}
+      {tab === "support" && <SupportTickets orgId={orgId} services={d.services.map((s) => ({ id: s.id, label: `${s.plan}${s.login ? ` (${s.login})` : ""}` }))} preview={!!session.preview} prefill={prefill} />}
       {tab === "payments" && <>
         <PortalActions orgId={orgId} canPayOnline={d.org.canPayOnline} owedKobo={d.owedKobo} hasEmail={!!d.customer.email} bankAccount={d.bankAccount} email={d.customer.email} whatsappOptIn={d.customer.whatsappOptIn} phoneMasked={d.customer.phoneMasked} whatsappAvailable={d.org.whatsappAvailable} telegramConnected={d.customer.telegramConnected} telegramLink={d.org.telegramLink} preview={!!session.preview} />
         <h2 className="my-h2">Payments and renewals</h2>

@@ -519,7 +519,7 @@ Sign-in codes, receipts, reminders, suspension, outage and support messages go t
 
 **Who:** customer support and administrators.
 
-Customers sign in at `APP_URL/my/<organization>` with their **account number** and a 6-digit code sent by WhatsApp or e-mail. They see their wallet, a "Day X of 30" progress bar, live traffic, a speed test, usage history, payments with printable receipts, plan changes and support requests.
+Customers sign in at `APP_URL/my/<organization>` with their **account number** and a 6-digit code (Telegram, WhatsApp or e-mail). At the top they get a **connection check** ("Is my internet down?": power off at the fibre box, no signal, router not logged in, weak signal, or a known fault in their area) with what to do and a **Report this** button; Telegram users can send **status** to the bot for the same answer. They also see their wallet, a "Day X of 30" progress bar, live traffic, a speed test, usage history, payments with printable receipts, plan changes and support requests.
 
 ### Steps
 1. In **Subscribers** → **Billing cycle** → **Support contact**, enter the support phone and e-mail customers should use, and press **Save contact**. They appear on the customer page and the "service paused" page.
