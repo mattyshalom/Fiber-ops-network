@@ -11,7 +11,7 @@ export async function GET(_request: Request, { params }: Context) {
   if (!session) return response;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
-  const customer = await prisma.customer.findFirst({ where: { id, organizationId: session.organizationId }, select: { id: true, accountRef: true, name: true, email: true, phone: true } });
+  const customer = await prisma.customer.findFirst({ where: { id, organizationId: session.organizationId }, select: { id: true, accountRef: true, name: true, email: true, phone: true, whatsappOptIn: true } });
   if (!customer) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   const [balance, entries, notices, paystack] = await Promise.all([
     balanceOf(id),

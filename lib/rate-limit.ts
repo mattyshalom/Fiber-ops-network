@@ -23,6 +23,12 @@ export const RATE_LIMITS = {
   usageLinkView: { name: "usage-link-view", limit: 60, windowMs: 60_000 },
   chatSend: { name: "chat-send", limit: 30, windowMs: 60_000 },
   chatCreate: { name: "chat-create", limit: 20, windowMs: 10 * 60_000 },
+  portalCode: { name: "portal-code", limit: 10, windowMs: 10 * 60_000 },
+  portalVerify: { name: "portal-verify", limit: 20, windowMs: 10 * 60_000 },
+  portalAction: { name: "portal-action", limit: 20, windowMs: 10 * 60_000 },
+  portalRead: { name: "portal-read", limit: 120, windowMs: 10 * 60_000 },
+  portalLive: { name: "portal-live", limit: 200, windowMs: 10 * 60_000 },
+  portalSpeedtest: { name: "portal-speedtest", limit: 12, windowMs: 10 * 60_000 },
 } satisfies Record<string, RateLimitRule>;
 
 const hits = new Map<string, number[]>();

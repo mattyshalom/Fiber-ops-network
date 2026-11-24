@@ -23,6 +23,8 @@ const schema = z.object({
   phone: z.string().trim().max(40).optional(),
   email: z.string().trim().email("Enter a valid e-mail address.").max(160).optional().or(z.literal("")),
   address: z.string().trim().max(300).optional(),
+  /** The customer agreed to service messages by WhatsApp. */
+  whatsappOptIn: z.boolean().optional(),
 });
 
 /** POST /api/billing/customers — sign up a new customer from billing (Customer Support, administrators). */
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.path[0] === "email" ? "Enter a valid e-mail address." : "Account number and name are required." }, { status: 400 });
   if (await prisma.customer.findFirst({ where: { organizationId: session.organizationId, accountRef: parsed.data.accountRef } })) return NextResponse.json({ error: "That account number already exists." }, { status: 409 });
   const customer = await prisma.$transaction(async (tx) => {
-    const created = await tx.customer.create({ data: { organizationId: session.organizationId, accountRef: parsed.data.accountRef, name: parsed.data.name, phone: parsed.data.phone || null, email: parsed.data.email || null, address: parsed.data.address || null } });
+    const created = await tx.customer.create({ data: { organizationId: session.organizationId, accountRef: parsed.data.accountRef, name: parsed.data.name, phone: parsed.data.phone || null, email: parsed.data.email || null, address: parsed.data.address || null, whatsappOptIn: parsed.data.whatsappOptIn ?? false } });
     await tx.auditEvent.create({ data: { organizationId: session.organizationId, actorId: session.id, action: "CUSTOMER_CREATED", entityType: "Customer", entityId: created.id,
       details: { label: `${created.accountRef} · ${created.name}`, searchText: `${created.accountRef} ${created.name} ${created.phone ?? ""}`, accountRef: created.accountRef, name: created.name, source: "billing" } } });
     return created;

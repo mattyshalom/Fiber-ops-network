@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, MessageCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 /**
  * Billing cycle screens (docs/p9-billing.md §4, §6, slice B3): the mode (dry
@@ -13,7 +13,7 @@ type RunSummary = Record<string, number>;
 type Run = { id: string; mode: string; trigger: string; startedAt: string; finishedAt: string | null; tripped: boolean; summary: RunSummary };
 type Item = { subscriptionId: string; customer: string; plan: string; step: string; detail: string; applied: boolean };
 type Wallet = {
-  customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null }; balanceKobo: number;
+  customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null; whatsappOptIn: boolean }; balanceKobo: number;
   paystackAccount: { bankName: string | null; accountNumber: string | null; accountName: string | null } | null;
   entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string }>;
   notices: Array<{ id: string; kind: string; status: string; channel: string | null; lastError: string | null; createdAt: string }>;
@@ -88,6 +88,7 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
     </form>}
 
     <PaystackPanel canManage={canManage} />
+    <WhatsAppPanel canManage={canManage} />
 
     <h3 className="bill-h3">Runs</h3>
     {!runs.length ? <div className="ops-empty">No runs yet. The billing worker runs the cycle every few minutes (dry runs hourly){canManage ? "; or press Run now." : "."}</div>
@@ -133,9 +134,11 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
     <div className="bill-wallet-head"><div><span className="field-label">Wallet</span><strong className={w.balanceKobo < 0 ? "tone-bad-ink" : ""}>{naira(w.balanceKobo)}</strong></div>
       {canOperate && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
       {canManage && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
+      <button type="button" className="text-action" onClick={() => { void api<{ url: string }>(`/api/billing/customers/${customerId}/preview`, { method: "POST" }).then((r) => window.open(r.url, "_blank", "noopener")).catch((e) => setError(e instanceof Error ? e.message : "Unable to open the preview.")); }} title="Open this customer's page as they see it (read-only, 1 hour)">View as customer</button>
       {!w.customer.email && <small className="nms-sub">No e-mail address: reminders and Paystack need one.</small>}
     </div>
     <PaystackForCustomer customerId={customerId} wallet={w} canOperate={canOperate} onChanged={load} />
+    <ContactForCustomer wallet={w} canOperate={canOperate} onChanged={load} />
     {form && <form className="bill-change" onSubmit={(e) => void submit(e)}>
       <strong>{form.type === "payment" ? "Payment received" : "Credit (+) or debit (−)"}</strong>
       <input className="text-input" type="number" step="0.01" placeholder="Amount (₦)" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} aria-label="Amount in naira" />
@@ -235,4 +238,86 @@ function PaystackForCustomer({ customerId, wallet, canOperate, onChanged }: { cu
     {link && <p className="bill-notice">Link for {naira(link.amountKobo)}: <a href={link.url} target="_blank" rel="noreferrer" className="nms-mono">{link.url}</a> <CopyButton text={link.url} /> — send it by WhatsApp, SMS or e-mail.</p>}
     {error && <small className="form-error">{error}</small>}
   </div>;
+}
+
+type WaView = { provider: "meta" | "twilio" | null; meta: { phoneNumberId: string; apiVersion: string; language: string; hasToken: boolean }; twilio: { accountSid: string; from: string; hasToken: boolean };
+  templates: Partial<Record<"reminder" | "suspended" | "receipt" | "code" | "ticket", string>>; ready: Record<string, boolean>; test?: { ok: boolean; text: string } | null };
+const WA_TEMPLATES: Array<{ key: "reminder" | "suspended" | "receipt" | "code" | "ticket"; label: string; vars: string }> = [
+  { key: "reminder", label: "Reminder (due soon, grace)", vars: "{{1}} name · {{2}} plan · {{3}} paid-up date · {{4}} amount · {{5}} how to pay" },
+  { key: "suspended", label: "Service paused", vars: "{{1}} name · {{2}} plan · {{3}} amount · {{4}} how to pay" },
+  { key: "receipt", label: "Receipt / back on", vars: "{{1}} name · {{2}} amount · {{3}} plan · {{4}} paid up to · {{5}} wallet" },
+  { key: "code", label: "Sign-in code (authentication)", vars: "{{1}} the code (Meta: authentication template, copy-code button)" },
+  { key: "ticket", label: "Support reply (optional)", vars: "{{1}} name · {{2}} request number · {{3}} status · {{4}} link" },
+];
+
+/** WhatsApp for customer messages (administrators): provider, credentials, approved templates. */
+function WhatsAppPanel({ canManage }: { canManage: boolean }) {
+  const [v, setV] = useState<WaView | null>(null);
+  const [form, setForm] = useState<{ provider: "meta" | "twilio" | ""; accessToken: string; phoneNumberId: string; language: string; accountSid: string; authToken: string; from: string; templates: Record<string, string>; testTo: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { void api<WaView>("/api/billing/whatsapp/settings").then((x) => { setV(x); setForm({ provider: x.provider ?? "", accessToken: "", phoneNumberId: x.meta.phoneNumberId, language: x.meta.language, accountSid: x.twilio.accountSid, authToken: "", from: x.twilio.from, templates: { ...x.templates } as Record<string, string>, testTo: "" }); }).catch(() => {}); }, []);
+  if (!v || !form) return null;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try {
+      const r = await api<WaView>("/api/billing/whatsapp/settings", { method: "PUT", body: JSON.stringify({
+        provider: form.provider || null,
+        ...(form.provider === "meta" ? { meta: { phoneNumberId: form.phoneNumberId, language: form.language, ...(form.accessToken ? { accessToken: form.accessToken } : {}) } } : {}),
+        ...(form.provider === "twilio" ? { twilio: { accountSid: form.accountSid, from: form.from, ...(form.authToken ? { authToken: form.authToken } : {}) } } : {}),
+        templates: form.templates, ...(form.testTo.trim() ? { testTo: form.testTo.trim() } : {}),
+      }) });
+      setV(r); setForm({ ...form, accessToken: "", authToken: "" }); setMsg(r.test ?? { ok: true, text: "Saved." });
+    } catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(false); }
+  };
+  const readyCount = Object.values(v.ready).filter(Boolean).length;
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">CUSTOMER MESSAGES · WHATSAPP</span><h2><MessageCircle size={15} aria-hidden /> {v.provider ? `WhatsApp via ${v.provider === "meta" ? "Meta Cloud API" : "Twilio"} — ${readyCount} of 5 message types ready` : "WhatsApp not set up (e-mail is used)"}</h2></div></div>
+    <p className="bill-lead">Reminders, receipts and sign-in codes go by WhatsApp to customers who agreed to it, else by e-mail. WhatsApp only delivers messages from templates it has approved: create the four below in your WhatsApp Business account (Meta Business Manager or Twilio Content), then enter their names.</p>
+    {canManage && <form className="bill-wa" onSubmit={(e) => void save(e)}>
+      <div className="bill-row">
+        <label><span className="field-label">Provider</span><select className="select-input" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as "meta" | "twilio" | "" })}><option value="">Not used</option><option value="meta">Meta WhatsApp Cloud API</option><option value="twilio">Twilio</option></select></label>
+        {form.provider === "meta" && <>
+          <label><span className="field-label">Phone number ID</span><input className="text-input nms-mono" value={form.phoneNumberId} onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })} /></label>
+          <label><span className="field-label">Access token</span><input className="text-input" type="password" autoComplete="off" placeholder={v.meta.hasToken ? "saved — paste to replace" : "permanent system-user token"} value={form.accessToken} onChange={(e) => setForm({ ...form, accessToken: e.target.value })} /></label>
+          <label><span className="field-label">Template language</span><input className="text-input" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} placeholder="en" /></label>
+        </>}
+        {form.provider === "twilio" && <>
+          <label><span className="field-label">Account SID</span><input className="text-input nms-mono" value={form.accountSid} onChange={(e) => setForm({ ...form, accountSid: e.target.value })} /></label>
+          <label><span className="field-label">Auth token</span><input className="text-input" type="password" autoComplete="off" placeholder={v.twilio.hasToken ? "saved — paste to replace" : ""} value={form.authToken} onChange={(e) => setForm({ ...form, authToken: e.target.value })} /></label>
+          <label><span className="field-label">WhatsApp number</span><input className="text-input" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} placeholder="+234…" /></label>
+        </>}
+      </div>
+      {form.provider && <div className="bill-wa-templates">{WA_TEMPLATES.map((tpl) => <label key={tpl.key}>
+        <span className="field-label">{tpl.label} {v.ready[tpl.key] ? <CheckCircle2 size={11} className="tone-ok-ink" aria-label="ready" /> : null}</span>
+        <input className="text-input nms-mono" placeholder={form.provider === "meta" ? "template name" : "content SID (HX…)"} value={form.templates[tpl.key] ?? ""} onChange={(e) => setForm({ ...form, templates: { ...form.templates, [tpl.key]: e.target.value } })} />
+        <small className="nms-sub">{tpl.vars}</small></label>)}</div>}
+      <div className="bill-row">
+        {form.provider && <label><span className="field-label">Send a test receipt to (optional)</span><input className="text-input" value={form.testTo} onChange={(e) => setForm({ ...form, testTo: e.target.value })} placeholder="0803…" /></label>}
+        <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save{form.testTo ? " and test" : ""}</button>
+      </div>
+    </form>}
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+  </section>;
+}
+
+/** Phone, e-mail and WhatsApp consent of a customer (staff; audited). */
+function ContactForCustomer({ wallet, canOperate, onChanged }: { wallet: Wallet; canOperate: boolean; onChanged: () => Promise<unknown> }) {
+  const [form, setForm] = useState<{ phone: string; email: string; whatsappOptIn: boolean; note: string } | null>(null);
+  const [error, setError] = useState("");
+  const c = wallet.customer;
+  if (!form) return <p className="bill-contact">{c.phone ?? "no phone"} · {c.email ?? "no e-mail"} · WhatsApp {c.whatsappOptIn ? "agreed" : "not agreed"}{canOperate && <> · <button type="button" className="text-action" onClick={() => setForm({ phone: c.phone ?? "", email: c.email ?? "", whatsappOptIn: c.whatsappOptIn, note: "" })}>Edit contact</button></>}</p>;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setError("");
+    try { await api(`/api/billing/customers/${c.id}`, { method: "PATCH", body: JSON.stringify({ phone: form.phone.trim() || null, email: form.email.trim(), whatsappOptIn: form.whatsappOptIn, ...(form.note.trim() ? { note: form.note.trim() } : {}) }) }); setForm(null); await onChanged(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to save."); }
+  };
+  return <form className="bill-change" onSubmit={(e) => void save(e)}>
+    <input className="text-input" placeholder="Phone (0803…)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} aria-label="Phone" />
+    <input className="text-input" type="email" placeholder="E-mail" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} aria-label="E-mail" />
+    <label className="bill-check"><input type="checkbox" checked={form.whatsappOptIn} onChange={(e) => setForm({ ...form, whatsappOptIn: e.target.checked })} /> Agreed to WhatsApp messages</label>
+    <input className="text-input" placeholder="How they agreed (e.g. sign-up form, call on 24 Nov)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} aria-label="Note" />
+    <button type="submit" className="primary-button">Save</button><button type="button" className="text-action" onClick={() => setForm(null)}>Cancel</button>
+    {error && <small className="form-error">{error}</small>}
+  </form>;
 }

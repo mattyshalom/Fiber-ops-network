@@ -580,7 +580,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
-          workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} /> :
+          workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} /> :
           workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :
           workspace === "sla" && canManage ? <IncidentSlaWorkspace /> :

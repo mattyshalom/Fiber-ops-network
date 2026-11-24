@@ -75,9 +75,11 @@ export function inSuspensionWindow(now: Date, settings: BillingSettings, timeZon
 export type CycleSub = {
   id: string; status: "PENDING" | "ACTIVE" | "GRACE" | "SUSPENDED" | "TERMINATED"; paidUntil: Date | null; graceDays: number; neverSuspend: boolean;
   plan: { name: string; priceKobo: number; vatPercent: number; vatInclusive: boolean };
+  /** A downgrade chosen by the customer: the next renewal switches to (and charges) it. */
+  nextPlan?: { name: string; priceKobo: number; vatPercent: number; vatInclusive: boolean } | null;
 };
 export type Step =
-  | { kind: "RENEW"; subscriptionId: string; amountKobo: number; from: Date; to: Date; before: CycleSub["status"]; planName: string }
+  | { kind: "RENEW"; subscriptionId: string; amountKobo: number; from: Date; to: Date; before: CycleSub["status"]; planName: string; switchPlan?: boolean }
   | { kind: "ACTIVATE" | "GRACE" | "SUSPEND"; subscriptionId: string; before: CycleSub["status"]; reason: string }
   | { kind: "WAIT"; subscriptionId: string; before: CycleSub["status"]; reason: string };
 
@@ -90,16 +92,17 @@ export function planCustomer(subs: CycleSub[], balanceKobo: number, now: Date, s
   const window = inSuspensionWindow(now, settings, timeZone);
   const order = subs.filter((s) => s.status !== "TERMINATED").sort((a, b) => (a.paidUntil?.getTime() ?? 0) - (b.paidUntil?.getTime() ?? 0));
   for (const s of order) {
-    let status = s.status; let paidUntil = s.paidUntil;
+    let status = s.status; let paidUntil = s.paidUntil; let next = s.nextPlan ?? null;
     // Renew as many months as are due and paid for (at most 12 in one pass).
     for (let i = 0; i < 12 && (!paidUntil || paidUntil <= now); i++) {
-      const amount = chargeFor(s.plan);
+      const renewPlan = next ?? s.plan;
+      const amount = chargeFor(renewPlan);
       if (balance < amount) break;
       const continuous = (status === "ACTIVE" || status === "GRACE") && paidUntil;
       const from = continuous ? paidUntil! : now;
       const to = addMonths(from, 1, timeZone);
-      steps.push({ kind: "RENEW", subscriptionId: s.id, amountKobo: amount, from, to, before: status, planName: s.plan.name });
-      balance -= amount; paidUntil = to; status = "ACTIVE";
+      steps.push({ kind: "RENEW", subscriptionId: s.id, amountKobo: amount, from, to, before: status, planName: renewPlan.name, ...(next ? { switchPlan: true } : {}) });
+      balance -= amount; paidUntil = to; status = "ACTIVE"; next = null;
     }
     if (paidUntil && paidUntil > now) {
       if (status !== "ACTIVE") steps.push({ kind: "ACTIVATE", subscriptionId: s.id, before: s.status, reason: "Paid up" });

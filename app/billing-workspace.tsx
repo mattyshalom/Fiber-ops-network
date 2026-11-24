@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BillingCycle, naira, WalletPanel } from "@/app/billing-cycle";
+import { SupportQueue } from "@/app/billing-support";
 import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCircle, Plug, Plus, RefreshCw, Router, Search, ShieldCheck, Unplug, Wifi, WifiOff, X, XCircle } from "lucide-react";
 
 /**
@@ -61,8 +62,8 @@ function CopyText({ text, label }: { text: string; label: string }) {
   return <button type="button" className="text-action" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }} aria-label={`Copy ${label}`}><Copy size={11} aria-hidden /> {done ? "Copied" : "Copy"}</button>;
 }
 
-export function BillingWorkspace({ canOperate, canManage }: { canOperate: boolean; canManage: boolean }) {
-  const [tab, setTab] = useState<"subs" | "cycle" | "plans" | "nas">("subs");
+export function BillingWorkspace({ canOperate, canManage, canReply = canOperate }: { canOperate: boolean; canManage: boolean; canReply?: boolean }) {
+  const [tab, setTab] = useState<"subs" | "support" | "cycle" | "plans" | "nas">("subs");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nas, setNas] = useState<Nas[]>([]);
   const loadRefs = useCallback(async () => { const [p, n] = await Promise.all([api<Plan[]>("/api/billing/plans"), api<Nas[]>("/api/billing/nas")]); setPlans(p); setNas(n); }, []);
@@ -71,9 +72,10 @@ export function BillingWorkspace({ canOperate, canManage }: { canOperate: boolea
     <div className="workspace-title"><span className="eyebrow">SUBSCRIBERS · RADIUS · BILLING</span><h1>Subscribers</h1>
       <p className="bill-lead">PPPoE customers log in through RADIUS; their status and plan decide what the router gives them.</p></div>
     <div className="bill-tabs" role="tablist">
-      {([["subs", "Subscribers"], ["cycle", "Billing cycle"], ["plans", "Plans"], ["nas", "RADIUS routers"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
+      {([["subs", "Subscribers"], ["support", "Support"], ["cycle", "Billing cycle"], ["plans", "Plans"], ["nas", "RADIUS routers"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
     </div>
     {tab === "subs" && <Subscribers plans={plans} nas={nas} canOperate={canOperate} canManage={canManage} />}
+    {tab === "support" && <SupportQueue canReply={canReply} />}
     {tab === "cycle" && <BillingCycle canManage={canManage} />}
     {tab === "plans" && <Plans plans={plans} canManage={canManage} onChanged={loadRefs} />}
     {tab === "nas" && <Routers nas={nas} canManage={canManage} onChanged={loadRefs} />}
@@ -143,7 +145,7 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Customer[] | null>(null);
-  const [newCustomer, setNewCustomer] = useState<{ accountRef: string; name: string; phone: string; email: string } | null>(null);
+  const [newCustomer, setNewCustomer] = useState<{ accountRef: string; name: string; phone: string; email: string; whatsappOptIn: boolean } | null>(null);
   const [form, setForm] = useState({ planId: plans[0]?.id ?? "", accessType: "PPPOE" as "PPPOE" | "STATIC", username: "", staticIp: "", nasId: nas[0]?.id ?? "", status: "ACTIVE" as "PENDING" | "ACTIVE", paidUntil: "", neverSuspend: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -177,11 +179,12 @@ function AddSubscriber({ plans, nas, onClose, onCreated }: { plans: Plan[]; nas:
             <label><span className="field-label">Name</span><input className="text-input" required value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} /></label>
             <label><span className="field-label">Phone</span><input className="text-input" value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} /></label>
             <label><span className="field-label">E-mail (reminders, receipts)</span><input className="text-input" type="email" value={newCustomer.email} onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })} /></label>
+            <label className="bill-check"><input type="checkbox" checked={newCustomer.whatsappOptIn} onChange={(e) => setNewCustomer({ ...newCustomer, whatsappOptIn: e.target.checked })} /> Agreed to WhatsApp messages</label>
             <button type="button" className="text-action" onClick={() => setNewCustomer(null)}>Find an existing customer instead</button></div>
         : <><input className="text-input" placeholder="Search account, name or phone" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find the customer" autoFocus />
           <ul className="bill-pick-list">{found === null ? <li className="nms-sub">Searching…</li> : found.map((c) => <li key={c.id}><button type="button" onClick={() => setCustomer(c)}><strong>{c.accountRef}</strong> · {c.name}{c.services ? <small> · {c.services} service{c.services > 1 ? "s" : ""}</small> : null}</button></li>)}
             {found && !found.length && <li className="nms-sub">No customer matches.</li>}
-            <li><button type="button" className="bill-pick-add" onClick={() => setNewCustomer({ accountRef: "", name: q.trim(), phone: "", email: "" })}><Plus size={11} aria-hidden /> New customer</button></li></ul></>}
+            <li><button type="button" className="bill-pick-add" onClick={() => setNewCustomer({ accountRef: "", name: q.trim(), phone: "", email: "", whatsappOptIn: false })}><Plus size={11} aria-hidden /> New customer</button></li></ul></>}
     </fieldset>
     <div className="bill-row">
       <label><span className="field-label">Plan</span><select className="select-input" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {speed(p.downloadKbps)} · {naira(p.priceKobo)}</option>)}</select></label>

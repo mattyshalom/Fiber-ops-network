@@ -228,6 +228,9 @@ model Organization {
   billingNotices           BillingNotice[]
   paystackCustomers        PaystackCustomer[]
   paystackTransactions     PaystackTransaction[]
+  customerLoginCodes       CustomerLoginCode[]
+  supportTickets           SupportTicket[]
+  supportMessages          SupportMessage[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
 }
@@ -246,6 +249,8 @@ model User {
   chatMessages              ChatMessage[]
   chatMentions              ChatMention[]
   chatChannelsCreated       ChatChannel[]                @relation("ChatChannelCreator")
+  supportTicketsAssigned    SupportTicket[]              @relation("SupportTicketAssignee")
+  supportMessages           SupportMessage[]
   nmsAlertRecipients        NmsAlertRecipient[]
   nmsAlertPreference        NmsAlertPreference?
   nmsNotifications          NmsNotification[]
@@ -607,6 +612,8 @@ model Customer {
   billingNotices   BillingNotice[]
   paystack         PaystackCustomer?
   paystackPayments PaystackTransaction[]
+  loginCodes       CustomerLoginCode[]
+  supportTickets   SupportTicket[]
   usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
@@ -615,6 +622,10 @@ model Customer {
   phone            String?
   /// For billing reminders and receipts (P9).
   email            String?
+  /// The customer agreed to service messages by WhatsApp (required by WhatsApp's rules).
+  whatsappOptIn    Boolean                 @default(false)
+  /// Raised to sign the customer out everywhere (customer page sessions carry it).
+  portalVersion    Int                     @default(1)
   address          String?
   latitude         Float?
   longitude        Float?
@@ -1795,6 +1806,7 @@ model BillingPlan {
   updatedAt      DateTime       @updatedAt
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   subscriptions  Subscription[]
+  pendingFor     Subscription[] @relation("PendingPlan")
 
   @@unique([organizationId, name])
 }
@@ -1859,6 +1871,10 @@ model Subscription {
   actions         RadiusAction[]
   ledgerEntries   LedgerEntry[]
   notices         BillingNotice[]
+  supportTickets  SupportTicket[]
+  /// Downgrade chosen by the customer: applied at the next renewal (docs/p9-billing.md §18).
+  pendingPlanId   String?             @db.Uuid
+  pendingPlan     BillingPlan?        @relation("PendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, status])
   @@index([customerId])
@@ -2042,4 +2058,65 @@ model PaystackTransaction {
   customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, status, createdAt])
+}
+
+/// One-time sign-in code for the customer page (docs/p9-billing.md §17). Only a hash is kept.
+model CustomerLoginCode {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  customerId     String       @db.Uuid
+  codeHash       String
+  /// WHATSAPP / EMAIL
+  channel        String
+  expiresAt      DateTime
+  attempts       Int          @default(0)
+  usedAt         DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+}
+
+/// A customer's support request from their page (docs/p9-billing.md §18).
+model SupportTicket {
+  id             BigInt           @id @default(autoincrement())
+  organizationId String           @db.Uuid
+  customerId     String           @db.Uuid
+  subscriptionId String?          @db.Uuid
+  /// CONNECTION / SLOW / BILLING / PASSWORD / PLAN / OTHER
+  category       String
+  subject        String
+  /// OPEN / IN_PROGRESS / WAITING_CUSTOMER / RESOLVED / CLOSED
+  status         String           @default("OPEN")
+  assignedToId   String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  /// Last message from the customer / from staff: who is waiting for whom.
+  customerLastAt DateTime         @default(now())
+  staffLastAt    DateTime?
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  subscription   Subscription?    @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  assignedTo     User?            @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages       SupportMessage[]
+
+  @@index([organizationId, status, updatedAt])
+  @@index([customerId, createdAt])
+}
+
+model SupportMessage {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  ticketId       BigInt
+  /// CUSTOMER / STAFF / SYSTEM
+  author         String
+  staffId        String?       @db.Uuid
+  body           String
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  staff          User?         @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, id])
 }

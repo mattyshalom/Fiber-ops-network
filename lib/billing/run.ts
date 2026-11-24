@@ -15,10 +15,11 @@ import { prisma } from "@/lib/prisma";
  */
 
 type Trigger = "SCHEDULE" | "MANUAL" | "PAYMENT";
-const SUB_SELECT = { id: true, customerId: true, accessType: true, staticIp: true, planId: true, status: true, paidUntil: true, graceDays: true, neverSuspend: true,
+const SUB_SELECT = { id: true, customerId: true, accessType: true, staticIp: true, planId: true, pendingPlanId: true, status: true, paidUntil: true, graceDays: true, neverSuspend: true,
+  pendingPlan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } },
   plan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } }, customer: { select: { accountRef: true, name: true } } } as const;
 type Row = Prisma.SubscriptionGetPayload<{ select: typeof SUB_SELECT }>;
-const cycleSub = (r: Row): CycleSub => ({ id: r.id, status: r.status, paidUntil: r.paidUntil, graceDays: r.graceDays, neverSuspend: r.neverSuspend, plan: r.plan });
+const cycleSub = (r: Row): CycleSub => ({ id: r.id, status: r.status, paidUntil: r.paidUntil, graceDays: r.graceDays, neverSuspend: r.neverSuspend, plan: r.plan, nextPlan: r.pendingPlanId ? r.pendingPlan : null });
 
 export type RunItem = { subscriptionId: string; customer: string; plan: string; step: Step["kind"] | "REMIND"; detail: string; applied: boolean };
 
@@ -77,6 +78,7 @@ export async function runBilling(organizationId: string, options: { trigger: Tri
         const data: Prisma.SubscriptionUpdateInput = { status: to, ...(to !== sub.status ? { statusChangedAt: now } : {}) };
         if (step.kind === "RENEW") {
           data.paidUntil = step.to;
+          if (step.switchPlan && sub.pendingPlanId) { data.plan = { connect: { id: sub.pendingPlanId } }; data.pendingPlan = { disconnect: true }; }
           await tx.ledgerEntry.create({ data: { organizationId, customerId, subscriptionId: sub.id, kind: "RENEWAL", amountKobo: -step.amountKobo, periodFrom: step.from, periodTo: step.to,
             description: `${step.planName}: ${step.from.toISOString().slice(0, 10)} to ${step.to.toISOString().slice(0, 10)}` } });
           await tx.subscriptionEvent.create({ data: { organizationId, subscriptionId: sub.id, kind: "RENEWED", reason: describe(step) } });
@@ -90,9 +92,14 @@ export async function runBilling(organizationId: string, options: { trigger: Tri
           if (to === "GRACE") await notice(tx, organizationId, customerId, sub.id, "GRACE", key);
           if (to === "SUSPENDED") await notice(tx, organizationId, customerId, sub.id, "SUSPENDED", key);
           if (to === "ACTIVE" && (sub.status === "SUSPENDED" || sub.status === "GRACE")) await notice(tx, organizationId, customerId, sub.id, "RESTORED", key);
-          await enqueue(tx, organizationId, sub.id, actionsFor(before, { ...before, status: to }), `Billing: ${describe(step)}`);
+          await enqueue(tx, organizationId, sub.id, actionsFor(before, { ...before, status: to, planId: step.kind === "RENEW" && step.switchPlan && sub.pendingPlanId ? sub.pendingPlanId : before.planId }), `Billing: ${describe(step)}`);
           sub.status = to; changed.add(sub.id);
+        } else if (step.kind === "RENEW" && step.switchPlan && sub.pendingPlanId) {
+          // Still live: the downgrade reaches the router in place (CoA).
+          await enqueue(tx, organizationId, sub.id, actionsFor(before, { ...before, planId: sub.pendingPlanId }), `Plan changed to ${step.planName} at renewal`);
+          changed.add(sub.id);
         }
+        if (step.kind === "RENEW" && step.switchPlan && sub.pendingPlanId) { sub.planId = sub.pendingPlanId; sub.pendingPlanId = null; }
       }
       for (const s of state.values()) {
         for (const kind of remindersFor(cycleSub(s), p.balanceAfter, now, settings)) {

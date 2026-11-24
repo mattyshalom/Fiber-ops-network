@@ -77,3 +77,17 @@ export async function routerIdentity(api: RouterApi) {
   const version = (resource.body as { version?: string })?.version ?? "?";
   return { name, version };
 }
+
+/**
+ * Live rate of a PPPoE subscriber from the dynamic simple queue MikroTik creates
+ * for the session (named "<pppoe-USERNAME>"). Bits per second as seen from the
+ * customer: download = what the queue sends to them.
+ */
+export async function queueRate(api: RouterApi, username: string) {
+  const res = await call(api, "GET", `/queue/simple?name=${encodeURIComponent(`<pppoe-${username}>`)}`, undefined, 4000);
+  if (res.status !== 200 || !Array.isArray(res.body)) fail(res, "Reading the live rate");
+  const q = (res.body as Array<{ rate?: string }>)[0];
+  if (!q?.rate) return null;
+  const [up, down] = q.rate.split("/").map((v) => Number(v));
+  return Number.isFinite(up) && Number.isFinite(down) ? { upBps: up, downBps: down } : null;
+}

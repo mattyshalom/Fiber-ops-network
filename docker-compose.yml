@@ -215,6 +215,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
       P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
       BILLING_RUN_MINUTES: ${BILLING_RUN_MINUTES:-5}
+      APP_URL: ${APP_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-}

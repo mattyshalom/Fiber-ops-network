@@ -1,6 +1,6 @@
 # P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
 
-**Status:** B1–B4 built (2026-11-25): see §12–16. B5–B6 to come.
+**Status:** B1–B5 built (2026-11-25): see §12–17. B6 to come.
 **Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
 FreeRADIUS reading this app's database; Paystack; prepaid monthly.
 **Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
@@ -355,3 +355,99 @@ webhook credited by reconciliation, not twice; other organization's address refu
 **Needs from you:** a Paystack **test** secret key (enter it in the app), and — for dedicated bank
 accounts — Paystack must enable "Dedicated Virtual Accounts" on your business. Webhooks need the
 app reachable from the internet (hosting).
+
+## 17. B5 as built (2026-11-25): WhatsApp and the customer page
+
+SMS was replaced by **WhatsApp** (your choice). E-mail remains the fallback.
+
+- **WhatsApp set-up** (Subscribers → Billing cycle → WhatsApp; administrators): your own WhatsApp
+  Business number through **Meta's Cloud API** (phone number ID + permanent token) or **Twilio**
+  (account SID, auth token, WhatsApp number). Tokens stored encrypted, never shown again. Business
+  messages must use templates approved by WhatsApp; create these four and enter their names
+  (Meta) or content SIDs (Twilio):
+
+  | Template | Used for | Variables |
+  |---|---|---|
+  | reminder | due in 5 days, due tomorrow, grace | {{1}} first name · {{2}} plan · {{3}} paid-up date · {{4}} amount to pay · {{5}} how to pay |
+  | suspended | service paused | {{1}} first name · {{2}} plan · {{3}} amount · {{4}} how to pay |
+  | receipt | renewed, back on | {{1}} first name · {{2}} amount · {{3}} plan · {{4}} paid up to · {{5}} wallet balance |
+  | code | sign-in code | {{1}} code — Meta: an **authentication** template (copy-code button) |
+
+  "How to pay" = the customer's own Paystack account number and their page (`APP_URL/my/<org>`).
+  **Save and test** sends a sample receipt to a number you give.
+- **Consent**: WhatsApp's rules require it. `Customer.whatsappOptIn` (default **no**): staff tick
+  "Agreed to WhatsApp messages" when signing a customer up or under **Edit contact** on the wallet
+  (with how they agreed; audited); customers change it themselves on their page (audited).
+  Notices go by WhatsApp only to customers who agreed, else e-mail; otherwise "not sent" with the
+  reasons (e.g. "no WhatsApp consent; no e-mail address").
+- **Customer page** `/my/<organization>` (public, not indexed): sign in with the **account number** and
+  a **6-digit code** sent by WhatsApp (code template; the customer asked for it) or e-mail. Codes last
+  10 minutes, 5 tries, only the hash is kept; at most 3 codes per account per 15 minutes; the answer
+  is the same whether or not the account exists; rate-limited per address. Session: separate cookie
+  `fo_customer` signed with its own key derived from `SESSION_SECRET`, 14 days, valid for that
+  organization only; **Sign out on every device** ends all sessions.
+  Shows: wallet and what to pay for next month; **Pay online** (Paystack checkout for any amount,
+  needs their e-mail); **their own bank account number** (or a button to get one); each service with
+  plan, speed, price, status, paid-up date, online now and login; data used per month (6 months);
+  payments and renewals with **printable receipts** (VAT shown for renewals); e-mail and WhatsApp
+  preferences.
+- The **"service paused"** page has a **Sign in to pay** button to the customer page.
+- billing-worker needs `APP_URL` for the link in messages.
+
+**Tested:** unit (Nigerian numbers → +234…, template variables, how-to-pay, readiness) and integration
+(`billing-b5.test.ts`, Meta API intercepted): set-up permissions, token encrypted and hidden, test
+message; same answer for unknown accounts; code by WhatsApp with the copy-code button, only its hash
+stored; wrong code refused, right code signs in once, for that organization only; 5 tries per code,
+3 codes per 15 minutes; the customer's own figures; online payment refused when Paystack is not set
+up; preferences saved and audited; sign out everywhere invalidates old cookies; reminder sent by
+WhatsApp to the consenting customer, the other marked with the reasons.
+
+## 18. Customer page, part 2 (2026-11-24): self-service
+
+The customer page now has four tabs — **Overview**, **Usage & speed**, **Support**, **Payments** —
+and staff can open any customer's page read-only (**View as customer**).
+
+- **Staff preview**: on a subscriber's wallet (and on a support request), *View as customer* opens
+  the customer page as that customer sees it, for 1 hour, in the staff member's own browser
+  (support, NOC, administrators; audited `CUSTOMER_PAGE_PREVIEWED`). Paying, changing settings,
+  changing plan and opening or answering requests are refused in a preview.
+- **Subscription progress** (Overview): "Day X of 30", days left and the renewal date; green, amber
+  in the last 5 days, red at 2 days or less. The period starts at the last renewal ending on the
+  paid-up date (otherwise one calendar month before it).
+- **Outage notice**: an open incident with the customer attached (e.g. opened from a port-down
+  alarm's fibre impact, P7 §25) shows "We know about a problem affecting your service" with its
+  status, so the customer does not need to report it.
+- **Change plan** (Overview): pick a plan, see what it does, confirm (`lib/billing/plan-change.ts`):
+  - upgrade of a live, paid-up service → **now**; the wallet pays the price difference for the
+    days left in the month (pro rata, recorded as a renewal "Upgrade A → B for N days"); the router
+    gets the new speed in place (CoA). If the wallet is short, the customer is told how much to pay.
+  - downgrade → **at the next renewal** (`Subscription.pendingPlanId`); the billing cycle switches
+    the plan and charges the new price then (and changes the speed in place if still live).
+    Choosing the current plan again cancels it.
+  - a service that is not live → changes now, free; the next renewal charges the new price.
+- **Live traffic** (Usage): the open session (since, address, data so far) every 5 seconds; the
+  current speed from the router's `<pppoe-user>` queue when the router has a RouterOS API login
+  (RADIUS routers → Setup → 3), otherwise the session's average; bars against the plan speed.
+- **Speed test** (Usage): latency (5 pings), download (10 MB, 25 MB on plans ≥ 100 Mb/s) and upload
+  (4–10 MB) **between the customer and this server** — meaningful when the server sits on the
+  network (PoP). Signed-in customers only, 12 test requests per 10 minutes per address.
+- **Usage log** (Usage): the last 30 sessions (connected, duration, data, how it ended, address)
+  and data per month.
+- **Support** (Support tab): requests by category (no internet, slow, billing, **password change**,
+  plan, other), title and details; conversation; at most 5 open per customer; a reply re-opens a
+  request waiting for the customer. Password changes are requests handled by staff (a PPPoE change
+  disconnects the customer until their router is updated; Wi-Fi needs the ONT).
+  **Staff**: Subscribers → **Support**: queue (open / resolved / all; "needs reply" when the customer
+  wrote last), request with the customer's services, reply and status (support, NOC,
+  administrators). The customer is told by WhatsApp (optional 5th template **ticket**: {{1}} name,
+  {{2}} request number, {{3}} status, {{4}} link) or e-mail, and sees a badge on the Support tab.
+- **Payments** tab: pay online, own bank account number, statement with receipts, e-mail and
+  WhatsApp preferences, sign out.
+
+**Tested:** unit (`plan-change.test.ts`: pro-rata upgrade, downgrade at renewal, not live, cancel)
+and integration (`billing-portal-plus.test.ts`: upgrade refused when the wallet is short then made
+with the pro-rata charge and a speed change; downgrade booked and applied at renewal with the new
+price; request opened → staff queue "needs reply" → staff reply → customer sees it (first name only)
+→ customer reply re-opens; requests private; 5 open at most; previews cannot open requests; live
+traffic offline then online with average speed; speed test only for signed-in customers; outage
+notice; progress period).

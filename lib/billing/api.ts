@@ -113,7 +113,7 @@ export async function usageSince(usernames: string[], from: Date) {
 
 export const subscriptionSelect = {
   id: true, accessType: true, username: true, staticIp: true, status: true, statusChangedAt: true, paidUntil: true, graceDays: true, neverSuspend: true, notes: true, createdAt: true,
-  customer: { select: { id: true, accountRef: true, name: true, phone: true, email: true } },
+  customer: { select: { id: true, accountRef: true, name: true, phone: true, email: true, whatsappOptIn: true } },
   plan: { select: { id: true, name: true, downloadKbps: true, uploadKbps: true, priceKobo: true } },
   nas: { select: { id: true, name: true, ipAddress: true } },
 } as const;

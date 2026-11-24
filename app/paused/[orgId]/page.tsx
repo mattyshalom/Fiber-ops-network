@@ -22,10 +22,11 @@ export default async function Paused({ params }: { params: Promise<{ orgId: stri
       <h1>Your internet service is paused</h1>
       <p>Your subscription&apos;s paid-up period has ended, so browsing is paused for now. Nothing has been lost: your account, plan and settings are kept.</p>
       <ol className="paused-steps">
-        <li><strong>Renew your subscription</strong> through your usual payment channel.</li>
+        <li><strong>Renew your subscription</strong>: sign in below to pay online or see your own bank account number, or use your usual payment channel.</li>
         <li><strong>Your connection comes back on its own</strong> as soon as the payment is confirmed — usually within a minute. You may need to refresh this page.</li>
       </ol>
       {(contact.supportPhone || contact.supportEmail) && <p className="paused-contact">Need help? {contact.supportPhone && <>Call <a href={`tel:${contact.supportPhone}`}>{contact.supportPhone}</a></>}{contact.supportPhone && contact.supportEmail ? " or " : ""}{contact.supportEmail && <>e-mail <a href={`mailto:${contact.supportEmail}`}>{contact.supportEmail}</a></>}.</p>}
+      {org && <p><a className="primary-button paused-pay" href={`/my/${orgId}`}>Sign in to pay</a></p>}
       <p className="paused-foot">Already paid? Wait a minute, then reload. If it is still paused after 10 minutes, contact us with your account number.</p>
     </section>
   </main>;
