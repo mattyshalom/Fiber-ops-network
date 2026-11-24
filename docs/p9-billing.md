@@ -231,8 +231,8 @@ a second login during an open session refused; login allowed again after stop.
 - **Walled garden**: the per-router **Setup** in the app gives the MikroTik script — DNS and the app
   allowed for `fo-suspended`, everything else dropped, plain-HTTP web redirected through the
   router's proxy to **`/paused/<organization>`** (public, no personal data, says payment restores
-  service automatically; support phone / e-mail from organization settings `supportPhone`,
-  `supportEmail`). HTTPS cannot be redirected (it simply fails). Rules are placed at the top:
+  service automatically; support phone / e-mail set under Billing cycle → **Support contact**,
+  stored as organization settings `supportPhone`, `supportEmail`). HTTPS cannot be redirected (it simply fails). Rules are placed at the top:
   review them against the existing firewall before pasting.
 - **Staff**: subscriber page shows what the router was told and answered; **Disconnect now**
   (support, administrators, NOC); routers have API login + **Test** (identity and RouterOS version).

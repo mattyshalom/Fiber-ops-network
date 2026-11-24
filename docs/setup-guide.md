@@ -1,0 +1,552 @@
+# FiberOps setup guide
+
+Step-by-step set-up of every part of ThinkNet FiberOps, for the administrators and senior
+staff who run it. Each setup says who can do it, what you need first, the steps, and how to
+check that it worked.
+
+Two places hold settings:
+
+- **The server's `.env` file** holds switches and server secrets. Only the person who runs the
+  server edits it, and every change needs a redeploy (`scripts/deploy.sh`).
+- **The app** holds everything else, including payment and WhatsApp keys. Keys entered in the
+  app are stored encrypted and never shown again in full.
+
+Never put a real password, token or key in `.env.example`. That file is shared with the code.
+
+**Suggested order:** 1 → 2 → 3, then the parts you use. For billing, follow 12 to 20 in order.
+
+---
+
+## 1. Server and first sign-in
+
+**Who:** whoever runs the server.
+
+### Before you start
+- A Linux server with Docker and Docker Compose, `curl`, and a TLS reverse proxy (Caddy, nginx or similar).
+- A domain name pointing at the server. Sign-in only works over HTTPS.
+
+### Steps
+1. Copy the example settings: `cp .env.example .env`.
+2. In `.env`, set at least:
+   - `SESSION_SECRET`: generate with `openssl rand -base64 48`.
+   - `POSTGRES_PASSWORD`: a long random value. It is fixed when the database is first created.
+   - `BOOTSTRAP_ORG_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`: your company name and the first administrator.
+   - `APP_URL`: the address people will open, for example `https://ops.example.com`. Alerts, WhatsApp messages and customer links use it.
+   - `P5_TIME_ZONE`: `Africa/Lagos`.
+   - Leave `SEED_DEMO_DATA="false"`.
+3. Run `scripts/deploy.sh`. It checks `.env`, builds, migrates the database and waits for the app to be healthy.
+4. Point the reverse proxy at `127.0.0.1:3000` (or your `APP_PORT`).
+5. Sign in with the bootstrap administrator and change the password when asked.
+6. Remove `BOOTSTRAP_ADMIN_PASSWORD` from `.env`.
+
+### Check it worked
+- `scripts/deploy.sh --status` shows the containers running and the health check passing.
+- You can sign in at your HTTPS address. If sign-in does nothing, the site is being served over plain HTTP.
+
+---
+
+## 2. Staff accounts and roles
+
+**Who:** administrators.
+
+### Before you start
+- Each person's name and work e-mail, and which regions and PoPs they cover.
+
+### Steps
+1. Open **Staff management** → **Create staff account**.
+2. Enter **Full name**, **Email** and an **Initial password** of 12 characters or more. The person changes it at first sign-in.
+3. Choose the **Department role**:
+
+   | Role | Typical use |
+   |---|---|
+   | Administrator | Everything, including settings, billing set-up and imports |
+   | NOC engineer | Network monitoring, alarms, fibre links, disconnecting subscribers |
+   | Customer support | Incidents, subscribers, office payments, the support queue |
+   | Field engineer / Field supervisor | Fieldwork, surveys, incident work |
+   | Network planner | Projects, plans and network records |
+
+4. Tick the **Regions covered** and **PoPs covered** so their queues show the right work.
+5. Send the person the address and the initial password by a private channel.
+
+### Check it worked
+- The person signs in, is asked to change the password, and sees only the menus their role allows.
+- The new account appears in **Audit history**.
+
+---
+
+## 3. Turning features on
+
+**Who:** whoever runs the server.
+
+Several parts of the app are off until switched on in `.env`. Change the value, then run `scripts/deploy.sh`.
+
+| Switch | Turns on |
+|---|---|
+| `NMS_ENABLED=true` | Network monitoring and its alerts (section 5) |
+| `CHAT_ENABLED=true` | Team chat (section 8) |
+| `KPI_ENABLED=true` | Staff KPIs and appraisals (section 9) |
+| `BILLING_ENABLED=true` | Subscribers, RADIUS and prepaid billing (sections 12 to 20) |
+| `P5_WEBHOOKS_ENABLED=true` | Webhooks to other systems (section 10) |
+| `P5_DEGRADATION_JOB_ENABLED`, `P5_SLA_FORECAST_ENABLED` | Nightly network health and SLA forecasts |
+
+### Check it worked
+- The matching item appears in the left-hand menu after the redeploy (for example **Network monitoring**, **Team chat**, **Performance**, **Subscribers**).
+
+---
+
+## 4. Incident SLA targets
+
+**Who:** administrators.
+
+### Before you start
+- Your working hours and the repair times you promise per severity.
+
+### Steps
+1. Open **Incident SLA targets**.
+2. Tick **Enable SLA timers**.
+3. Under **Business hours**, set the time zone (`Africa/Lagos`), the workday start and end, and the working days.
+4. Under **Severity mapping**, set the target time for each severity.
+5. Optional, WhatsApp alerts when an incident is close to breaching: in `.env` set `WHATSAPP_PROVIDER` (`meta` or `twilio`) and that provider's `META_WHATSAPP_*` or `TWILIO_*` values, then redeploy. Staff receive them only if their profile has a phone number and they agreed to WhatsApp.
+
+### Check it worked
+- Open a test incident: it shows a countdown to its target that pauses outside working hours.
+
+---
+
+## 5. Network monitoring
+
+**Who:** administrators; NOC engineers for day-to-day use.
+
+### Before you start
+- `NMS_ENABLED=true` (section 3).
+- The server can reach your management network. From the server, `ping <router IP>` works.
+- Each device allows SNMP from the server's address, with a read-only community (or SNMPv3 user). UDP 161 is open from the server to the devices.
+
+### Turn on read-only SNMP on a MikroTik (RouterOS 7)
+Try it on one router first.
+
+```
+/snmp community add name=<read-only-community> addresses=<NMS server IP>/32 read-access=yes write-access=no
+/snmp set enabled=yes
+```
+
+- Restrict or disable the built-in `public` community; by default it answers any address.
+- If the router's input firewall drops by default, allow UDP 161 from the NMS server only.
+- For SNMPv3, add the community with `security=private`, `authentication-protocol=SHA1`, `encryption-protocol=AES` and two passwords of 8+ characters. In the app choose v3, user = the community name, SHA / AES-128.
+
+### Steps
+1. Open **Network monitoring** → **Allowed networks** and add your management networks (for example `10.20.0.0/16`). The poller contacts nothing outside them.
+2. **Add device** (name, address, kind, SNMP version and community) or **Import CSV** (download the template from the import panel).
+3. Set each device's site to its PoP. This is needed later for fibre links (section 6).
+4. On the device page, tick **History** on uplinks and other important ports to keep their traffic graphs.
+5. Under **Settings**, review the alarm limits: high temperature (device 75 °C, SFP 70 °C), low light (−18 dBm) and storage nearly full (90 %).
+6. Before planned work, open **Maintenance** on the Network monitoring screen so that its alarms are recorded but not announced.
+7. Optional: turn on desktop alerts in each browser from the Network monitoring screen (HTTPS only).
+8. Behind nginx, do not buffer the live stream; the browser otherwise falls back to checking every 30 seconds:
+
+```nginx
+location ~ ^/api/(live|nms)/stream$ {
+    proxy_pass http://app:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+}
+```
+
+### Check it worked
+- Within a minute each device shows **Up** with its uptime, ports and, for MikroTik, temperature and SFP light levels.
+- **Degraded ("answers ping but not SNMP")** means a wrong community, SNMP disabled, or the server missing from the device's SNMP access list.
+- **"Not polled: outside the allowed management networks"** means you need to add its network under Allowed networks.
+
+---
+
+## 6. Customer ports, usage reports and fibre links
+
+**Who:** administrators and NOC engineers.
+
+### Before you start
+- The device is monitored (section 5). For fibre links, the device's site is its PoP, and the strands at that PoP are recorded in the network records.
+
+### Steps
+1. **Link a port to a customer**: on the device page, use the **Customer** column of the interface list (search, or add a new customer). This also turns on the port's history.
+2. **Usage report**: Network monitoring → **Customers** shows each linked customer's traffic for 24 hours, 7 or 30 days. Open one for the graph, CSV download and the monthly statement.
+3. **Share link for the customer**: on the customer's usage page, create a link valid for 1 to 90 days. It is shown once; copy it and send it. You can withdraw it at any time.
+4. **Link a port to its fibre**: click the port to open its interface page. Under **Fibre and customers**, pick the strand end the port lights.
+
+### Check it worked
+- The port list shows the customer's name and a **fibre** tag on linked ports.
+- Expanding a port-down alarm shows **Affects N customers** with the strands and boxes on the path. If the records stop part-way, it says where.
+
+---
+
+## 7. Alerts outside the app (Telegram, e-mail, WhatsApp)
+
+**Who:** the server person for the bot and SMTP; administrators for rules; each staff member for their own Telegram.
+
+### Before you start
+- `NMS_ENABLED=true` and `APP_URL` set (sections 1 and 3).
+
+### Steps: Telegram bot (once)
+1. In Telegram, open **@BotFather**, send `/newbot`, and follow the prompts.
+2. Put the token in `.env` as `TELEGRAM_BOT_TOKEN` and the bot's user name as `TELEGRAM_BOT_USERNAME`. Never put it in `.env.example`.
+3. Redeploy.
+
+### Steps: each person connects their Telegram
+1. Open **Network monitoring** → **Alerts** → **My alerts**.
+2. Tick **Telegram**, then **Connect Telegram**.
+3. Telegram opens the bot; press **Start**.
+4. Back in the app, press **Send test**.
+
+### Steps: a Telegram group (for example the NOC group)
+1. Add the bot to the group.
+2. In **Alerts** → **Who is told** → **Telegram groups**, make a link code.
+3. In the group, send `/link <code>`.
+
+### Steps: e-mail
+- In `.env`, set `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`, then redeploy.
+
+### Steps: WhatsApp for alarms
+- Needs a WhatsApp provider (section 4, step 5) and an approved alert template in `NMS_WHATSAPP_TEMPLATE_NAME` (Meta) or `NMS_WHATSAPP_CONTENT_SID` (Twilio).
+
+### Steps: routing rules (required)
+1. In **Alerts** → **Who is told**, press **Add rule**.
+2. Choose which alarms go to which people, groups and channels.
+
+**Without a rule, nobody is alerted outside the app.**
+
+### Check it worked
+- **Send test** arrives in Telegram.
+- Unplug a test port or use a lab device: the alert arrives by the channels in your rule.
+- The server person can see what was planned and sent with `docker compose logs --tail 50 nms-notifier`.
+
+---
+
+## 8. Team chat
+
+**Who:** the server person; administrators moderate.
+
+### Steps
+1. Set `CHAT_ENABLED=true` and redeploy.
+2. Open **Team chat**. The default channels are created the first time someone opens it.
+3. For mentions to reach people who are away, set up the Telegram bot and/or SMTP (section 7). Mentions and direct messages not seen within 2 minutes are sent by Telegram, otherwise by e-mail.
+
+### Check it worked
+- Mention a colleague who is signed out: they receive a Telegram message or e-mail within about 2 minutes, linking to the conversation.
+
+---
+
+## 9. Staff KPIs
+
+**Who:** the server person; administrators set targets.
+
+### Before you start
+- Incident SLA targets with working hours (section 4), so "Fixed within SLA" can be measured.
+
+### Steps
+1. Set `KPI_ENABLED=true` and redeploy.
+2. Open **Performance** → **Targets** and set the targets and weights per role.
+3. In **Performance** → **Team**, set each person's supervisor.
+
+### Check it worked
+- **Performance** shows each person's scores for the current month.
+
+---
+
+## 10. Webhooks to other systems
+
+**Who:** administrators (with the server person).
+
+### Before you start
+- `P5_WEBHOOKS_ENABLED=true` and `WEBHOOK_SECRET_KEY` (generate with `openssl rand -base64 32`) in `.env`. Keep this key with your backups.
+- An HTTPS address on the receiving system.
+
+### Steps
+1. Open **Webhooks** → **Add a webhook**.
+2. Enter the **Endpoint URL (https)**, an optional description, and choose the **Events**.
+3. Copy the signing secret shown once, store it in the receiving system, and press **I have stored it**.
+4. The receiving system checks each delivery with the headers `X-FiberOps-Signature`, `X-FiberOps-Event`, `X-FiberOps-Event-Id` and `X-FiberOps-Delivery`.
+
+### Check it worked
+- **Deliveries** shows each attempt with its status and the receiving system's response.
+
+---
+
+## 11. Backups
+
+**Who:** whoever runs the server.
+
+### Steps
+1. Backups run nightly at `BACKUP_AT` (default 01:30) into `BACKUP_DIR` (default `./backups`), keeping the newest `BACKUP_KEEP` (default 14).
+2. Copy backups off the server. Mount a NAS or USB disk in `docker-compose.override.yml` and set, with single quotes:
+   `BACKUP_COPY_COMMAND='cp "$1" /offsite/'`
+3. Keep a copy of `.env` somewhere safe and separate. Without `SESSION_SECRET` and `WEBHOOK_SECRET_KEY`, a restored database cannot read its stored keys.
+
+### Check it worked
+- `docker compose run --rm backup verify` restores the newest backup into a scratch database and prints row counts. Run it monthly.
+- `backups/last-success` is less than a day old.
+
+---
+
+## 12. Billing: plans
+
+**Who:** administrators.
+
+### Before you start
+- `BILLING_ENABLED=true` (section 3).
+
+### Steps
+1. Open **Subscribers** → **Plans** → **Add plan**.
+2. Enter the name, download and upload speed (MikroTik units: 1 Mb/s = 1000 kb/s) and monthly price including VAT.
+
+Current plans (symmetric, VAT included):
+
+| Plan | Speed | Price per month |
+|---|---|---|
+| Net Starter | 15 Mb/s | ₦13,750 |
+| Net Plus | 25 Mb/s | ₦22,800 |
+| Net Power | 35 Mb/s | ₦27,900 |
+| Net Power Plus | 50 Mb/s | ₦33,900 |
+| Net Elite | 100 Mb/s | ₦56,400 |
+| Net Max | 155 Mb/s | ₦75,000 |
+| Net Pro | 200 Mb/s | ₦86,000 |
+| Net Turbo | 300 Mb/s | ₦98,400 |
+
+3. If you import from MikroTik, name plans like your PPP profiles (for example `Net-Starter`) so they match automatically.
+
+### Check it worked
+- The plans appear in the list. Changing a plan's speed later changes it in place for subscribers who are online.
+
+---
+
+## 13. Billing: the RADIUS server
+
+**Who:** whoever runs the server.
+
+### Before you start
+- The server must be reachable from your routers on UDP 1812 and 1813. This depends on where the server is hosted: on your own network at a PoP, or a cloud server with a VPN or public address to the routers.
+
+### Steps
+1. In `.env`, set `RADIUS_DB_PASSWORD` to 16 or more random characters, and `RADIUS_BIND` to the address RADIUS should listen on.
+2. Start it: `docker compose --profile billing up -d --build`. This creates the restricted database role, then starts `radius` and `billing-worker`.
+3. In the firewall, allow UDP 1812 and 1813 only from your routers' addresses.
+
+### Check it worked
+- `docker compose ps` shows `radius` and `billing-worker` running.
+- `docker compose logs --tail 50 radius` ends with "Ready to process requests".
+
+---
+
+## 14. Billing: adding a MikroTik router to RADIUS safely
+
+**Who:** an administrator and the network engineer for that router.
+
+This does **not** affect customers already connected with local PPP secrets. The router checks its own `/ppp secret` list first and asks RADIUS only about user names it does not have.
+
+### Before you start
+- The RADIUS server is running (section 13).
+- A quiet hour, and a spare ONT or router for a test account.
+
+### Steps
+1. **Back up the router**:
+   ```
+   /export file=before-radius
+   /system backup save name=before-radius
+   /ppp active print count-only
+   ```
+   Write down the number of active sessions.
+2. In the app: **Subscribers** → **RADIUS routers** → **Add router**. Enter the address the router sends from. A secret is generated and shown once with the commands. Then ask the server person to restart RADIUS: `docker compose restart radius`.
+3. On the router, paste the commands from the app. They look like this:
+   ```
+   /radius add service=ppp address=<RADIUS server IP> secret=<secret> src-address=<router IP> timeout=3s
+   /radius incoming set accept=yes port=3799
+   /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+   ```
+   None of these disconnects anyone.
+4. **Check, do not change**, the PPPoE server: `/interface pppoe-server server print`. The `authentication` list must include `mschap2` (the default does). **Never change PPPoE server settings on a live router.** It can drop every session.
+5. **Test account**: **Subscribers** → **Add subscriber** with a user name that is *not* in `/ppp secret`. Put it on the spare ONT and connect.
+
+### Check it worked
+- The test subscriber shows **online** in the app within seconds.
+- **Suspend**, **Activate** and **Disconnect now** on the subscriber page act within seconds, and the page shows what the router answered.
+- `/ppp active print count-only` is the same as in step 1 (plus the test account).
+
+### Undo
+- `/ppp aaa set use-radius=no`: RADIUS accounts stop; local customers are unaffected. Or `/import before-radius.rsc`.
+
+### If the router shows "connection refused" or timeouts
+- The router's address in the app must be the address its packets come *from* (`src-address`).
+- RADIUS must have been restarted after adding the router.
+- UDP 1812/1813 must be open from the router to the server.
+
+---
+
+## 15. Billing: walled garden and static-IP customers
+
+**Who:** an administrator and the network engineer.
+
+Suspended customers are not cut off completely. They can reach DNS and the payment page, and plain web pages are redirected to a **"service paused"** page with a **Sign in to pay** button.
+
+### Steps
+1. **Subscribers** → **RADIUS routers** → **Setup** for the router.
+2. **Step 2, walled garden**: copy the script and review it against the router's existing firewall before pasting. Its rules only match addresses in the `fo-suspended` list, which holds only suspended RADIUS subscribers.
+3. **Step 3, API login** (needed for static-IP customers and for customers' live speed): paste the commands shown, which create a `fiberops-api` user group, a user allowed only from the app server, and turn on the `www-ssl` service (the router needs a certificate). Then enter the API address, user and password in the app and press **Test**.
+
+### Check it worked
+- **Test** shows the router's identity and RouterOS version.
+- Suspend the test subscriber: on its device, an `http://` page redirects to "service paused". `https://` pages simply fail; that is expected.
+- A suspended static-IP subscriber's address appears in `/ip firewall address-list print where list=fo-suspended`.
+
+---
+
+## 16. Billing: cycle settings, dry run and going live
+
+**Who:** administrators.
+
+The billing cycle renews services from the customer's wallet, puts unpaid services in grace, suspends after grace, and reconnects on payment.
+
+### Steps
+1. Open **Subscribers** → **Billing cycle**.
+2. Check the settings:
+   - **Grace days**: 2.
+   - **Suspension hours**: 09:00 to 19:00, Lagos time. Nobody is suspended outside them.
+   - **Suspension days**: untick Sunday if you do not want suspensions on Sundays.
+   - **Circuit breaker**: if one run would suspend more than 5 % *and* more than 10 services, it suspends nobody and flags the run.
+   - **Reminders**: 5 days and 1 day before.
+3. Keep the mode on **Dry run** for at least one full month. Runs then record what *would* happen and change nothing.
+4. Press **Run now** and read the report: renewals, grace, suspensions and reactivations.
+5. For staff and VIP accounts, tick **Never suspend** on the subscriber.
+6. When the reports match your records, switch the mode to **Live** and type `LIVE` to confirm.
+
+### Check it worked
+- In dry run, each report lists "would renew / would suspend" and no subscriber changes.
+- In live, a test customer paid at the office (**Record payment** on the wallet) is renewed at once.
+
+---
+
+## 17. Billing: Paystack
+
+**Who:** administrators.
+
+### Before you start
+- A Paystack business account. For each customer's own bank account number, ask Paystack to enable **Dedicated Virtual Accounts**.
+- The app reachable from the internet over HTTPS, so Paystack can notify it.
+
+### Steps
+1. In Paystack → Settings → **API Keys & Webhooks**, copy the **test** secret key (`sk_test_…`).
+2. In the app: **Subscribers** → **Billing cycle** → **Paystack**, paste the key. It is checked with Paystack before it is saved.
+3. Choose the bank for customers' accounts (Wema or Titan; "test bank" with a test key).
+4. Copy the **webhook URL** the app shows and paste it into Paystack's webhook field.
+5. At go-live, repeat with the live key (`sk_live_…`).
+
+### Check it worked
+- On a test customer's wallet, **Create bank account** gives an account number, and **Payment link** opens Paystack checkout for the amount owed.
+- Pay with a Paystack test card: the payment appears in the wallet within seconds, and a suspended test service reconnects.
+- Missed notifications are caught by a check every 15 minutes.
+
+---
+
+## 18. Billing: WhatsApp messages to customers
+
+**Who:** administrators.
+
+### Before you start
+- A WhatsApp Business number on **Meta's Cloud API** (phone number ID and a permanent token) or **Twilio** (account SID, auth token and WhatsApp number).
+- Message templates approved by WhatsApp. Create these in Meta Business Manager (or Twilio Content). Suggested wording:
+
+| Template | Sent when | Suggested wording |
+|---|---|---|
+| reminder | 5 days and 1 day before due, and in grace | Hello {{1}}, your {{2}} internet is paid up to {{3}}. Please pay {{4}} to stay connected. {{5}} |
+| suspended | service paused | Hello {{1}}, your {{2}} internet is paused because {{3}} is due. Pay to reconnect automatically: {{4}} |
+| receipt | renewed or back on | Hello {{1}}, we received {{2}} for {{3}}. You are paid up to {{4}}. Wallet balance: {{5}}. |
+| code | customer signs in | Authentication template: "{{1}} is your verification code." with a copy-code button |
+| ticket (optional) | support request updated | Hello {{1}}, your request {{2}} is now {{3}}. View it: {{4}} |
+
+"How to pay" ({{5}} or {{4}}) is filled in with the customer's own bank account number and their page link.
+
+### Steps
+1. **Subscribers** → **Billing cycle** → **WhatsApp**. Choose Meta or Twilio and enter the details.
+2. Enter each template's name (Meta) or content SID (Twilio).
+3. Enter your own number in the test field and press **Save and test**.
+4. **Consent**: WhatsApp's rules need it. Tick **Agreed to WhatsApp messages** when signing a customer up, or under **Edit contact** on the wallet, and note how they agreed. Customers can change it on their own page.
+
+### Check it worked
+- The test receipt arrives on your phone.
+- On a subscriber page, messages show as sent, or "not sent" with the reason (for example "no WhatsApp consent; no e-mail address"). Customers without consent get e-mail instead.
+
+---
+
+## 19. Billing: the customer page and support queue
+
+**Who:** customer support and administrators.
+
+Customers sign in at `APP_URL/my/<organization>` with their **account number** and a 6-digit code sent by WhatsApp or e-mail. They see their wallet, a "Day X of 30" progress bar, live traffic, a speed test, usage history, payments with printable receipts, plan changes and support requests.
+
+### Steps
+1. In **Subscribers** → **Billing cycle** → **Support contact**, enter the support phone and e-mail customers should use, and press **Save contact**. They appear on the customer page and the "service paused" page.
+2. Make sure each customer has a WhatsApp number with consent, or an e-mail address. Without either they cannot receive a sign-in code.
+3. Share the page link with customers (in the welcome message, on invoices, and on the "service paused" page, which links to it already).
+4. Handle requests in **Subscribers** → **Support**. "Needs reply" means the customer wrote last. Password-change requests are done by staff, because a new PPPoE password disconnects the customer until their router is updated.
+5. To see exactly what a customer sees, open their wallet and press **View as customer**. It opens read-only for 1 hour and is recorded in Audit history.
+6. The speed test measures between the customer and this server, so it is meaningful when the server sits on your network.
+
+### Check it worked
+- Sign in as a test customer with a real code, or use **View as customer**.
+- Open a support request as the test customer: it appears in the staff queue as "needs reply".
+- Open `APP_URL/paused/<organization>`: it shows your support phone and e-mail.
+
+---
+
+## 20. Billing: importing existing customers and switching to RADIUS
+
+**Who:** administrators, with the network engineer for each router.
+
+Customers keep the user names and passwords already on their devices. Importing changes nothing on the routers. Each customer is moved to RADIUS separately, with a one-line undo.
+
+### Before you start
+- Sections 12 to 16 done; billing in **dry run**.
+
+### Steps: import
+1. On each router, run `/ppp secret export show-sensitive` and copy the output. Passwords are only included with `show-sensitive`. Handle the text as confidential.
+2. In the app: **Subscribers** → **Import & switch-over**. Choose **MikroTik export** (or **CSV** with `username, password` and optional `account, name, phone, email, plan, static_ip, paid_until, balance, status`).
+3. Paste, choose the router and the paid-up date to use where none is given, and press **Preview**. Nothing is saved yet.
+4. Fix rows marked **needs fixing**: choose a plan for unknown profiles, and re-export rows with no password.
+5. Press **Import N subscribers**. Importing the same text again skips customers already in.
+
+### Steps: pilot switch-over (5 customers)
+1. In the switch-over list, press **Pick 5 for a pilot** (or tick 5 staff or friendly customers), choose **now**, and press **Commands for 5**.
+2. Copy the commands into the router. They disable the local secret (it is not deleted) and reconnect the session:
+   ```
+   /ppp secret disable [find name="<user>"]
+   /ppp active remove [find name="<user>"]
+   ```
+3. Within a minute each shows **On RADIUS: yes**.
+4. A red **REJECTED** means run that customer's undo line at once, then check the device's password or login method. Devices that only use CHAP must be changed to PAP or MS-CHAP, or stay on their local secret.
+
+### Steps: everyone else
+1. Move the rest in groups (for example 50 a day) choosing **at their next reconnect**, which causes no interruption.
+2. Watch the list and the Support queue.
+3. Compare one full month of dry-run reports with your current billing, and correct paid-up dates.
+4. Then set up Paystack and WhatsApp (sections 17 and 18), and switch billing to **Live** (section 16).
+5. After a quiet month, you may delete the disabled local secrets. Keep a backup export.
+
+### Check it worked
+- `/ppp active print count-only` stays the same after each group.
+- Every moved customer shows **On RADIUS: yes** and appears online in **Subscribers**.
+
+---
+
+## Go-live checklist
+
+1. HTTPS address works; `APP_URL` set; backups copied off the server and verified.
+2. Staff accounts with the right roles; administrators' passwords changed.
+3. Monitoring: devices up, history on uplinks, alert rules added, Telegram test received.
+4. Billing: plans entered; RADIUS reachable from every router; test account passes suspend, activate and disconnect; walled garden checked.
+5. Paystack live key; webhook URL in Paystack; a real small payment credited.
+6. WhatsApp templates approved; test receipt received; consent recorded.
+7. Customers imported and moved; one month of dry run compared; switched to **Live**.
+
+## Where to get help
+
+- Server logs: `docker compose logs --tail 100 <service>` for `app`, `nms-poller`, `nms-notifier`, `radius` or `billing-worker`.
+- Full technical notes: `docs/operations.md`, `docs/p7-nms.md` and `docs/p9-billing.md`.

@@ -89,6 +89,7 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
 
     <PaystackPanel canManage={canManage} />
     <WhatsAppPanel canManage={canManage} />
+    <SupportContactPanel canManage={canManage} />
 
     <h3 className="bill-h3">Runs</h3>
     {!runs.length ? <div className="ops-empty">No runs yet. The billing worker runs the cycle every few minutes (dry runs hourly){canManage ? "; or press Run now." : "."}</div>
@@ -296,6 +297,33 @@ function WhatsAppPanel({ canManage }: { canManage: boolean }) {
         {form.provider && <label><span className="field-label">Send a test receipt to (optional)</span><input className="text-input" value={form.testTo} onChange={(e) => setForm({ ...form, testTo: e.target.value })} placeholder="0803…" /></label>}
         <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save{form.testTo ? " and test" : ""}</button>
       </div>
+    </form>}
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+  </section>;
+}
+
+type ContactView = { supportPhone: string | null; supportEmail: string | null };
+
+/** Support phone and e-mail shown to customers on their page and on the "service paused" page. */
+function SupportContactPanel({ canManage }: { canManage: boolean }) {
+  const [v, setV] = useState<ContactView | null>(null);
+  const [form, setForm] = useState({ supportPhone: "", supportEmail: "" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { void api<ContactView>("/api/billing/contact").then((x) => { setV(x); setForm({ supportPhone: x.supportPhone ?? "", supportEmail: x.supportEmail ?? "" }); }).catch(() => {}); }, []);
+  if (!v) return null;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try { const r = await api<ContactView>("/api/billing/contact", { method: "PUT", body: JSON.stringify(form) }); setV(r); setMsg({ ok: true, text: "Saved. Customers see it on their page and on the service paused page." }); }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(false); }
+  };
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">CUSTOMER PAGES · SUPPORT CONTACT</span><h2>{v.supportPhone || v.supportEmail ? `Customers are told: ${[v.supportPhone, v.supportEmail].filter(Boolean).join(" · ")}` : "No support contact shown to customers"}</h2></div></div>
+    <p className="bill-lead">Shown on the customer page and on the &quot;service paused&quot; page, so customers know whom to call. Leave a field empty to hide it.</p>
+    {canManage && <form className="bill-row" onSubmit={(e) => void save(e)}>
+      <label><span className="field-label">Support phone</span><input id="support-phone" className="text-input" value={form.supportPhone} onChange={(e) => setForm({ ...form, supportPhone: e.target.value })} placeholder="0700 000 0000" /></label>
+      <label><span className="field-label">Support e-mail</span><input id="support-email" className="text-input" type="email" value={form.supportEmail} onChange={(e) => setForm({ ...form, supportEmail: e.target.value })} placeholder="support@…" /></label>
+      <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save contact</button>
     </form>}
     {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
   </section>;
