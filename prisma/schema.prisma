@@ -181,6 +181,8 @@ enum ConnectionSide {
 }
 
 model Organization {
+  serviceRequests          ServiceRequest[]
+  serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
   kpiTargets               KpiTarget[]
   kpiExclusions            KpiExclusion[]
@@ -237,6 +239,10 @@ model Organization {
 }
 
 model User {
+  serviceRequestsOwned      ServiceRequest[]             @relation("ServiceRequestOwner")
+  serviceRequestsSurveying  ServiceRequest[]             @relation("ServiceRequestSurveyor")
+  serviceRequestsInstalling ServiceRequest[]             @relation("ServiceRequestInstaller")
+  serviceRequestEvents      ServiceRequestEvent[]
   customerUsageLinks        CustomerUsageLink[]
   /// Field engineers: the field supervisor who appraises them and whose team they count toward (docs/kpi.md).
   supervisorId              String?                      @db.Uuid
@@ -495,37 +501,39 @@ model ProjectPunchItem {
 }
 
 model Asset {
-  id                    String                                  @id @default(uuid()) @db.Uuid
-  organizationId        String                                  @db.Uuid
-  projectId             String?                                 @db.Uuid
-  code                  String
-  name                  String
-  type                  String
-  status                AssetStatus                             @default(PLANNED)
-  ownership             Ownership                               @default(OWNED)
-  geometry              Json
-  geom                  Unsupported("geometry(Geometry,4326)")?
-  properties            Json                                    @default("{}")
-  strandCount           Int?
-  version               Int                                     @default(1)
-  createdAt             DateTime                                @default(now())
-  updatedAt             DateTime                                @updatedAt
-  organization          Organization                            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project               Project?                                @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  strands               FiberStrand[]
-  terminations          FiberEndpoint[]
-  splices               FiberConnection[]
-  ports                 FatPort[]
-  splitters             OpticalSplitter[]
-  portReservations      PortReservation[]
-  surveys               AssetSurvey[]
-  incidents             Incident[]
-  closureInspections    ClosureInspection[]
-  serviceIncidents      Incident[]                              @relation("IncidentServingPop")
-  incidentPopCoverage   UserIncidentPopCoverage[]
-  inventoryLocations    InventoryLocation[]                     @relation("InventoryLocationPop")
-  nmsDevices            NmsDevice[]
-  nmsMaintenanceWindows NmsMaintenanceWindow[]
+  serviceRequestsNearest ServiceRequest[]                        @relation("ServiceRequestNearestFat")
+  serviceRequestsFat     ServiceRequest[]                        @relation("ServiceRequestFat")
+  id                     String                                  @id @default(uuid()) @db.Uuid
+  organizationId         String                                  @db.Uuid
+  projectId              String?                                 @db.Uuid
+  code                   String
+  name                   String
+  type                   String
+  status                 AssetStatus                             @default(PLANNED)
+  ownership              Ownership                               @default(OWNED)
+  geometry               Json
+  geom                   Unsupported("geometry(Geometry,4326)")?
+  properties             Json                                    @default("{}")
+  strandCount            Int?
+  version                Int                                     @default(1)
+  createdAt              DateTime                                @default(now())
+  updatedAt              DateTime                                @updatedAt
+  organization           Organization                            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project                Project?                                @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  strands                FiberStrand[]
+  terminations           FiberEndpoint[]
+  splices                FiberConnection[]
+  ports                  FatPort[]
+  splitters              OpticalSplitter[]
+  portReservations       PortReservation[]
+  surveys                AssetSurvey[]
+  incidents              Incident[]
+  closureInspections     ClosureInspection[]
+  serviceIncidents       Incident[]                              @relation("IncidentServingPop")
+  incidentPopCoverage    UserIncidentPopCoverage[]
+  inventoryLocations     InventoryLocation[]                     @relation("InventoryLocationPop")
+  nmsDevices             NmsDevice[]
+  nmsMaintenanceWindows  NmsMaintenanceWindow[]
 
   @@unique([organizationId, code])
   @@index([organizationId, type, status])
@@ -607,6 +615,7 @@ model FiberConnectionEndpoint {
 }
 
 model Customer {
+  serviceRequests  ServiceRequest[]
   nmsInterfaces    NmsInterface[]
   subscriptions    Subscription[]
   ledgerEntries    LedgerEntry[]
@@ -1796,22 +1805,23 @@ enum AccessType {
 
 /// A service plan: speed (sent to the router as Mikrotik-Rate-Limit) and monthly price.
 model BillingPlan {
-  id             String         @id @default(uuid()) @db.Uuid
-  organizationId String         @db.Uuid
-  name           String
-  downloadKbps   Int
-  uploadKbps     Int
+  serviceRequests ServiceRequest[]
+  id              String           @id @default(uuid()) @db.Uuid
+  organizationId  String           @db.Uuid
+  name            String
+  downloadKbps    Int
+  uploadKbps      Int
   /// Monthly price in kobo (1 NGN = 100 kobo).
-  priceKobo      Int
-  vatPercent     Float          @default(7.5)
+  priceKobo       Int
+  vatPercent      Float            @default(7.5)
   /// true: the price includes VAT; false: VAT is added.
-  vatInclusive   Boolean        @default(true)
-  active         Boolean        @default(true)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  subscriptions  Subscription[]
-  pendingFor     Subscription[] @relation("PendingPlan")
+  vatInclusive    Boolean          @default(true)
+  active          Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscriptions   Subscription[]
+  pendingFor      Subscription[]   @relation("PendingPlan")
 
   @@unique([organizationId, name])
 }
@@ -1846,6 +1856,7 @@ model RadiusNas {
 
 /// One service for one customer (a customer may have several).
 model Subscription {
+  serviceRequest  ServiceRequest?
   id              String              @id @default(uuid()) @db.Uuid
   organizationId  String              @db.Uuid
   customerId      String              @db.Uuid
@@ -2151,4 +2162,82 @@ model OutageNotice {
 
   @@unique([incidentId, customerId, kind])
   @@index([status, createdAt])
+}
+
+/// A request for a new connection (docs/p10-requests.md): from the public sign-up
+/// page or entered by staff, through survey and installation to a subscriber.
+model ServiceRequest {
+  id             BigInt                @id @default(autoincrement())
+  organizationId String                @db.Uuid
+  /// WEB (sign-up page) / STAFF
+  source         String                @default("WEB")
+  /// NEW / SURVEY / INSTALL / DONE / LOST
+  stage          String                @default("NEW")
+  stageChangedAt DateTime              @default(now())
+  name           String
+  phone          String
+  email          String?
+  address        String
+  latitude       Float?
+  longitude      Float?
+  whatsappOptIn  Boolean               @default(false)
+  planId         String?               @db.Uuid
+  /// What the customer wrote.
+  message        String?               @db.Text
+  /// Coverage when the location was given: nearest FAT and the straight-line distance.
+  nearestFatId   String?               @db.Uuid
+  nearestMeters  Int?
+  /// Staff member following it up.
+  ownerId        String?               @db.Uuid
+  surveyorId     String?               @db.Uuid
+  surveyAt       DateTime?
+  /// FEASIBLE / NOT_FEASIBLE
+  surveyResult   String?
+  surveyNotes    String?               @db.Text
+  dropMeters     Int?
+  fatId          String?               @db.Uuid
+  portNumber     Int?
+  reservationId  String?               @db.Uuid
+  installerId    String?               @db.Uuid
+  installAt      DateTime?
+  installedAt    DateTime?
+  ontSerial      String?
+  customerId     String?               @db.Uuid
+  subscriptionId String?               @unique @db.Uuid
+  lostReason     String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan           BillingPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  nearestFat     Asset?                @relation("ServiceRequestNearestFat", fields: [nearestFatId], references: [id], onDelete: SetNull)
+  fat            Asset?                @relation("ServiceRequestFat", fields: [fatId], references: [id], onDelete: SetNull)
+  owner          User?                 @relation("ServiceRequestOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  surveyor       User?                 @relation("ServiceRequestSurveyor", fields: [surveyorId], references: [id], onDelete: SetNull)
+  installer      User?                 @relation("ServiceRequestInstaller", fields: [installerId], references: [id], onDelete: SetNull)
+  customer       Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  subscription   Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  events         ServiceRequestEvent[]
+
+  @@index([organizationId, stage, createdAt])
+  @@index([surveyorId, stage])
+  @@index([installerId, stage])
+}
+
+/// What happened to a request, and who did it.
+model ServiceRequestEvent {
+  id             BigInt         @id @default(autoincrement())
+  organizationId String         @db.Uuid
+  requestId      BigInt
+  actorId        String?        @db.Uuid
+  /// CREATED / STAGE / ASSIGNED / NOTE / SURVEYED / PORT / LOGIN / INSTALLED / LOST
+  kind           String
+  fromStage      String?
+  toStage        String?
+  note           String?        @db.Text
+  at             DateTime       @default(now())
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  request        ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, at])
 }

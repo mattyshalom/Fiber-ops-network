@@ -7,8 +7,10 @@ import {
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
-import { Award, MessagesSquare, Wallet } from "lucide-react";
+import { Award, MessagesSquare, UserPlus, Wallet } from "lucide-react";
 import { BillingWorkspace } from "@/app/billing-workspace";
+import { RequestsWorkspace } from "@/app/requests-workspace";
+import { canViewRequests } from "@/lib/billing/request-roles";
 import { KPI_CHANGED, KpiWorkspace } from "@/app/kpi-workspace";
 import { isKpiRole } from "@/lib/kpi/catalog";
 import { ChatWatcher, ChatWorkspace } from "@/app/chat-workspace";
@@ -111,7 +113,7 @@ type ProjectDetail = ProjectSummary & {
   projectBoqs: ProjectBOQ[];
 };
 type Project = ProjectSummary;
-type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing";
+type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -266,15 +268,16 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const kpiAppraiser = isAdminRole(user.role) || user.role === "FIELD_SUPERVISOR";
   const kpiVisible = kpiEnabled && (kpiAppraiser || isKpiRole(user.role));
   const billingVisible = billingEnabled && canViewBilling(user.role);
-  // The daily billing summary links to /?open=billing.
+  const requestsVisible = billingEnabled && canViewRequests(user.role);
+  // The daily billing summary links to /?open=billing; new-request alerts to /?open=requests.
   useEffect(() => {
-    if (!billingVisible) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("open") !== "billing") return;
-    setWorkspace("billing");
+    const open = params.get("open");
+    if (!(open === "billing" && billingVisible) && !(open === "requests" && requestsVisible)) return;
+    setWorkspace(open);
     params.delete("open");
     window.history.replaceState(null, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`);
-  }, [billingVisible]);
+  }, [billingVisible, requestsVisible]);
   const [kpiPending, setKpiPending] = useState(0);
   useEffect(() => {
     if (!kpiEnabled || !isKpiRole(user.role)) return;
@@ -561,6 +564,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {kpiVisible && <button className={`nav-item ${workspace === "kpi" ? "active" : ""}`} onClick={() => navigateWorkspace("kpi")}><Award size={17} /><span>Performance</span>{kpiPending > 0 && <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span>}</button>}
           {chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
           {billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
+          {requestsVisible && <button className={`nav-item ${workspace === "requests" ? "active" : ""}`} onClick={() => navigateWorkspace("requests")}><UserPlus size={17} /><span>Connection requests</span></button>}
           {nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
           {otdrEnabled && <button className={`nav-item ${workspace === "faults" ? "active" : ""}`} onClick={() => navigateWorkspace("faults")}><Zap size={17} /><span>Fault localization</span><span className="nav-shortcut">16</span></button>}
           {roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
@@ -589,6 +593,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
+          workspace === "requests" && requestsVisible ? <RequestsWorkspace /> :
           workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} /> :
           workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :

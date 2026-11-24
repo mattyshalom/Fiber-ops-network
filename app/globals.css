@@ -2677,3 +2677,67 @@ div.bill-tile { cursor: default; }
 .bill-trend-table summary { cursor: pointer; font-size: 9px; color: var(--accent-text); margin-top: 6px; }
 @media (max-width: 900px) { .bill-report-grid, .bill-report-grid + .bill-report-grid { grid-template-columns: minmax(0, 1fr); } .bill-report-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+
+/* Public sign-up page (app/join/[orgId]/page.tsx, docs/p10-requests.md). */
+.join-card { max-width: 620px; }
+.join-form { max-width: none; }
+.join-form textarea { resize: vertical; font: inherit; }
+.join-locate { display: grid; gap: 6px; justify-items: start; }
+.join-locate .soft-button, .join-form .primary-button { display: inline-flex; align-items: center; gap: 6px; }
+.join-covered { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: .92em; }
+.join-covered.yes { background: var(--ok-bg); color: var(--ok-text); }
+.join-covered.no { background: var(--warn-bg); color: var(--warn-text); }
+.join-plans { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.join-plan { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 10px; cursor: pointer; }
+.join-plan.active { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text) inset; background: var(--accent-bg); }
+.join-plan strong { color: var(--text-strong); }
+.join-price { color: var(--text-strong); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.join-consent { display: flex; gap: 8px; align-items: flex-start; font-size: .92em; line-height: 1.4; }
+.join-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.join-done { display: grid; gap: 8px; justify-items: start; color: var(--ok-text); }
+.join-done h2 { margin: 0; color: var(--text-strong); }
+.join-done p { margin: 0; color: var(--text-body); line-height: 1.5; }
+
+/* Connection requests (app/requests-workspace.tsx, docs/p10-requests.md). */
+.req-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.req-toolbar #req-search { flex: 1 1 200px; max-width: 320px; }
+.req-toolbar .primary-button, .req-toolbar .soft-button { display: inline-flex; align-items: center; gap: 5px; }
+.req-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; align-items: start; }
+.req-list { padding: 0; overflow: hidden; }
+.req-rows { list-style: none; margin: 0; padding: 0; }
+.req-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--edge-soft); background: transparent; color: var(--text-body); font: inherit; text-align: left; cursor: pointer; }
+.req-row:hover { background: var(--accent-bg); }
+.req-row.selected { background: var(--accent-bg); box-shadow: inset 3px 0 0 var(--accent-text); }
+.req-row-main { display: grid; gap: 2px; min-width: 0; font-size: 9.5px; }
+.req-row-main strong { color: var(--text-strong); font-size: 10px; }
+.req-row-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req-row-side { display: grid; justify-items: end; gap: 3px; }
+.req-detail { display: grid; gap: 10px; min-width: 0; }
+.req-detail h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.req-empty { justify-items: center; color: var(--text-soft); padding: 40px 16px; text-align: center; }
+.req-facts { display: grid; gap: 4px; margin: 0; }
+.req-facts div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font-size: 9.5px; padding: 3px 0; border-bottom: 1px solid var(--edge-soft); }
+.req-facts dt { color: var(--text-soft); }
+.req-facts dd { margin: 0; color: var(--text-strong); overflow-wrap: anywhere; }
+.req-facts a { color: var(--accent-text); }
+.req-far td { color: var(--text-faint); }
+.req-port { display: inline-flex; gap: 4px; align-items: center; }
+.req-port .text-input { width: 64px; }
+.req-actions { display: grid; gap: 8px; }
+.req-box { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.req-box > strong { font-size: 10px; color: var(--text-strong); }
+.req-box .primary-button, .req-box .soft-button { display: inline-flex; align-items: center; gap: 5px; }
+.req-wide { flex: 1 1 260px; }
+.req-lost { justify-self: start; color: var(--err-text); }
+.req-login { display: grid; gap: 3px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 9.5px; }
+.req-login strong { color: var(--text-strong); font-size: 11px; }
+.req-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-bg); overflow-wrap: anywhere; }
+.req-link .text-action { display: inline-flex; align-items: center; gap: 4px; }
+.req-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.req-note { display: flex; gap: 6px; }
+.req-note .text-input { flex: 1; }
+.req-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.req-events li { display: grid; gap: 1px; font-size: 9.5px; padding-bottom: 6px; border-bottom: 1px solid var(--edge-soft); }
+@media (max-width: 1000px) { .req-layout { grid-template-columns: minmax(0, 1fr); } }
+.join-card h1 { font-size: 1.7em; color: var(--text-strong); }
+.req-box > .soft-button, .req-box > .primary-button { justify-self: start; }

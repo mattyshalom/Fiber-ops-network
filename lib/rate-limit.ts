@@ -29,6 +29,8 @@ export const RATE_LIMITS = {
   portalRead: { name: "portal-read", limit: 120, windowMs: 10 * 60_000 },
   portalLive: { name: "portal-live", limit: 200, windowMs: 10 * 60_000 },
   portalSpeedtest: { name: "portal-speedtest", limit: 12, windowMs: 10 * 60_000 },
+  joinSubmit: { name: "join-submit", limit: 5, windowMs: 10 * 60_000 },
+  joinCoverage: { name: "join-coverage", limit: 30, windowMs: 10 * 60_000 },
 } satisfies Record<string, RateLimitRule>;
 
 const hits = new Map<string, number[]>();

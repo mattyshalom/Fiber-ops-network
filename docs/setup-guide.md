@@ -13,7 +13,7 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 → 2 → 3, then the parts you use. For billing, follow 12 to 20 in order.
+**Suggested order:** 1 → 2 → 3, then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
 
 ---
 
@@ -555,6 +555,37 @@ Customers keep the user names and passwords already on their devices. Importing 
 
 ---
 
+## 21. Connection requests: from sign-up to installed customer
+
+**Who:** administrators open the sign-up page; Customer Support and field supervisors run requests; field engineers do surveys and installations.
+
+New customers ask for a connection on a public page. The request then moves through survey and installation, and ends as a subscriber whose service starts when the first month is paid.
+
+### Before you start
+- Plans entered (section 12). For the coverage check, FATs on the map with their **port capacity**, marked installed or commissioned.
+- Field engineers have accounts with the field engineer role (section 2).
+
+### Steps: open the sign-up page
+1. Open **Connection requests** → **Sign-up page**.
+2. Tick **Take requests from the sign-up page**. Check the coverage distance (250 m) and the account-number prefix (for example `TN` gives `TN-00001`).
+3. Press **Save**, then **Copy** the link and put it on your website, WhatsApp status and flyers.
+
+### Steps: work a request
+1. A new request arrives on Telegram (for administrators, support and supervisors who connected Telegram) and under **Connection requests** → **New**.
+2. Call the customer. Under **Who does what**, choose who surveys and when, then **Save**. To skip the survey, choose the installer straight away.
+3. The engineer records the **Survey result**: feasible or not, the drop length, and the FAT and port. The port is held for 30 days.
+4. Choose the installer and date.
+5. At the installation, the installer presses **Create account and PPPoE login** and types the user name and password (shown once) into the customer's router.
+6. The installer enters the ONT serial and presses **Installed**. The port is recorded for the customer.
+7. The service starts as soon as the first month is paid (payment link, bank account or office payment). If the customer already paid, support can tick **Paid already** at step 6.
+
+### Check it worked
+- Open the sign-up link on a phone, tap **use my location** near a FAT: it says the address is covered.
+- Send a test request: it appears under **New** and on Telegram.
+- After **Installed**, the customer appears under **Subscribers** as awaiting payment, and on the FAT's port.
+
+---
+
 ## Go-live checklist
 
 1. HTTPS address works; `APP_URL` set; backups copied off the server and verified.
@@ -564,6 +595,7 @@ Customers keep the user names and passwords already on their devices. Importing 
 5. Paystack live key; webhook URL in Paystack; a real small payment credited.
 6. WhatsApp templates approved; test receipt received; consent recorded.
 7. Customers imported and moved; one month of dry run compared; switched to **Live**.
+8. Sign-up page opened and its link shared; a test request taken through to installed.
 
 ## Where to get help
 
