@@ -103,15 +103,16 @@ describe("alarms from polling", () => {
   it("raises high utilisation on a port that keeps history", async () => {
     const uplink = await prisma.nmsInterface.findFirstOrThrow({ where: { deviceId: ids.core, name: "sfp-sfpplus1" } });
     await prisma.nmsInterface.update({ where: { id: uplink.id }, data: { monitored: true } });
-    sims.core.setTraffic(1, 9.4e9, 1e8);
-    await new Promise((r) => setTimeout(r, 1200));
+    // 99 % of 10 Gb/s, measured over 2.6 s: the simulator moves its counters every 250 ms, so a reading
+    // can be off by one step (±10 % here) and still stays above the 85 % alarm level (it was ±20 % over 1.2 s).
+    sims.core.setTraffic(1, 9.9e9, 1e8);
+    await new Promise((r) => setTimeout(r, 2600));
     await cycle(ids.core);
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 2600));
     await cycle(ids.core);
     const util = (await openAlarms(ids.core)).find((x) => x.type === "HIGH_UTILIZATION");
     expect(util).toMatchObject({ interfaceId: uplink.id, severity: "WARNING" });
-    // The simulator refreshes counters every 250 ms, so a rate measured over ~1 s varies by ±10 %:
-    // the title shows the latest reading, which stays above the 80 % clear level.
+    // The title shows the latest reading, which stays above the 80 % clear level.
     const shown = Number(util!.title.match(/^sfp-sfpplus1 on core is (\d+) % full$/)?.[1]);
     expect(shown).toBeGreaterThanOrEqual(80);
     sims.core.setTraffic(1, 1e9, 2e8);

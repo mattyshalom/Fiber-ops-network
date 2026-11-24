@@ -60,7 +60,8 @@ describe("daily billing summary", () => {
 
   it("sends once a day, at or after its time, to administrators and chosen groups", async () => {
     const sent: Array<{ chatId: string; html: string }> = [];
-    const send = async (chatId: string, html: string) => { sent.push({ chatId, html }); };
+    const mineChats = new Set([`-100${a.tag}`, `9001${a.tag.length}`]);
+    const send = async (chatId: string, html: string) => { if (mineChats.has(chatId)) sent.push({ chatId, html }); }; // other organizations' summaries ignored
     const mine = (r: Array<{ organizationId: string }>) => r.filter((x) => x.organizationId === a.id);
     expect(mine(await sendDueDigests(new Date("2026-11-24T06:55:00Z"), send))).toEqual([]); // 07:55: too early
     expect(mine(await sendDueDigests(NOW, send))).toEqual([{ organizationId: a.id, sent: 2, error: null }]);

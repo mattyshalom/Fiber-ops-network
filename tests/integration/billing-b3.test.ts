@@ -125,7 +125,7 @@ describe("notices", () => {
     const s = await prisma.subscription.create({ data: { organizationId: a.id, customerId: other.id, planId: ids.plan, username: `b3-nomail-${a.tag}`, ntHash: "0".repeat(32), status: "ACTIVE", paidUntil: new Date(Date.now() - H) } });
     await runBilling(a.id, { trigger: "MANUAL" });
     const sent: Array<{ to: string; subject: string; text: string }> = [];
-    await sendPendingNotices(100, { host: "smtp.test", port: 587, secure: false, user: null, password: null, from: "billing@isp.test" }, async (_c, m) => { sent.push(m); return {} as never; });
+    await sendPendingNotices(100, { host: "smtp.test", port: 587, secure: false, user: null, password: null, from: "billing@isp.test" }, async (_c, m) => { sent.push(m); return {} as never; }, undefined, null, a.id); // only this organization's notices
     expect(sent.length).toBeGreaterThanOrEqual(1);
     expect(sent.every((m) => m.to === "ada@example.test")).toBe(true);
     expect(sent.find((m) => m.subject.startsWith("Receipt"))?.text).toMatch(/₦22,800 was taken from your wallet for Net Plus/);

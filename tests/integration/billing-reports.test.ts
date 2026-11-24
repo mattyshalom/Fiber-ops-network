@@ -81,7 +81,8 @@ describe("monthly summary on Telegram", () => {
     await prisma.nmsAlertPreference.create({ data: { userId: a.users.ORG_ADMIN.id, organizationId: a.id, telegramChatId: `77${a.tag}` } });
     await prisma.organization.update({ where: { id: a.id }, data: { settings: { billingDigest: { enabled: true, at: "08:00", toAdmins: true, groupIds: [], monthly: true } } } });
     const sent: string[] = [];
-    const send = async (_chat: string, html: string) => { sent.push(html); };
+    // Other test organizations may have summaries switched on too: keep only this one's chat.
+    const send = async (chat: string, html: string) => { if (chat === `77${a.tag}`) sent.push(html); };
     const mine = async (now: string) => (await sendDueDigests(L(now), send)).filter((x) => x.organizationId === a.id);
     expect(await mine("2026-11-30T09:00:00Z")).toHaveLength(1); // daily only
     expect(sent.some((h) => h.includes("Revenue ·"))).toBe(false);

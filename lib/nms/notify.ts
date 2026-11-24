@@ -136,7 +136,9 @@ export async function planNotifications(now = new Date(), organizationId?: strin
         rows.push({ organizationId: orgId, alarmId: t.alarmId, ruleId: t.ruleId, kind: "CLEARED", level: t.level, occurrence: t.occurrence, channel: t.channel, address: t.address, userId: t.userId, telegramChatId: t.telegramChatId });
       }
     }
-    if (rows.length) planned += (await prisma.nmsNotification.createMany({ data: rows, skipDuplicates: true })).count;
+    // Due from the app's clock, not the database's: if the database container's clock runs ahead,
+    // a message queued "now" would otherwise not be due yet when delivery runs right after.
+    if (rows.length) planned += (await prisma.nmsNotification.createMany({ data: rows.map((r) => ({ ...r, nextAttemptAt: now })), skipDuplicates: true })).count;
   }
   return planned;
 }
