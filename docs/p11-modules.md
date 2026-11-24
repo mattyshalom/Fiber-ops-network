@@ -1,0 +1,143 @@
+# P11 — Modules per organization
+
+Status: **design agreed** (2026-11-24). Building M1.
+
+## 1. Why
+
+FiberOps is sold as a SaaS, but today its features are switched on for the **whole server** in `.env`
+(`NMS_ENABLED`, `BILLING_ENABLED`, `CHAT_ENABLED`, `KPI_ENABLED`, `P5_*`). Every organization on a
+server gets the same set. An ISP that already runs its own RADIUS and billing and only wants maps,
+project plans and equipment would need a server of its own.
+
+Data is already kept per organization and roles already decide who sees what. What is missing:
+
+1. **Modules per organization**: the platform turns each module on or off for each organization.
+2. **A platform console**: today nobody can create an organization or its first administrator after
+   installation (the `PLATFORM_ADMIN` role only acts inside its own organization).
+3. **Modules that stand on their own**: a few hard links between features must become optional.
+
+Pricing is not decided yet. Modules are the building blocks; tiers, add-ons or usage-based prices can
+be built from them later without code changes (§9).
+
+## 2. The modules
+
+| Key | Module | What it switches on (menus · areas) | Background work |
+|---|---|---|---|
+| `core` | **Core** (always on) | Operations overview (its module cards), staff management, audit history, account, sign-in, customers list | backups |
+| `network` | **Network records & planning** | Network map, projects & plans, connections, box records, closure tracking, POP management, surveys & fieldwork, imports/exports, port reservations | reservation expiry |
+| `inventory` | **Inventory & equipment** | Inventory, stock movements, reservations for jobs | — |
+| `incidents` | **Incidents & SLA** | Incidents & maintenance, incident SLA targets, incident reports, department portal | SLA notification worker |
+| `monitoring` | **Network monitoring (NOC)** | Network monitoring (devices, alarms, maintenance, bandwidth, customer usage, OLTs and ONTs, alerts and rules) | nms-poller, nms-notifier (alarm part) |
+| `subscribers` | **Subscribers & billing** | Subscribers (RADIUS, plans, wallets, billing cycle, reports, Paystack, Telegram/WhatsApp to customers, import), connection requests, customer page `/my`, sign-up page `/join`, "service paused" page | billing-worker, FreeRADIUS |
+| `chat` | **Team chat** | Team chat | nms-notifier (mention part) |
+| `kpi` | **Staff KPIs** | Performance | — |
+| `insights` | **Forecasting & analysis** (today "P5") | Network health (predictive), fault localization (OTDR), sales forecast (ROI) | p5 nightly jobs |
+| `integrations` | **Webhooks & API** | Webhooks | webhook worker |
+
+`core` cannot be switched off. The Telegram bot runs whenever any module that uses it is on
+(monitoring alerts, chat mentions, subscribers' customer messages).
+
+## 3. How modules work together (and alone)
+
+Each module must work alone; together they do more. The links, and what happens when the other module
+is off:
+
+| Module | Uses, when present | When absent |
+|---|---|---|
+| `monitoring` | `network` to trace a port's fibre and name boxes (§25 of p7) | Alarms, ONTs and customers still work; no fibre trace |
+| `monitoring` | `incidents` for "Open incident" from an alarm | The button is hidden |
+| `monitoring` | `subscribers` for ONT details on the subscriber page | ONTs still matched to customers (core) |
+| `subscribers` | `monitoring` for the connection check's ONT part | Check uses the PPPoE session only |
+| `subscribers` | `incidents` for outage notices | Outage notices are off |
+| `subscribers` | `network` for coverage on the sign-up page | Sign-up asks for the address; staff check coverage |
+| `incidents` | `network` for the incident's location (asset) | **Change needed**: the asset becomes optional; an incident can point at a customer, an address or a monitored device instead (§6) |
+| `kpi` | `incidents`, `network` (surveys) for its measures | Only the measures whose module is on are shown |
+| `insights` | `network` (projects, closures, OTDR traces) | Not offered without `network` |
+| `inventory` | `network` / `incidents` to reserve stock for a job | Stock is managed on its own |
+
+**Customers belong to core**: every module that needs them (incidents, monitoring, subscribers, network
+connections) shares one customer list. An ISP that keeps its own billing can bring customers in by CSV
+or the API (`integrations`) so incidents, maps and monitoring know who is affected.
+
+## 4. Where the switch lives
+
+- **Data**: `Organization.modules` (a list of module keys), plus `modulesChangedAt`. Default for existing
+  organizations: everything their server has switched on today (no change on upgrade).
+- **Server switch stays as the master**: a module is on for an organization only if it is on for the
+  server **and** for that organization. `.env` keeps working as the operator's kill switch
+  (e.g. a server without access to customer routers can keep `BILLING_ENABLED=false`).
+- **One helper** replaces the scattered `flags.x` checks: `hasModule(organizationId, "monitoring")`
+  (cached per request). Today about 20 files read the flags; each moves to the helper.
+
+## 5. Enforcement (so a switched-off module is really off)
+
+| Where | What happens when the module is off |
+|---|---|
+| Menu and home screen | Not shown; its cards leave the overview |
+| Pages and API routes | 404 "Not available on your plan" (not 403: nothing to request) |
+| Background workers | Skip that organization (poller, notifier, billing worker, nightly jobs, webhook worker) |
+| Public pages (`/my`, `/join`, `/paused`) | "Not available" |
+| Telegram bot | Ignores that organization's customers / groups for that purpose |
+| Data | **Kept**: switching a module off hides it; switching it on again brings everything back |
+
+## 6. Changes needed for modules to stand alone
+
+1. **Incidents without the map**: `Incident.assetId` becomes optional; an incident needs at least one
+   of: asset (map), customer(s), or monitored device / port. SLA, queues and reports unchanged.
+2. **Overview** shows only the cards of the organization's modules.
+3. **KPI** shows only measures whose module is on.
+4. **Monitoring's "Open incident"** and **subscribers' outage notices** hide when `incidents` is off.
+5. **Sign-up coverage check** falls back to "we will check your address" without `network`.
+
+## 7. Platform console (new)
+
+For the platform operator (role `PLATFORM_ADMIN`), separate from any organization's administration:
+
+- **Organizations**: list with modules, users, devices, ONTs, subscribers (the counts any pricing needs);
+  **Add organization** (name, first administrator's e-mail, modules) — the administrator gets a sign-in
+  link; **Edit modules**; **Suspend** an organization (sign-in blocked, data kept, workers skip it).
+- **Audit**: every module change and organization change is recorded (who, when, from → to).
+- Organization administrators see their modules (read-only) under Administration, with "ask us to add".
+
+## 8. Team workspaces (after the modules)
+
+Each module gets a home that makes it feel like a product of its own, and each role lands on its home:
+
+| Role | Lands on | Module |
+|---|---|---|
+| NOC engineer | **NOC wall** (full-screen display mode: alarm board, device / PON health, live bandwidth, sound on critical, display-only sign-in, shift handover notes) | monitoring |
+| Customer support | **Support desk** (queue + one-screen customer view: account, connection check, ONT, payments, tickets) | subscribers |
+| Accounts (new role) | **Accounts desk** (today's takings, Paystack reconciliation, unmatched payments, debtors by age, daily close, export for the accounting package, refunds) | subscribers |
+| Planner / field | Network map / jobs | network |
+| Administrator | Operations overview | core |
+
+The menu for each role shows its module's tools first and hides what the role never uses.
+
+## 9. Pricing later (not decided)
+
+Whatever is chosen can be built from modules plus counts the platform console already shows:
+- **Tiers** — e.g. Starter = network + inventory; NOC = + monitoring + incidents; Full = all.
+- **Base + add-ons** — core plus chosen modules.
+- **Usage** — per monitored device, per ONT, or per active subscriber.
+Prices and limits would be one more table; enforcement stays "module on or off" (plus optional limits).
+
+## 10. Building it, in slices
+
+| Slice | What | Notes |
+|---|---|---|
+| M1 | `Organization.modules`, `hasModule`, defaults from today's switches; move all `flags.x` checks to it; menus, routes, public pages, workers | No visible change for existing organizations |
+| M2 | Platform console: organizations, add (with first administrator), modules, suspend, counts; audit | New `PLATFORM_ADMIN` screens |
+| M3 | Stand-alone fixes (§6): optional incident asset, overview cards, KPI measures, hidden cross-module buttons | Migration for the incident change |
+| M4 | Role homes and focused menus; NOC wall; support desk; accounts desk (new role) | One by one |
+
+Each slice is tested with organizations that have different module sets on the same server.
+
+## 11. Decisions (2026-11-24)
+
+1. **Module boundaries as in §2** (inventory separate from network records; incidents separate from
+   monitoring; connection requests inside subscribers).
+2. **Only the platform operator switches modules on.** Later an organization can **request** a module
+   from its Administration page; payment is asked for where the module is paid, and the operator (or,
+   once payments are wired, the payment itself) switches it on. Until then: request → operator.
+3. **New role: Accounts** — payments, wallets, billing reports, refunds and the accounts desk; no RADIUS,
+   router, plan-speed or network settings. Added in M1 with its permissions; its desk in M4.
