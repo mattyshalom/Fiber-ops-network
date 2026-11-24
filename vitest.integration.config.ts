@@ -36,6 +36,11 @@ export default defineConfig({
       CHAT_ENABLED: "true",
       KPI_ENABLED: "true",
       BILLING_ENABLED: "true",
+      // Never use the real bot, mail server or address from .env: tests set their own fakes.
+      TELEGRAM_BOT_TOKEN: "",
+      TELEGRAM_BOT_USERNAME: "",
+      SMTP_HOST: "",
+      APP_URL: "",
     },
   },
 });

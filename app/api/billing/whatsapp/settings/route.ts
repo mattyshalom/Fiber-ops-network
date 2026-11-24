@@ -27,7 +27,7 @@ const schema = z.object({
   provider: z.enum(["meta", "twilio"]).nullable().optional(),
   meta: z.object({ accessToken: z.string().trim().max(600).optional(), phoneNumberId: z.string().trim().regex(/^\d*$/, "The phone number ID is digits only.").optional(), apiVersion: z.string().trim().regex(/^v\d+\.\d+$/).optional(), language: z.string().trim().regex(/^[a-z]{2}(_[A-Z]{2})?$/).optional() }).optional(),
   twilio: z.object({ accountSid: z.string().trim().max(64).optional(), authToken: z.string().trim().max(128).optional(), from: z.string().trim().regex(/^(\+[1-9]\d{7,14})?$/, "The WhatsApp number in +234… form.").optional() }).optional(),
-  templates: z.object({ reminder: template.optional(), suspended: template.optional(), receipt: template.optional(), code: template.optional(), ticket: template.optional() }).optional(),
+  templates: z.object({ reminder: template.optional(), suspended: template.optional(), receipt: template.optional(), code: template.optional(), ticket: template.optional(), outage: template.optional(), restored: template.optional() }).optional(),
   /** Send a test receipt to this number after saving. */
   testTo: z.string().trim().max(20).optional(),
 }).strict();

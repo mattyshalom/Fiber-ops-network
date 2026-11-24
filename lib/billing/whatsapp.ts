@@ -15,10 +15,12 @@ import { decryptSecret, encryptSecret } from "@/lib/webhooks/crypto";
  *   receipt   — 1 name, 2 amount, 3 plan, 4 paid up to, 5 wallet balance
  *   code      — 1 the sign-in code (Meta: an "authentication" template with a copy-code button)
  *   ticket    — 1 name, 2 request number, 3 status, 4 link (optional; support replies)
+ *   outage    — 1 name, 2 what happened ("a fibre cable fault"), 3 link (optional; §21)
+ *   restored  — 1 name, 2 link (optional; §21)
  */
 
-export type TemplateKind = "reminder" | "suspended" | "receipt" | "code" | "ticket";
-export const TEMPLATE_KINDS: TemplateKind[] = ["reminder", "suspended", "receipt", "code", "ticket"];
+export type TemplateKind = "reminder" | "suspended" | "receipt" | "code" | "ticket" | "outage" | "restored";
+export const TEMPLATE_KINDS: TemplateKind[] = ["reminder", "suspended", "receipt", "code", "ticket", "outage", "restored"];
 type Stored = {
   provider?: "meta" | "twilio";
   meta?: { accessToken?: string; phoneNumberId?: string; apiVersion?: string; language?: string };

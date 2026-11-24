@@ -8,6 +8,7 @@
  */
 import { sendDueDigests } from "@/lib/billing/digest";
 import { runDue } from "@/lib/billing/enforce";
+import { deliverOutageNotices, planOutageNotices } from "@/lib/billing/outage";
 import { sendPendingNotices } from "@/lib/billing/notices";
 import { reconcilePaystack } from "@/lib/billing/paystack-credit";
 import { runAllDue } from "@/lib/billing/run";
@@ -23,6 +24,8 @@ const RECONCILE_MS = 15 * 60_000;
 let lastReconcile = 0;
 /** Daily billing summary on Telegram (checked once a minute; sent once a day). */
 let lastDigestCheck = 0;
+/** Outage notices: incidents checked once a minute; queued notices sent every cycle. */
+let lastOutagePlan = 0;
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { stopping = true; });
 
@@ -50,6 +53,13 @@ async function main() {
         lastDigestCheck = Date.now();
         for (const r of await sendDueDigests()) console.log(`[billing] Daily summary: sent to ${r.sent} Telegram chat(s)${r.error ? ` — ${r.error}` : ""}`);
       }
+      if (Date.now() - lastOutagePlan >= 60_000) {
+        lastOutagePlan = Date.now();
+        const queued = await planOutageNotices();
+        if (queued) console.log(`[billing] ${queued} outage notice(s) queued.`);
+      }
+      const outage = await deliverOutageNotices();
+      if (outage.pending) console.log(`[billing] ${outage.pending} outage notice(s), ${outage.sent} sent.`);
       const notices = await sendPendingNotices();
       if (notices.pending) console.log(`[billing] ${notices.pending} customer notice(s), ${notices.sent} e-mailed.`);
     } catch (error) {

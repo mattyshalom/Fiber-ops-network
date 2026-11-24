@@ -91,6 +91,7 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
     <WhatsAppPanel canManage={canManage} />
     <SupportContactPanel canManage={canManage} />
     {canManage && <DigestPanel />}
+    <OutagePanel canManage={canManage} />
 
     <h3 className="bill-h3">Runs</h3>
     {!runs.length ? <div className="ops-empty">No runs yet. The billing worker runs the cycle every few minutes (dry runs hourly){canManage ? "; or press Run now." : "."}</div>
@@ -244,12 +245,14 @@ function PaystackForCustomer({ customerId, wallet, canOperate, onChanged }: { cu
 
 type WaView = { provider: "meta" | "twilio" | null; meta: { phoneNumberId: string; apiVersion: string; language: string; hasToken: boolean }; twilio: { accountSid: string; from: string; hasToken: boolean };
   templates: Partial<Record<"reminder" | "suspended" | "receipt" | "code" | "ticket", string>>; ready: Record<string, boolean>; test?: { ok: boolean; text: string } | null };
-const WA_TEMPLATES: Array<{ key: "reminder" | "suspended" | "receipt" | "code" | "ticket"; label: string; vars: string }> = [
+const WA_TEMPLATES: Array<{ key: "reminder" | "suspended" | "receipt" | "code" | "ticket" | "outage" | "restored"; label: string; vars: string }> = [
   { key: "reminder", label: "Reminder (due soon, grace)", vars: "{{1}} name · {{2}} plan · {{3}} paid-up date · {{4}} amount · {{5}} how to pay" },
   { key: "suspended", label: "Service paused", vars: "{{1}} name · {{2}} plan · {{3}} amount · {{4}} how to pay" },
   { key: "receipt", label: "Receipt / back on", vars: "{{1}} name · {{2}} amount · {{3}} plan · {{4}} paid up to · {{5}} wallet" },
   { key: "code", label: "Sign-in code (authentication)", vars: "{{1}} the code (Meta: authentication template, copy-code button)" },
   { key: "ticket", label: "Support reply (optional)", vars: "{{1}} name · {{2}} request number · {{3}} status · {{4}} link" },
+  { key: "outage", label: "Outage in your area (optional)", vars: "{{1}} name · {{2}} what happened · {{3}} link" },
+  { key: "restored", label: "Service back after an outage (optional)", vars: "{{1}} name · {{2}} link" },
 ];
 
 /** WhatsApp for customer messages (administrators): provider, credentials, approved templates. */
@@ -274,8 +277,8 @@ function WhatsAppPanel({ canManage }: { canManage: boolean }) {
   };
   const readyCount = Object.values(v.ready).filter(Boolean).length;
   return <section className="bill-detail">
-    <div className="bill-form-head"><div><span className="eyebrow">CUSTOMER MESSAGES · WHATSAPP</span><h2><MessageCircle size={15} aria-hidden /> {v.provider ? `WhatsApp via ${v.provider === "meta" ? "Meta Cloud API" : "Twilio"} — ${readyCount} of 5 message types ready` : "WhatsApp not set up (e-mail is used)"}</h2></div></div>
-    <p className="bill-lead">Reminders, receipts and sign-in codes go by WhatsApp to customers who agreed to it, else by e-mail. WhatsApp only delivers messages from templates it has approved: create the four below in your WhatsApp Business account (Meta Business Manager or Twilio Content), then enter their names.</p>
+    <div className="bill-form-head"><div><span className="eyebrow">CUSTOMER MESSAGES · WHATSAPP</span><h2><MessageCircle size={15} aria-hidden /> {v.provider ? `WhatsApp via ${v.provider === "meta" ? "Meta Cloud API" : "Twilio"} — ${readyCount} of ${WA_TEMPLATES.length} message types ready` : "WhatsApp not set up (e-mail is used)"}</h2></div></div>
+    <p className="bill-lead">Reminders, receipts and sign-in codes go by WhatsApp to customers who agreed to it, else by e-mail. WhatsApp only delivers messages from templates it has approved: create the four required ones below (the others are optional) in your WhatsApp Business account (Meta Business Manager or Twilio Content), then enter their names.</p>
     {canManage && <form className="bill-wa" onSubmit={(e) => void save(e)}>
       <div className="bill-row">
         <label><span className="field-label">Provider</span><select className="select-input" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as "meta" | "twilio" | "" })}><option value="">Not used</option><option value="meta">Meta WhatsApp Cloud API</option><option value="twilio">Twilio</option></select></label>
@@ -344,6 +347,43 @@ function DigestPanel() {
         <button type="button" className="text-action" disabled={!!busy || !v.telegramReady} onClick={() => void sendNow()}>{busy === "send" ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Send yesterday&apos;s summary now</button>
       </div>
     </form>
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+  </section>;
+}
+
+const OUTAGE_CATEGORY_LABELS: Record<string, string> = { CABLE_DAMAGE: "Cable damage", POWER_FAILURE: "Power failure", EQUIPMENT_FAILURE: "Equipment failure", SERVICE_OUTAGE: "Service outage" };
+type OutageView = { enabled: boolean; delayMinutes: number; quietFrom: string; quietTo: string; restored: boolean; categories: string[]; timeZone: string };
+
+/** Automatic outage notices to the customers attached to an incident (docs/p9-billing.md §21). */
+function OutagePanel({ canManage }: { canManage: boolean }) {
+  const [v, setV] = useState<OutageView | null>(null);
+  const [form, setForm] = useState<Omit<OutageView, "timeZone"> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const take = (x: OutageView) => { setV(x); const { timeZone: _tz, ...rest } = x; void _tz; setForm(rest); };
+  useEffect(() => { void api<OutageView>("/api/billing/outage").then(take).catch(() => {}); }, []);
+  if (!v || !form) return null;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try { take(await api<OutageView>("/api/billing/outage", { method: "PUT", body: JSON.stringify(form) })); setMsg({ ok: true, text: "Saved." }); }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); } finally { setBusy(false); }
+  };
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">CUSTOMER MESSAGES · OUTAGES</span><h2><ShieldAlert size={15} aria-hidden /> {v.enabled ? `Outage notices on: after ${v.delayMinutes} min, not ${v.quietFrom}–${v.quietTo}` : "Automatic outage notices are off"}</h2></div></div>
+    <p className="bill-lead">When an outage incident has affected customers attached (for example opened from a port-down alarm&apos;s fibre impact), they are told that you know about the problem and are working on it, and told again when it is fixed. WhatsApp to customers who agreed (templates &quot;outage&quot; and &quot;restored&quot;), otherwise e-mail. Staff can also press <strong>Notify now</strong> on an incident, or turn it off for one incident.</p>
+    {canManage && <form className="bill-wa" onSubmit={(e) => void save(e)}>
+      <div className="bill-row">
+        <label className="bill-check"><input id="outage-enabled" type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Tell affected customers automatically</label>
+        <label><span className="field-label">When still open after (minutes)</span><input id="outage-delay" className="text-input" type="number" min={0} max={1440} value={form.delayMinutes} onChange={(e) => setForm({ ...form, delayMinutes: Number(e.target.value) })} /></label>
+        <label><span className="field-label">Quiet from</span><input id="outage-quiet-from" className="text-input" type="time" value={form.quietFrom} onChange={(e) => setForm({ ...form, quietFrom: e.target.value })} /></label>
+        <label><span className="field-label">Quiet until</span><input id="outage-quiet-to" className="text-input" type="time" value={form.quietTo} onChange={(e) => setForm({ ...form, quietTo: e.target.value })} /></label>
+        <label className="bill-check"><input id="outage-restored" type="checkbox" checked={form.restored} onChange={(e) => setForm({ ...form, restored: e.target.checked })} /> Tell them when it is fixed</label>
+      </div>
+      <div className="bill-days" role="group" aria-labelledby="outage-cats-label"><span className="field-label" id="outage-cats-label">For incidents of type</span>
+        {Object.entries(OUTAGE_CATEGORY_LABELS).map(([key, label]) => <label key={key} className="bill-check"><input type="checkbox" checked={form.categories.includes(key)} onChange={(e) => setForm({ ...form, categories: e.target.checked ? [...form.categories, key] : form.categories.filter((c) => c !== key) })} /> {label}</label>)}</div>
+      <div className="bill-row"><small className="nms-sub">Times are {v.timeZone}. Notices due in quiet hours wait until morning, and are dropped if the problem is fixed by then.</small>
+        <button type="submit" className="soft-button" disabled={busy || !form.categories.length}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button></div>
+    </form>}
     {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
   </section>;
 }

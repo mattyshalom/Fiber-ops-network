@@ -50,7 +50,7 @@ describe("WhatsApp set-up", () => {
     const res = await readJson<{ ready: Record<string, boolean>; meta: { hasToken: boolean }; test: { ok: boolean; text: string } }>(await putWa(request("/x", { method: "PUT", body: {
       provider: "meta", meta: { accessToken: "EAAG-secret-token-123", phoneNumberId: "1098765432" },
       templates: { reminder: "fo_reminder", suspended: "fo_suspended", receipt: "fo_receipt", code: "fo_code" }, testTo: "08031234567" } })));
-    expect(res.body.ready).toEqual({ reminder: true, suspended: true, receipt: true, code: true, ticket: false });
+    expect(res.body.ready).toEqual({ reminder: true, suspended: true, receipt: true, code: true, ticket: false, outage: false, restored: false });
     expect(res.body.test).toMatchObject({ ok: true, text: "Test receipt sent to +2348031234567." });
     expect(sent.at(-1)!.url).toBe("https://graph.facebook.com/v21.0/1098765432/messages");
     expect(JSON.stringify((await readJson(await getWa())).body)).not.toContain("EAAG-secret-token-123");

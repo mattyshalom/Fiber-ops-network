@@ -525,3 +525,33 @@ audited `BILLING_DIGEST_SAVED`. **Send yesterday's summary now** sends it at onc
 (`billing-digest.test.ts`: yesterday only, administrators only, groups of the organization only,
 not before its time, once a day, next day again). Sent once for real to a linked administrator.
 
+## 21. Outage notices to customers (2026-11-24)
+
+Customers attached to an outage incident are told that we know about the problem (so they do
+not need to call), and told again when it is fixed. Migration `20261125200000_outage_notices`:
+`OutageNotice` (one per incident, customer and kind OUTAGE / RESTORED) and
+`Incident.customerNoticesOff`.
+
+- **Settings** (Subscribers → Billing cycle → Outage notices; administrators; organization settings
+  `outageNotices`, audited `OUTAGE_NOTICE_SETTINGS_SAVED`): off by default; incident types (cable
+  damage, power failure, equipment failure, service outage); **still open after 15 minutes** (a
+  short blip is not announced); **quiet hours 21:00–07:00** (held until morning, dropped if fixed
+  by then); also tell them when it is fixed.
+- **Fixed** = the incident is awaiting the customer's confirmation, resolved or closed. The "fixed"
+  message goes only to customers who were told about the outage, within a day.
+- **Channels**: WhatsApp to customers who agreed (optional templates **outage**: {{1}} name, {{2}}
+  what happened, e.g. "a fibre cable fault", {{3}} link; **restored**: {{1}} name, {{2}} link), else
+  e-mail, else "not sent" with the reason. Sent by billing-worker (incidents checked every minute).
+- **On the incident** (Incidents → the incident → *Outage messages to customers*): who was told, how,
+  and who could not be reached. Customer Support and administrators: **Notify now** (at once, any
+  incident type, ignores the delay and quiet hours; audited `OUTAGE_NOTICE_SENT`) and **Turn off for
+  this incident** (also cancels anything waiting; audited `OUTAGE_NOTICES_OFF` / `_ON`).
+- Customers attached by the fibre impact of a port-down alarm (§25 of docs/p7-nms.md, "Open
+  incident") are therefore told automatically; the customer page also shows the outage (§18).
+
+**Tested:** unit (`outage.test.ts`: quiet hours across midnight, defaults, wording) and integration
+(`billing-outage.test.ts`: administrators only for settings; not before the delay; other incident
+types skipped; WhatsApp / e-mail / not reachable with reasons; once only; "fixed" only to those told;
+quiet hours hold and drop; Notify now for support but not NOC; turning off cancels and blocks;
+audited; what staff see).
+

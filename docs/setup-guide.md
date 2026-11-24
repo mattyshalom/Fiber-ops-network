@@ -468,6 +468,8 @@ The summary lists yesterday's payments, renewals, suspensions and reconnections,
 | receipt | renewed or back on | Hello {{1}}, we received {{2}} for {{3}}. You are paid up to {{4}}. Wallet balance: {{5}}. |
 | code | customer signs in | Authentication template: "{{1}} is your verification code." with a copy-code button |
 | ticket (optional) | support request updated | Hello {{1}}, your request {{2}} is now {{3}}. View it: {{4}} |
+| outage (optional) | an outage affects them | Hello {{1}}, we know about {{2}} affecting internet service in your area. Our engineers are working on it, so you do not need to report it. Updates: {{3}} |
+| restored (optional) | that outage is fixed | Hello {{1}}, the problem affecting your internet service has been fixed. If you are still offline, please restart your router. Need help? {{2}} |
 
 "How to pay" ({{5}} or {{4}}) is filled in with the customer's own bank account number and their page link.
 
@@ -497,10 +499,18 @@ Customers sign in at `APP_URL/my/<organization>` with their **account number** a
 5. To see exactly what a customer sees, open their wallet and press **View as customer**. It opens read-only for 1 hour and is recorded in Audit history.
 6. The speed test measures between the customer and this server, so it is meaningful when the server sits on your network.
 
+### Steps: outage messages to customers
+1. In **Billing cycle** → **Outage notices**, tick **Tell affected customers automatically**. Keep the defaults: still open after 15 minutes, quiet hours 21:00 to 07:00, and tell them when it is fixed.
+2. Attach the affected customers to outage incidents. Opening an incident from a port-down alarm's **Affects N customers** does this for you.
+3. On any incident, Customer Support can press **Notify now**, or **Turn off for this incident** (for example, a test or a false alarm).
+
+The incident shows who was told, by WhatsApp or e-mail, and who could not be reached.
+
 ### Check it worked
 - Sign in as a test customer with a real code, or use **View as customer**.
 - Open a support request as the test customer: it appears in the staff queue as "needs reply".
 - Open `APP_URL/paused/<organization>`: it shows your support phone and e-mail.
+- Open a test incident with a test customer attached and press **Notify now**: the message arrives, and the incident lists it as sent.
 
 ---
 

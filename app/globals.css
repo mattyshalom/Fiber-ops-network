@@ -484,6 +484,10 @@ td strong { color: #415a6d; font-weight: 600; }
 .incident-communication-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .incident-communication-heading strong { color: var(--text-strong); font-size: 9px; }
 .incident-communication-heading > span { color: var(--text-soft); font-size: 8px; }
+.incident-outage-notices .incident-communication-heading { align-items: flex-start; }
+.incident-outage-notices .incident-communication-heading strong { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.incident-outage-notices .incident-communication-heading > span { text-align: right; }
+.incident-outage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .incident-communication-timeline ol { display: grid; gap: 6px; max-height: 300px; margin: 0; padding: 0 2px 0 0; overflow: auto; list-style: none; }
 .incident-communication-timeline li { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--edge-soft); border-radius: 6px; background: var(--panel-2); }
 .incident-communication-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 10px; }

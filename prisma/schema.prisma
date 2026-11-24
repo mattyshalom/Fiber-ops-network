@@ -230,6 +230,7 @@ model Organization {
   paystackTransactions     PaystackTransaction[]
   customerLoginCodes       CustomerLoginCode[]
   supportTickets           SupportTicket[]
+  outageNotices            OutageNotice[]
   supportMessages          SupportMessage[]
   nmsAlarms                NmsAlarm[]
   nmsMaintenanceWindows    NmsMaintenanceWindow[]
@@ -614,6 +615,7 @@ model Customer {
   paystackPayments PaystackTransaction[]
   loginCodes       CustomerLoginCode[]
   supportTickets   SupportTicket[]
+  outageNotices    OutageNotice[]
   usageLinks       CustomerUsageLink[]
   id               String                  @id @default(uuid()) @db.Uuid
   organizationId   String                  @db.Uuid
@@ -781,6 +783,9 @@ model Incident {
   customers             IncidentCustomer[]
   slaNotifications      IncidentSlaNotification[]
   communications        IncidentCommunication[]
+  outageNotices         OutageNotice[]
+  /// Automatic outage / restored messages to the affected customers are off for this incident.
+  customerNoticesOff    Boolean                   @default(false)
   inventoryMovements    InventoryMovement[]
   inventoryReservations InventoryReservation[]
 
@@ -2119,4 +2124,31 @@ model SupportMessage {
   staff          User?         @relation(fields: [staffId], references: [id], onDelete: SetNull)
 
   @@index([ticketId, id])
+}
+
+/// Messages telling a customer about an outage that affects them and when it is
+/// fixed (docs/p9-billing.md §21): one per incident, customer and kind.
+model OutageNotice {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  incidentId     String       @db.Uuid
+  customerId     String       @db.Uuid
+  /// OUTAGE / RESTORED
+  kind           String
+  /// PENDING / SENT / NOT_SENT
+  status         String       @default("PENDING")
+  /// WHATSAPP / EMAIL once sent.
+  channel        String?
+  /// Why it was not sent, in words.
+  detail         String?
+  /// Staff member who sent it by hand (null: automatic).
+  requestedById  String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  sentAt         DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incident       Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, customerId, kind])
+  @@index([status, createdAt])
 }

@@ -11,6 +11,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import { IncidentOutageNotices } from "@/app/incident-outage-notices";
 import type { NetworkAsset } from "@/app/map-canvas";
 import {
   canHandleEngineeringIncidents,
@@ -513,6 +514,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
 
           {selectedIncident.resolutionNotes && <div className="incident-description"><span className="field-label">Latest resolution notes</span><p>{selectedIncident.resolutionNotes}</p></div>}
           <div className="incident-timeline"><span><strong>Last updated</strong>{formatDate(selectedIncident.updatedAt)}</span><span><strong>Confirmation cycle</strong>{selectedIncident.confirmationRound}</span><span><strong>Previous Engineer</strong>{selectedIncident.previousEngineer?.displayName ?? "None"}</span></div>
+          <IncidentOutageNotices incidentId={selectedIncident.id} customerCount={selectedIncident.customers.length} refreshKey={`${selectedIncident.status}:${selectedIncident.customers.length}`} />
           <div className="incident-communication-timeline">
             <div className="incident-communication-heading"><strong>Customer communication history</strong><span>{selectedIncident.communications.length ? `${selectedIncident.communications.length}${selectedIncident.communications.length === 50 ? "+" : ""} recorded` : "No customer interactions recorded yet"}</span></div>
             {selectedIncident.communications.length > 0 && <ol>{selectedIncident.communications.map((entry) => <li key={entry.id}>
