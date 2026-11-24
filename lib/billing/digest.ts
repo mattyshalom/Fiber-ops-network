@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { localDay, localTime, readBillingSettings } from "@/lib/billing/cycle";
+import { localDay, localMonth, localTime, localYearMonth, readBillingSettings } from "@/lib/billing/cycle";
+import { monthlyReport, type MonthlyReport } from "@/lib/billing/reports";
 import { escapeTelegram, sendTelegramMessage, telegramConfig, type TelegramConfig } from "@/lib/nms/telegram";
 import { rollupTimeZone } from "@/lib/nms/rollups";
 
@@ -20,6 +21,8 @@ export const digestSettingsSchema = z.object({
   toAdmins: z.boolean().default(true),
   /** Linked Telegram groups (NmsTelegramChat ids). */
   groupIds: z.array(z.string().uuid()).max(20).default([]),
+  /** On the 1st, also last month's revenue summary (docs/p9-billing.md §22). */
+  monthly: z.boolean().default(true),
 });
 export type DigestSettings = z.infer<typeof digestSettingsSchema>;
 
@@ -110,6 +113,28 @@ export async function buildDigest(organizationId: string, now = new Date(), opti
   };
 }
 
+/** Last month's summary, Telegram HTML. Pure. */
+export function renderMonthly(r: MonthlyReport, orgName: string, appUrl: string | null) {
+  const rate = r.collectionRate === null ? "—" : `${Math.round(r.collectionRate * 100)} %`;
+  const prev = r.trend.at(-2);
+  const change = prev && prev.receivedKobo ? Math.round(((r.received.kobo - prev.receivedKobo) / prev.receivedKobo) * 100) : null;
+  const top = r.byPlan.slice(0, 3).map((p) => `${escapeTelegram(p.plan)} ${naira(p.kobo)}`).join(" · ");
+  const lines = [
+    `<b>Revenue · ${escapeTelegram(r.month)}</b>`,
+    `${escapeTelegram(orgName)}${r.live ? "" : " · <b>dry run</b>"}`,
+    "",
+    `💰 Received <b>${naira(r.received.kobo)}</b>${change === null ? "" : ` (${change >= 0 ? "+" : ""}${change} % on the month before)`}`,
+    `🧾 Billed ${naira(r.billed.kobo)} in ${plural(r.billed.count, "renewal")} · collected ${rate}`,
+    r.arpuKobo === null ? null : `👤 Average per service ${naira(r.arpuKobo)}`,
+    `➕ ${r.subscribers.added} new · ➖ ${r.subscribers.terminated} terminated · ⛔ ${r.subscribers.suspended} suspensions · ✅ ${r.subscribers.reconnected} reconnected`,
+    `Now: ${r.subscribers.live} live, ${r.subscribers.grace} in grace, ${r.subscribers.suspendedNow} suspended`,
+    r.owed.customers ? `⚠️ ${plural(r.owed.customers, "customer")} not live owe ${naira(r.owed.kobo)}` : null,
+    top ? `Top plans: ${top}` : null,
+    appUrl ? `\n<a href="${escapeTelegram(appUrl.replace(/\/$/, ""))}/?open=billing">Open the report</a>` : null,
+  ];
+  return lines.filter((l) => l !== null).join("\n");
+}
+
 /** Telegram chat ids the summary goes to. */
 export async function digestRecipients(organizationId: string, settings: DigestSettings) {
   const [admins, groups] = await Promise.all([
@@ -140,6 +165,20 @@ export async function sendDigest(organizationId: string, options: { now?: Date; 
   return { sent, failed, recipients: recipients.length, error: failed && !sent ? "Telegram refused every message." : null };
 }
 
+/** Send last month's (or any month's) revenue summary to the summary's recipients. */
+export async function sendMonthly(organizationId: string, year: number, month: number, options: { send?: Sender; appUrl?: string | null } = {}) {
+  const config = telegramConfig();
+  const send = options.send ?? (config ? telegramSender(config) : null);
+  if (!send) return { sent: 0, error: "The Telegram bot is not set up (TELEGRAM_BOT_TOKEN)." };
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true, settings: true } });
+  const recipients = await digestRecipients(organizationId, readDigestSettings(org.settings));
+  if (!recipients.length) return { sent: 0, error: "Nobody to send to." };
+  const html = renderMonthly(await monthlyReport(organizationId, year, month), org.name, options.appUrl ?? process.env.APP_URL?.trim() ?? null);
+  let sent = 0;
+  for (const chatId of recipients) { try { await send(chatId, html); sent++; } catch (error) { console.error("[billing] monthly summary to a Telegram chat failed:", error instanceof Error ? error.message : error); } }
+  return { sent, error: sent ? null : "Telegram refused every message." };
+}
+
 /**
  * Called by billing-worker every cycle: sends each organization's summary once a
  * day, at or after its time. The day is claimed in NmsWorkerState first, so two
@@ -151,7 +190,7 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
   const today = localDay(now, tz).date;
   const time = localTime(now, tz);
   const orgs = await prisma.organization.findMany({ select: { id: true, settings: true } });
-  const results: Array<{ organizationId: string; sent: number; error: string | null }> = [];
+  const results: Array<{ organizationId: string; sent: number; error: string | null; monthly?: boolean }> = [];
   for (const org of orgs) {
     const s = readDigestSettings(org.settings);
     if (!s.enabled || time < s.at) continue;
@@ -161,6 +200,21 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
     if (!claimed) continue;
     const r = await sendDigest(org.id, { now, send });
     results.push({ organizationId: org.id, sent: r.sent, error: r.error });
+  }
+  // On the 1st (local), after the daily time: last month's revenue, once.
+  if (localDay(now, tz).date.endsWith("-01")) {
+    const { year, month } = localYearMonth(now, tz);
+    const last = localMonth(year, month - 1, tz);
+    for (const org of orgs) {
+      const s = readDigestSettings(org.settings);
+      if (!s.enabled || !s.monthly || time < s.at) continue;
+      const key = `billing.monthly.${org.id}`;
+      const claimed = await prisma.$executeRaw`INSERT INTO "NmsWorkerState" (key, value, "updatedAt") VALUES (${key}, ${last.label}, now())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now() WHERE "NmsWorkerState".value < EXCLUDED.value`;
+      if (!claimed) continue;
+      const r = await sendMonthly(org.id, last.year, last.month, { send });
+      results.push({ organizationId: org.id, sent: r.sent, error: r.error, monthly: true } as (typeof results)[number]);
+    }
   }
   return results;
 }

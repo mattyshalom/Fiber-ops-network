@@ -63,6 +63,19 @@ export function localDay(date: Date, timeZone: string, days = 0) {
   return { start: instant(y, m, d, 0, 0, 0, 0, timeZone), date: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
 }
 
+/** Start of a local calendar month (month 1–12; out-of-range months roll over) and its YYYY-MM label. */
+export function localMonth(year: number, month: number, timeZone: string) {
+  const d = new Date(Date.UTC(year, month - 1, 1));
+  const y = d.getUTCFullYear(); const m = d.getUTCMonth() + 1;
+  return { start: instant(y, m, 1, 0, 0, 0, 0, timeZone), label: `${y}-${String(m).padStart(2, "0")}`, year: y, month: m };
+}
+
+/** The local year and month `date` falls in. */
+export function localYearMonth(date: Date, timeZone: string) {
+  const p = parts(date, timeZone);
+  return { year: p.y, month: p.m };
+}
+
 /** Local wall-clock time HH:MM. */
 export function localTime(date: Date, timeZone: string) {
   const p = parts(date, timeZone);

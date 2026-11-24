@@ -306,15 +306,15 @@ function WhatsAppPanel({ canManage }: { canManage: boolean }) {
   </section>;
 }
 
-type DigestView = { enabled: boolean; at: string; toAdmins: boolean; groupIds: string[]; groups: Array<{ id: string; title: string }>; adminsConnected: number; telegramReady: boolean; timeZone: string };
+type DigestView = { enabled: boolean; at: string; toAdmins: boolean; groupIds: string[]; monthly: boolean; groups: Array<{ id: string; title: string }>; adminsConnected: number; telegramReady: boolean; timeZone: string };
 
 /** Daily billing summary on Telegram (administrators). */
 function DigestPanel() {
   const [v, setV] = useState<DigestView | null>(null);
-  const [form, setForm] = useState<{ enabled: boolean; at: string; toAdmins: boolean; groupIds: string[] } | null>(null);
+  const [form, setForm] = useState<{ enabled: boolean; at: string; toAdmins: boolean; groupIds: string[]; monthly: boolean } | null>(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const take = (x: DigestView) => { setV(x); setForm({ enabled: x.enabled, at: x.at, toAdmins: x.toAdmins, groupIds: x.groupIds }); };
+  const take = (x: DigestView) => { setV(x); setForm({ enabled: x.enabled, at: x.at, toAdmins: x.toAdmins, groupIds: x.groupIds, monthly: x.monthly }); };
   useEffect(() => { void api<DigestView>("/api/billing/digest").then(take).catch(() => {}); }, []);
   if (!v || !form) return null;
   const save = async (e: FormEvent) => {
@@ -337,6 +337,7 @@ function DigestPanel() {
         <label className="bill-check"><input id="digest-enabled" type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Send a daily summary</label>
         <label><span className="field-label">At</span><input id="digest-at" className="text-input" type="time" value={form.at} onChange={(e) => setForm({ ...form, at: e.target.value })} /></label>
         <label className="bill-check"><input id="digest-admins" type="checkbox" checked={form.toAdmins} onChange={(e) => setForm({ ...form, toAdmins: e.target.checked })} /> Administrators with Telegram ({v.adminsConnected})</label>
+        <label className="bill-check"><input id="digest-monthly" type="checkbox" checked={form.monthly} onChange={(e) => setForm({ ...form, monthly: e.target.checked })} /> On the 1st, also last month&apos;s revenue</label>
       </div>
       {v.groups.length ? <div className="bill-days" role="group" aria-labelledby="digest-groups-label"><span className="field-label" id="digest-groups-label">Telegram groups</span>
         {v.groups.map((g) => <label key={g.id} className="bill-check"><input type="checkbox" checked={form.groupIds.includes(g.id)} onChange={(e) => setForm({ ...form, groupIds: e.target.checked ? [...form.groupIds, g.id] : form.groupIds.filter((x) => x !== g.id) })} /> {g.title}</label>)}</div>

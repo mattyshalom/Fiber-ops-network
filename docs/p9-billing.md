@@ -555,3 +555,25 @@ types skipped; WhatsApp / e-mail / not reachable with reasons; once only; "fixed
 quiet hours hold and drop; Notify now for support but not NOC; turning off cancels and blocks;
 audited; what staff see).
 
+## 22. Revenue and collections report (2026-11-24)
+
+**Subscribers → Reports** (administrators; `GET /api/billing/reports?month=YYYY-MM[&format=csv]`,
+`lib/billing/reports.ts`). Months follow the organization's time zone (`P5_TIME_ZONE`).
+
+- **Tiles**: received (payments), billed (renewals charged to wallets), collected (received ÷ billed),
+  average per service (billed ÷ services renewed), owed now (customers in grace or suspended:
+  their monthly charges minus their wallet).
+- **Billed and received, last 6 months** (paired bars, one money axis, hover for the month, table view).
+- **Subscribers this month**: new, terminated, suspensions, reconnections; live, in grace and suspended now.
+- **Payments by method**, **revenue by plan** (with live services now; a subscription's current plan),
+  **revenue by router**, and **suspended longest** (since, days, what they owe).
+- **CSV**: every section, amounts in naira; cells starting with = + - @ are neutralised for spreadsheets.
+- **Monthly summary on Telegram**: on the 1st, after the daily summary's time, last month's figures to
+  the same recipients (Daily summary → "On the 1st, also last month's revenue", on by default), once
+  (`NmsWorkerState` `billing.monthly.<organization>`).
+- In dry run, renewals are not charged, so "billed" only shows renewals made by hand or after payments.
+
+**Tested:** integration (`billing-reports.test.ts`: Lagos month boundaries, billed / received / by
+method / collection / average, by plan and router, 6-month trend, longest suspended and what they
+owe, administrators only, bad month refused, CSV; monthly Telegram once on the 1st after the time).
+

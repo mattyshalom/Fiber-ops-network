@@ -425,6 +425,8 @@ The billing cycle renews services from the customer's wallet, puts unpaid servic
 
 The summary lists yesterday's payments, renewals, suspensions and reconnections, how many services are live, in grace or suspended, and anything that needs a person.
 
+On the 1st of each month it also sends last month's revenue, unless you untick **On the 1st, also last month's revenue**. The full report, with CSV download, is under **Subscribers** → **Reports**.
+
 ### Check it worked
 - In dry run, each report lists "would renew / would suspend" and no subscriber changes.
 - In live, a test customer paid at the office (**Record payment** on the wallet) is renewed at once.

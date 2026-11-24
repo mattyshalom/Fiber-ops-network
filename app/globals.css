@@ -2640,3 +2640,40 @@ div.bill-tile { cursor: default; }
 .bill-import-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9.5px; }
 .bill-import-table { max-height: 420px; overflow: auto; }
 .bill-row-error td { background: var(--status-danger-bg); }
+
+/* Billing reports (app/billing-reports.tsx). Series: dataviz reference palette slots 1–2,
+   the same validated pair as the monitoring charts (--nms-in / --nms-out). */
+.bill-reports { --rep-billed: #2a78d6; --rep-received: #eb6834; --rep-grid: #e3e9f0; --rep-base: #b9c6d4; }
+[data-theme="dark"] .bill-reports { --rep-billed: #3987e5; --rep-received: #d95926; --rep-grid: #223754; --rep-base: #3a5476; }
+.bill-report-controls { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.bill-report-controls a.soft-button { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+.bill-report-body.loading { opacity: .6; }
+.bill-tile.static { cursor: default; }
+.bill-tile small { color: var(--text-faint); font-size: 8px; }
+.bill-tile.warn strong { color: var(--warn-text); }
+.bill-report-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
+.bill-report-grid + .bill-report-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bill-report-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); margin-bottom: 10px; }
+.bill-report-grid .bill-report-card { margin-bottom: 0; }
+.bill-report-dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 0 0 10px; }
+.bill-report-dl div { display: flex; justify-content: space-between; gap: 8px; font-size: 9px; color: var(--text-soft); border-bottom: 1px solid var(--edge-soft); padding: 3px 0; }
+.bill-report-dl dd { margin: 0; color: var(--text-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bill-trend-key { display: flex; gap: 14px; font-size: 9px; color: var(--text-soft); margin-bottom: 4px; }
+.bill-trend-key span, .bill-trend-tip span { display: inline-flex; align-items: center; gap: 5px; }
+.bill-trend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.bill-trend .k-billed { background: var(--rep-billed); }
+.bill-trend .k-received { background: var(--rep-received); }
+.bill-trend-wrap { position: relative; }
+.bill-trend svg { width: 100%; height: auto; display: block; }
+.bill-trend .grid { stroke: var(--rep-grid); stroke-width: 1; }
+.bill-trend .base { stroke: var(--rep-base); stroke-width: 1; }
+.bill-trend .tick { fill: var(--text-soft); font-size: 9px; font-variant-numeric: tabular-nums; }
+.bill-trend .b-billed { fill: var(--rep-billed); }
+.bill-trend .b-received { fill: var(--rep-received); }
+.bill-trend .hover-band { fill: var(--accent-bg); opacity: .5; }
+.bill-trend .hit { fill: transparent; cursor: default; outline: none; }
+.bill-trend-tip { position: absolute; top: 4px; transform: translateX(-50%); display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); font-size: 9px; color: var(--text-body); pointer-events: none; white-space: nowrap; }
+.bill-trend-tip strong { color: var(--text-strong); }
+.bill-trend-table summary { cursor: pointer; font-size: 9px; color: var(--accent-text); margin-top: 6px; }
+@media (max-width: 900px) { .bill-report-grid, .bill-report-grid + .bill-report-grid { grid-template-columns: minmax(0, 1fr); } .bill-report-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+

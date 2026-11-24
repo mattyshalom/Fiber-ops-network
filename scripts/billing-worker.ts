@@ -51,7 +51,7 @@ async function main() {
       }
       if (Date.now() - lastDigestCheck >= 60_000) {
         lastDigestCheck = Date.now();
-        for (const r of await sendDueDigests()) console.log(`[billing] Daily summary: sent to ${r.sent} Telegram chat(s)${r.error ? ` — ${r.error}` : ""}`);
+        for (const r of await sendDueDigests()) console.log(`[billing] ${r.monthly ? "Monthly revenue" : "Daily"} summary: sent to ${r.sent} Telegram chat(s)${r.error ? ` — ${r.error}` : ""}`);
       }
       if (Date.now() - lastOutagePlan >= 60_000) {
         lastOutagePlan = Date.now();
