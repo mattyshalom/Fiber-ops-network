@@ -1,3 +1,4 @@
+import { customerTelegramReady, sendCustomerTelegram, telegramFromText } from "@/lib/billing/customer-telegram";
 import { canSend, loadWhatsApp, normalizePhone, sendTemplate } from "@/lib/billing/whatsapp";
 import { sendMail, smtpConfig } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
@@ -48,7 +49,7 @@ export async function customerReply(organizationId: string, customerId: string, 
 }
 
 export async function staffReply(organizationId: string, ticketId: bigint, staffId: string, body: string | null, status: TicketStatus | undefined, appUrl = process.env.APP_URL?.trim()) {
-  const ticket = await prisma.supportTicket.findFirst({ where: { id: ticketId, organizationId }, include: { customer: { select: { name: true, email: true, phone: true, whatsappOptIn: true } }, organization: { select: { name: true } } } });
+  const ticket = await prisma.supportTicket.findFirst({ where: { id: ticketId, organizationId }, include: { customer: { select: { name: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true } }, organization: { select: { name: true } } } });
   if (!ticket) throw new SupportError("Ticket not found.", 404);
   const nextStatus = status ?? (body ? "WAITING_CUSTOMER" : ticket.status);
   await prisma.$transaction([
@@ -64,6 +65,11 @@ export async function staffReply(organizationId: string, ticketId: bigint, staff
     const phone = normalizePhone(ticket.customer.phone);
     if (ticket.customer.whatsappOptIn && phone && canSend(whatsapp, "ticket")) {
       try { await sendTemplate(whatsapp, "ticket", phone, [first, `#${ticket.id}`, STATUSES[nextStatus as TicketStatus], link]); told.push("WhatsApp"); } catch { /* e-mail below */ }
+    }
+    if (!told.length && ticket.customer.telegramChatId && customerTelegramReady()) {
+      const subject = `Your request #${ticket.id}: ${STATUSES[nextStatus as TicketStatus]}`;
+      const text = `${body ? `We replied to your request "${ticket.subject}":\n\n${body}` : `Your request "${ticket.subject}" is now: ${STATUSES[nextStatus as TicketStatus]}.`}\n\nSee it and reply at ${link}.`;
+      try { await sendCustomerTelegram(ticket.customer.telegramChatId, telegramFromText(subject, text)); told.push("Telegram"); } catch { /* e-mail below */ }
     }
     const smtp = smtpConfig();
     if (!told.length && ticket.customer.email && smtp) {

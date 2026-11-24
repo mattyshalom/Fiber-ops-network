@@ -2,7 +2,8 @@ import { addMonths, chargeFor } from "@/lib/billing/cycle";
 import { rollupTimeZone } from "@/lib/nms/rollups";
 import { balanceOf } from "@/lib/billing/ledger";
 import { loadPaystack } from "@/lib/billing/paystack";
-import { maskPhone, normalizePhone } from "@/lib/billing/whatsapp";
+import { customerBotLink } from "@/lib/billing/customer-telegram";
+import { maskPhone, normalizePhone, readWhatsApp } from "@/lib/billing/whatsapp";
 import { prisma } from "@/lib/prisma";
 
 /** What the customer page shows (docs/p9-billing.md §17): only this customer's own data. */
@@ -11,7 +12,7 @@ export async function portalData(organizationId: string, customerId: string) {
     prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true, settings: true } }),
     prisma.customer.findFirstOrThrow({
       where: { id: customerId, organizationId },
-      select: { name: true, accountRef: true, email: true, phone: true, whatsappOptIn: true, paystack: { select: { accountNumber: true, bankName: true, accountName: true } },
+      select: { name: true, accountRef: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true, paystack: { select: { accountNumber: true, bankName: true, accountName: true } },
         subscriptions: { where: { status: { not: "TERMINATED" } }, orderBy: { createdAt: "asc" }, select: { id: true, username: true, accessType: true, status: true, paidUntil: true, graceDays: true, planId: true, pendingPlan: { select: { name: true } },
           plan: { select: { name: true, downloadKbps: true, uploadKbps: true, priceKobo: true, vatPercent: true, vatInclusive: true } } } } },
     }),
@@ -37,8 +38,8 @@ export async function portalData(organizationId: string, customerId: string) {
   const phone = normalizePhone(customer.phone);
   const owedKobo = Math.max(0, customer.subscriptions.reduce((sum, s) => sum + chargeFor(s.plan), 0) - balanceKobo);
   return {
-    org: { name: org.name, supportPhone: contact.supportPhone ?? null, supportEmail: contact.supportEmail ?? null, canPayOnline: !!paystack.secretKey },
-    customer: { name: customer.name, accountRef: customer.accountRef, email: customer.email, phoneMasked: phone ? maskPhone(phone) : null, whatsappOptIn: customer.whatsappOptIn },
+    org: { name: org.name, supportPhone: contact.supportPhone ?? null, supportEmail: contact.supportEmail ?? null, canPayOnline: !!paystack.secretKey, whatsappAvailable: !!readWhatsApp(org.settings).provider, telegramLink: await customerBotLink() },
+    customer: { name: customer.name, accountRef: customer.accountRef, email: customer.email, phoneMasked: phone ? maskPhone(phone) : null, whatsappOptIn: customer.whatsappOptIn, telegramConnected: !!customer.telegramChatId },
     balanceKobo, owedKobo,
     bankAccount: customer.paystack?.accountNumber ? customer.paystack : null,
     plans: plans.map((p) => ({ id: p.id, name: p.name, downloadKbps: p.downloadKbps, uploadKbps: p.uploadKbps, monthlyKobo: chargeFor(p) })),

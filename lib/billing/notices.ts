@@ -1,5 +1,6 @@
 import { chargeFor } from "@/lib/billing/cycle";
 import { naira } from "@/lib/billing/ledger";
+import { customerTelegramReady, sendCustomerTelegram, telegramFromText } from "@/lib/billing/customer-telegram";
 import { canSend, normalizePhone, readWhatsApp, sendTemplate, type TemplateKind } from "@/lib/billing/whatsapp";
 import { sendMail, smtpConfig, type SmtpConfig } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
@@ -48,10 +49,10 @@ export function howToPay(organizationId: string, account: { accountNumber: strin
   return parts.join(" or ");
 }
 
-export async function sendPendingNotices(limit = 50, config: SmtpConfig | null = smtpConfig(), send = sendMail, fetcher: typeof fetch = fetch) {
+export async function sendPendingNotices(limit = 50, config: SmtpConfig | null = smtpConfig(), send = sendMail, fetcher: typeof fetch = fetch, telegram: ((chatId: string, html: string) => Promise<unknown>) | null = customerTelegramReady() ? sendCustomerTelegram : null) {
   const pending = await prisma.billingNotice.findMany({
     where: { status: "PENDING" }, take: limit, orderBy: { id: "asc" },
-    include: { organization: { select: { id: true, name: true, settings: true } }, customer: { select: { id: true, name: true, accountRef: true, email: true, phone: true, whatsappOptIn: true, paystack: { select: { accountNumber: true, bankName: true } } } },
+    include: { organization: { select: { id: true, name: true, settings: true } }, customer: { select: { id: true, name: true, accountRef: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true, paystack: { select: { accountNumber: true, bankName: true } } } },
       subscription: { select: { paidUntil: true, graceDays: true, plan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } } } } },
   });
   let sent = 0;
@@ -72,10 +73,19 @@ export async function sendPendingNotices(limit = 50, config: SmtpConfig | null =
     } else {
       reasons.push(!n.customer.whatsappOptIn ? "no WhatsApp consent" : !phone ? "no valid phone number" : !canSend(whatsapp, template) ? "WhatsApp not set up" : "no template");
     }
+    // Telegram: free, connected by the customer themselves.
+    if (n.customer.telegramChatId && telegram) {
+      try {
+        const m = noticeText(n.kind, values);
+        await telegram(n.customer.telegramChatId, telegramFromText(m.subject, m.text));
+        await prisma.billingNotice.update({ where: { id: n.id }, data: { status: "SENT", channel: "TELEGRAM", sentAt: new Date(), lastError: null } });
+        sent += 1; continue;
+      } catch (error) { reasons.push(`Telegram: ${error instanceof Error ? error.message.slice(0, 150) : "failed"}`); }
+    } else reasons.push(n.customer.telegramChatId ? "Telegram not set up" : "not on Telegram");
     if (n.customer.email && config) {
       try {
         await send(config, { to: n.customer.email, ...noticeText(n.kind, values) });
-        await prisma.billingNotice.update({ where: { id: n.id }, data: { status: "SENT", channel: "EMAIL", sentAt: new Date(), lastError: reasons.length ? `WhatsApp skipped: ${reasons.join("; ")}` : null } });
+        await prisma.billingNotice.update({ where: { id: n.id }, data: { status: "SENT", channel: "EMAIL", sentAt: new Date(), lastError: reasons.length ? `Skipped: ${reasons.join("; ")}` : null } });
         sent += 1; continue;
       } catch (error) {
         await prisma.billingNotice.update({ where: { id: n.id }, data: { status: "FAILED", channel: "EMAIL", lastError: error instanceof Error ? error.message.slice(0, 300) : "Failed" } });

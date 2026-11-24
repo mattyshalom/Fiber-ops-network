@@ -13,7 +13,7 @@ type RunSummary = Record<string, number>;
 type Run = { id: string; mode: string; trigger: string; startedAt: string; finishedAt: string | null; tripped: boolean; summary: RunSummary };
 type Item = { subscriptionId: string; customer: string; plan: string; step: string; detail: string; applied: boolean };
 type Wallet = {
-  customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null; whatsappOptIn: boolean }; balanceKobo: number;
+  customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null; whatsappOptIn: boolean; telegramChatId?: string | null }; balanceKobo: number;
   paystackAccount: { bankName: string | null; accountNumber: string | null; accountName: string | null } | null;
   entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string }>;
   notices: Array<{ id: string; kind: string; status: string; channel: string | null; lastError: string | null; createdAt: string }>;
@@ -298,7 +298,7 @@ function WhatsAppPanel({ canManage }: { canManage: boolean }) {
         <input className="text-input nms-mono" placeholder={form.provider === "meta" ? "template name" : "content SID (HX…)"} value={form.templates[tpl.key] ?? ""} onChange={(e) => setForm({ ...form, templates: { ...form.templates, [tpl.key]: e.target.value } })} />
         <small className="nms-sub">{tpl.vars}</small></label>)}</div>}
       <div className="bill-row">
-        {form.provider && <label><span className="field-label">Send a test receipt to (optional)</span><input className="text-input" value={form.testTo} onChange={(e) => setForm({ ...form, testTo: e.target.value })} placeholder="0803…" /></label>}
+        {form.provider && <label><span className="field-label">Send a test message to (optional)</span><input className="text-input" value={form.testTo} onChange={(e) => setForm({ ...form, testTo: e.target.value })} placeholder="0803…" /></label>}
         <button type="submit" className="soft-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save{form.testTo ? " and test" : ""}</button>
       </div>
     </form>}
@@ -421,7 +421,7 @@ function ContactForCustomer({ wallet, canOperate, onChanged }: { wallet: Wallet;
   const [form, setForm] = useState<{ phone: string; email: string; whatsappOptIn: boolean; note: string } | null>(null);
   const [error, setError] = useState("");
   const c = wallet.customer;
-  if (!form) return <p className="bill-contact">{c.phone ?? "no phone"} · {c.email ?? "no e-mail"} · WhatsApp {c.whatsappOptIn ? "agreed" : "not agreed"}{canOperate && <> · <button type="button" className="text-action" onClick={() => setForm({ phone: c.phone ?? "", email: c.email ?? "", whatsappOptIn: c.whatsappOptIn, note: "" })}>Edit contact</button></>}</p>;
+  if (!form) return <p className="bill-contact">{c.phone ?? "no phone"} · {c.email ?? "no e-mail"} · Telegram {c.telegramChatId ? "connected" : "not connected"} · WhatsApp {c.whatsappOptIn ? "agreed" : "not agreed"}{canOperate && <> · <button type="button" className="text-action" onClick={() => setForm({ phone: c.phone ?? "", email: c.email ?? "", whatsappOptIn: c.whatsappOptIn, note: "" })}>Edit contact</button></>}</p>;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setError("");
     try { await api(`/api/billing/customers/${c.id}`, { method: "PATCH", body: JSON.stringify({ phone: form.phone.trim() || null, email: form.email.trim(), whatsappOptIn: form.whatsappOptIn, ...(form.note.trim() ? { note: form.note.trim() } : {}) }) }); setForm(null); await onChanged(); }

@@ -31,8 +31,9 @@ function sleep(ms: number) {
 }
 
 async function main() {
-  if (!flags.nms && !flags.chat) {
-    console.info("[nms-notifier] NMS_ENABLED and CHAT_ENABLED are off. Idle until stopped.");
+  // The Telegram bot also serves customers (billing), so billing alone keeps it running.
+  if (!flags.nms && !flags.chat && !flags.billing) {
+    console.info("[nms-notifier] NMS_ENABLED, CHAT_ENABLED and BILLING_ENABLED are off. Idle until stopped.");
     const keepAlive = setInterval(() => {}, 1 << 30);
     await new Promise<void>((resolve) => { wake = resolve; });
     clearInterval(keepAlive);

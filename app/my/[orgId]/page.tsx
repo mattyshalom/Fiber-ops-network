@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LiveTraffic, PlanChanger, PortalActions, PortalSignIn, PreviewBanner, SpeedTest, SupportTickets } from "@/app/my-portal";
+import { customerBotLink } from "@/lib/billing/customer-telegram";
 import { customerSession } from "@/lib/billing/portal";
 import { portalData, type PortalData } from "@/lib/billing/portal-data";
 import { flags } from "@/lib/feature-flags";
@@ -51,7 +52,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
   const org = flags.billing && UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }) : null;
   if (!org) return <main className="usage-page"><section className="usage-card usage-message"><h1>Page not found</h1><p>Check the address you were given.</p></section></main>;
   const session = await customerSession(orgId);
-  if (!session) return <main className="usage-page"><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} /></section></main>;
+  if (!session) return <main className="usage-page"><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;
 
   const d = await portalData(orgId, session.customerId);
   const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0]) ?? "overview";
@@ -79,7 +80,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
       </>}
       {tab === "support" && <SupportTickets orgId={orgId} services={d.services.map((s) => ({ id: s.id, label: `${s.plan}${s.login ? ` (${s.login})` : ""}` }))} preview={!!session.preview} />}
       {tab === "payments" && <>
-        <PortalActions orgId={orgId} canPayOnline={d.org.canPayOnline} owedKobo={d.owedKobo} hasEmail={!!d.customer.email} bankAccount={d.bankAccount} email={d.customer.email} whatsappOptIn={d.customer.whatsappOptIn} phoneMasked={d.customer.phoneMasked} />
+        <PortalActions orgId={orgId} canPayOnline={d.org.canPayOnline} owedKobo={d.owedKobo} hasEmail={!!d.customer.email} bankAccount={d.bankAccount} email={d.customer.email} whatsappOptIn={d.customer.whatsappOptIn} phoneMasked={d.customer.phoneMasked} whatsappAvailable={d.org.whatsappAvailable} telegramConnected={d.customer.telegramConnected} telegramLink={d.org.telegramLink} preview={!!session.preview} />
         <h2 className="my-h2">Payments and renewals</h2>
         {!d.entries.length ? <p className="my-sub">Nothing yet.</p> : <div className="my-scroll"><table className="my-table"><thead><tr><th>Date</th><th>What</th><th>Amount</th><th></th></tr></thead>
           <tbody>{d.entries.map((e) => <tr key={e.id}><td>{new Date(e.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: TZ })}</td><td>{e.description}</td><td className={e.amountKobo > 0 ? "my-in" : ""}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td>

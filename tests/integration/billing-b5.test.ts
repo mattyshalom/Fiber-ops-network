@@ -143,6 +143,6 @@ describe("notices by WhatsApp", () => {
     expect(sent[0].body.template.name).toBe("fo_reminder");
     expect(sent[0].body.template.components[0].parameters.map((p) => p.text).slice(0, 2)).toEqual(["Ada", "Net Plus"]);
     expect(await prisma.billingNotice.findFirstOrThrow({ where: { customerId: ids.ada } })).toMatchObject({ status: "SENT", channel: "WHATSAPP" });
-    expect(await prisma.billingNotice.findFirstOrThrow({ where: { customerId: ids.bayo } })).toMatchObject({ status: "NO_CHANNEL", lastError: "no WhatsApp consent; no e-mail address" });
+    expect(await prisma.billingNotice.findFirstOrThrow({ where: { customerId: ids.bayo } })).toMatchObject({ status: "NO_CHANNEL", lastError: "no WhatsApp consent; not on Telegram; no e-mail address" });
   });
 });

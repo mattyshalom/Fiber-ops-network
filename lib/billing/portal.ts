@@ -1,7 +1,9 @@
 import { createHash, hkdfSync, randomInt, timingSafeEqual } from "node:crypto";
 import { jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
+import { customerTelegramReady, sendCustomerTelegram } from "@/lib/billing/customer-telegram";
 import { loadWhatsApp, canSend, normalizePhone, sendTemplate } from "@/lib/billing/whatsapp";
+import { escapeTelegram } from "@/lib/nms/telegram";
 import { sendMail, smtpConfig } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
 
@@ -30,13 +32,13 @@ const hashCode = (customerId: string, code: string) => createHash("sha256").upda
 async function findCustomer(organizationId: string, accountRef: string) {
   const ref = accountRef.trim();
   if (!ref || ref.length > 60) return null;
-  return prisma.customer.findFirst({ where: { organizationId, accountRef: { equals: ref, mode: "insensitive" } }, select: { id: true, name: true, accountRef: true, phone: true, email: true } });
+  return prisma.customer.findFirst({ where: { organizationId, accountRef: { equals: ref, mode: "insensitive" } }, select: { id: true, name: true, accountRef: true, phone: true, email: true, telegramChatId: true } });
 }
 
-export type CodeRequest = { sent: boolean; channel: "WHATSAPP" | "EMAIL" | null; reason?: string };
+export type CodeRequest = { sent: boolean; channel: "WHATSAPP" | "TELEGRAM" | "EMAIL" | null; reason?: string };
 
 /** Send a sign-in code if the account exists and has a channel. Callers answer the same either way. */
-export async function requestCode(organizationId: string, accountRef: string, deps: { fetcher?: typeof fetch; mail?: typeof sendMail } = {}): Promise<CodeRequest> {
+export async function requestCode(organizationId: string, accountRef: string, deps: { fetcher?: typeof fetch; mail?: typeof sendMail; telegram?: (chatId: string, html: string) => Promise<unknown> } = {}): Promise<CodeRequest> {
   const customer = await findCustomer(organizationId, accountRef);
   if (!customer) return { sent: false, channel: null, reason: "unknown account" };
   const recent = await prisma.customerLoginCode.count({ where: { customerId: customer.id, createdAt: { gt: new Date(Date.now() - 15 * 60_000) } } });
@@ -45,10 +47,15 @@ export async function requestCode(organizationId: string, accountRef: string, de
   const whatsapp = await loadWhatsApp(organizationId);
   const phone = normalizePhone(customer.phone);
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } });
-  let channel: "WHATSAPP" | "EMAIL" | null = null;
+  let channel: CodeRequest["channel"] = null;
   // The customer asked for the code, so WhatsApp may be used without a standing consent.
   if (phone && canSend(whatsapp, "code")) {
     try { await sendTemplate(whatsapp, "code", phone, [code], deps.fetcher ?? fetch); channel = "WHATSAPP"; } catch { channel = null; }
+  }
+  // Telegram: free; the customer connected it by sharing their own number with the bot.
+  if (!channel && customer.telegramChatId && (deps.telegram || customerTelegramReady())) {
+    try { await (deps.telegram ?? sendCustomerTelegram)(customer.telegramChatId, `🔐 <b>${code}</b> is your ${escapeTelegram(org.name)} sign-in code.
+It expires in ${CODE_MINUTES} minutes. Do not share it with anyone.`); channel = "TELEGRAM"; } catch { channel = null; }
   }
   const smtp = smtpConfig();
   if (!channel && customer.email && smtp) {

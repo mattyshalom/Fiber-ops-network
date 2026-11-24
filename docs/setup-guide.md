@@ -203,8 +203,10 @@ location ~ ^/api/(live|nms)/stream$ {
 2. In **Alerts** → **Who is told** → **Telegram groups**, make a link code.
 3. In the group, send `/link <code>`.
 
-### Steps: e-mail
-- In `.env`, set `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`, then redeploy.
+### Steps: e-mail (free)
+- In `.env`, set `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`, then redeploy. The same settings send staff alerts and customer messages.
+- **Free with Gmail** (about 500 messages a day): turn on 2-Step Verification on the Google account, create an **App password** (Google Account → Security → App passwords), then use `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER=` the Gmail address, `SMTP_PASSWORD=` the 16-letter app password, `SMTP_FROM="ThinkNet <the Gmail address>"`.
+- **Free with Brevo** (300 a day): create an account, verify your sender address, and use the SMTP host, login and key Brevo shows under SMTP & API.
 
 ### Steps: WhatsApp for alarms
 - Needs a WhatsApp provider (section 4, step 5) and an approved alert template in `NMS_WHATSAPP_TEMPLATE_NAME` (Meta) or `NMS_WHATSAPP_CONTENT_SID` (Twilio).
@@ -455,7 +457,28 @@ On the 1st of each month it also sends last month's revenue, unless you untick *
 
 ---
 
-## 18. Billing: WhatsApp messages to customers
+## 18. Billing: Telegram messages to customers (free)
+
+**Who:** administrators; customers connect themselves.
+
+Sign-in codes, receipts, reminders, suspension, outage and support messages go to customers on **Telegram**, free and without templates. Customers who are not on Telegram get e-mail. (WhatsApp, below, is optional and paid.)
+
+### Before you start
+- The Telegram bot is set up (section 7, `TELEGRAM_BOT_TOKEN`), and `BILLING_ENABLED=true` (the bot then also serves customers).
+- Each customer's **phone number** is on their account (Subscribers → the customer's wallet → **Edit contact**).
+
+### Steps
+1. Give customers the bot link: `https://t.me/<your bot>?start=c`. It is also on the customer page's sign-in screen ("Get your codes on Telegram") and under **Messages and sign-out**.
+2. The customer opens it, presses **Start**, then **📱 Share my phone number**. Telegram confirms the number is theirs; every account with that number is connected.
+3. From then on their sign-in codes and messages arrive in Telegram. They can send **/stop** to the bot, or press **Disconnect** on their page.
+
+### Check it worked
+- The customer's wallet shows **Telegram connected**.
+- On the customer page, **Send me a code** delivers the code in Telegram within seconds.
+
+---
+
+## 18b. Billing: WhatsApp messages to customers (optional, paid)
 
 **Who:** administrators.
 

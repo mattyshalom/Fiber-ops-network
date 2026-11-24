@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { localTime } from "@/lib/billing/cycle";
+import { customerTelegramReady, sendCustomerTelegram, telegramFromText } from "@/lib/billing/customer-telegram";
 import { canSend, normalizePhone, readWhatsApp, sendTemplate, type WhatsAppSettings } from "@/lib/billing/whatsapp";
 import { sendMail, smtpConfig, type SmtpConfig } from "@/lib/mailer";
 import { rollupTimeZone } from "@/lib/nms/rollups";
@@ -104,13 +105,14 @@ export async function notifyNow(organizationId: string, incidentId: string, staf
 }
 
 /** Send queued notices. `fetcher` and `send` are replaceable in tests. */
-export async function deliverOutageNotices(limit = 50, options: { config?: SmtpConfig | null; send?: typeof sendMail; fetcher?: typeof fetch; appUrl?: string | null } = {}) {
+export async function deliverOutageNotices(limit = 50, options: { config?: SmtpConfig | null; send?: typeof sendMail; fetcher?: typeof fetch; appUrl?: string | null; telegram?: ((chatId: string, html: string) => Promise<unknown>) | null } = {}) {
   const config = options.config === undefined ? smtpConfig() : options.config;
   const send = options.send ?? sendMail;
   const appUrl = (options.appUrl === undefined ? process.env.APP_URL?.trim() : options.appUrl) || null;
+  const telegram = options.telegram === undefined ? (customerTelegramReady() ? sendCustomerTelegram : null) : options.telegram;
   const pending = await prisma.outageNotice.findMany({
     where: { status: "PENDING" }, orderBy: { id: "asc" }, take: limit,
-    include: { customer: { select: { name: true, email: true, phone: true, whatsappOptIn: true } }, incident: { select: { status: true, category: true } }, organization: { select: { name: true, settings: true } } },
+    include: { customer: { select: { name: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true } }, incident: { select: { status: true, category: true } }, organization: { select: { name: true, settings: true } } },
   });
   const wa = new Map<string, WhatsAppSettings>();
   let sent = 0;
@@ -130,6 +132,13 @@ export async function deliverOutageNotices(limit = 50, options: { config?: SmtpC
     else {
       try { await sendTemplate(w, template, phone, outageVariables(kind, v), options.fetcher); await done({ status: "SENT", channel: "WHATSAPP", sentAt: new Date(), detail: null }); sent++; continue; }
       catch (error) { reasons.push(error instanceof Error ? error.message : "WhatsApp failed"); }
+    }
+    if (n.customer.telegramChatId && telegram) {
+      try {
+        const m = outageText(kind, v);
+        await telegram(n.customer.telegramChatId, telegramFromText(m.subject, m.text));
+        await done({ status: "SENT", channel: "TELEGRAM", sentAt: new Date(), detail: reasons.join("; ") || null }); sent++; continue;
+      } catch (error) { reasons.push(`Telegram: ${error instanceof Error ? error.message.slice(0, 150) : "failed"}`); }
     }
     if (n.customer.email && config) {
       try {

@@ -47,10 +47,14 @@ export async function PUT(request: Request) {
     const phone = normalizePhone(testTo);
     const w = await loadWhatsApp(session.organizationId);
     if (!phone) test = { ok: false, text: "Enter the test number as 0803… or +234…." };
-    else if (!canSend(w, "receipt")) test = { ok: false, text: "Set the provider, its credentials and the receipt template first." };
+    else if (!canSend(w, "receipt") && !canSend(w, "code")) test = { ok: false, text: "Set the provider, its credentials and the receipt or sign-in code template first." };
     else {
-      try { await sendTemplate(w, "receipt", phone, ["Test", "₦0", "Test plan", "today", "₦0"]); test = { ok: true, text: `Test receipt sent to ${phone}.` }; }
-      catch (error) { test = { ok: false, text: error instanceof Error ? error.message : "Sending failed." }; }
+      // The receipt if it is set up, otherwise a sample sign-in code (often the first template people create).
+      const kind = canSend(w, "receipt") ? "receipt" : "code";
+      try {
+        await sendTemplate(w, kind, phone, kind === "receipt" ? ["Test", "₦0", "Test plan", "today", "₦0"] : ["123456"]);
+        test = { ok: true, text: `Test ${kind === "receipt" ? "receipt" : "sign-in code (123456)"} sent to ${phone}.` };
+      } catch (error) { test = { ok: false, text: error instanceof Error ? error.message : "Sending failed." }; }
     }
   }
   return NextResponse.json({ ...(await view(session.organizationId)), test });

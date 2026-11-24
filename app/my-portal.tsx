@@ -14,7 +14,7 @@ async function post<T>(path: string, body: unknown, method = "POST"): Promise<T>
 }
 const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 
-export function PortalSignIn({ orgId }: { orgId: string }) {
+export function PortalSignIn({ orgId, telegramLink }: { orgId: string; telegramLink: string | null }) {
   const router = useRouter();
   const [step, setStep] = useState<"account" | "code">("account");
   const [account, setAccount] = useState("");
@@ -38,6 +38,7 @@ export function PortalSignIn({ orgId }: { orgId: string }) {
         <label><span className="my-label">Account number</span><input className="text-input" autoComplete="username" autoFocus required value={account} onChange={(e) => setAccount(e.target.value)} placeholder="As on your invoice or WhatsApp messages" /></label>
         <button type="submit" className="primary-button" disabled={busy || !account.trim()}>{busy ? "Sending…" : "Send me a code"}</button>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {telegramLink && <p className="my-sub my-telegram-hint">Get your codes on <strong>Telegram</strong> (free): <a href={telegramLink} target="_blank" rel="noreferrer">open our Telegram bot</a> and tap <em>Share my phone number</em> once. Use the number on your account.</p>}
       </form>
     : <form className="my-form" onSubmit={(e) => void verify(e)}>
         <p>{message}</p>
@@ -48,9 +49,9 @@ export function PortalSignIn({ orgId }: { orgId: string }) {
       </form>;
 }
 
-export function PortalActions({ orgId, canPayOnline, owedKobo, hasEmail, bankAccount, email, whatsappOptIn, phoneMasked }: {
+export function PortalActions({ orgId, canPayOnline, owedKobo, hasEmail, bankAccount, email, whatsappOptIn, phoneMasked, whatsappAvailable, telegramConnected, telegramLink, preview }: {
   orgId: string; canPayOnline: boolean; owedKobo: number; hasEmail: boolean; bankAccount: { accountNumber: string | null; bankName: string | null; accountName: string | null } | null;
-  email: string | null; whatsappOptIn: boolean; phoneMasked: string | null;
+  email: string | null; whatsappOptIn: boolean; phoneMasked: string | null; whatsappAvailable: boolean; telegramConnected: boolean; telegramLink: string | null; preview: boolean;
 }) {
   const router = useRouter();
   const [amount, setAmount] = useState(owedKobo > 0 ? String(owedKobo / 100) : "");
@@ -73,6 +74,11 @@ export function PortalActions({ orgId, canPayOnline, owedKobo, hasEmail, bankAcc
     try { await post(`/api/my/${orgId}/preferences`, { ...(prefs.email.trim() ? { email: prefs.email.trim() } : {}), whatsappOptIn: prefs.whatsappOptIn }, "PATCH"); setSaved("Saved."); router.refresh(); }
     catch (err) { setError(err instanceof Error ? err.message : "Unable to save."); } finally { setBusy(""); }
   };
+  const disconnectTelegram = async () => {
+    setBusy("telegram"); setError(""); setSaved("");
+    try { await post(`/api/my/${orgId}/preferences`, { telegram: false }, "PATCH"); setSaved("Telegram disconnected."); router.refresh(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to disconnect."); } finally { setBusy(""); }
+  };
   const signOut = async (everywhere: boolean) => { await post(`/api/my/${orgId}/logout${everywhere ? "?everywhere=1" : ""}`, {}).catch(() => {}); router.refresh(); };
   return <div className="my-actions">
     {canPayOnline && <>
@@ -93,7 +99,10 @@ export function PortalActions({ orgId, canPayOnline, owedKobo, hasEmail, bankAcc
       <summary>Messages and sign-out</summary>
       <form onSubmit={(e) => void savePrefs(e)}>
         <label><span className="my-label">E-mail (receipts, reminders, online payment)</span><input className="text-input" type="email" value={prefs.email} onChange={(e) => setPrefs({ ...prefs, email: e.target.value })} /></label>
-        <label className="my-check"><input type="checkbox" checked={prefs.whatsappOptIn} onChange={(e) => setPrefs({ ...prefs, whatsappOptIn: e.target.checked })} disabled={!phoneMasked} /> Send me reminders and receipts on WhatsApp{phoneMasked ? ` (${phoneMasked})` : " (no phone number on your account — contact us to add it)"}</label>
+        <div className="my-telegram">{telegramConnected
+          ? <span>✅ <strong>Telegram connected</strong>: codes and messages come there. {!preview && <button type="button" className="text-action" onClick={() => void disconnectTelegram()} disabled={!!busy}>Disconnect</button>}</span>
+          : telegramLink ? <span>Get codes, receipts and reminders on <strong>Telegram</strong> (free): <a href={telegramLink} target="_blank" rel="noreferrer">connect</a>, then tap <em>Share my phone number</em>{phoneMasked ? ` (use ${phoneMasked})` : ""}.</span> : null}</div>
+        {whatsappAvailable && <label className="my-check"><input type="checkbox" checked={prefs.whatsappOptIn} onChange={(e) => setPrefs({ ...prefs, whatsappOptIn: e.target.checked })} disabled={!phoneMasked} /> Send me reminders and receipts on WhatsApp{phoneMasked ? ` (${phoneMasked})` : " (no phone number on your account — contact us to add it)"}</label>}
         <button type="submit" className="primary-button" disabled={!!busy}>Save</button> {saved && <span className="my-sub">{saved}</span>}
       </form>
       <p className="my-sub"><button type="button" className="text-action" onClick={() => void signOut(false)}>Sign out</button> · <button type="button" className="text-action" onClick={() => void signOut(true)}>Sign out on every device</button></p>

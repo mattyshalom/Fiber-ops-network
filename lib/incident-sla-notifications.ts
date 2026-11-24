@@ -106,7 +106,11 @@ export async function sendTwilioWhatsApp(
     body,
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Twilio WhatsApp delivery failed with HTTP ${response.status}.`);
+  if (!response.ok) {
+    // Twilio says why (e.g. 63007 sender not WhatsApp-enabled, 21608 unverified number); never echo credentials.
+    const detail = await response.json().catch(() => null) as { code?: number; message?: string } | null;
+    throw new Error(`Twilio WhatsApp delivery failed with HTTP ${response.status}.${detail?.message ? ` Twilio: ${detail.message}${detail.code ? ` (${detail.code})` : ""}` : ""}`);
+  }
 }
 
 export function metaWhatsAppConfig(environment: Record<string, string | undefined> = process.env): MetaWhatsAppConfig | null {

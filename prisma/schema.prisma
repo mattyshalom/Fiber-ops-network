@@ -635,6 +635,8 @@ model Customer {
   email            String?
   /// The customer agreed to service messages by WhatsApp (required by WhatsApp's rules).
   whatsappOptIn    Boolean                 @default(false)
+  /// Private chat with the Telegram bot, set when the customer shares their phone number with it (p9 §23).
+  telegramChatId   String?
   /// Raised to sign the customer out everywhere (customer page sessions carry it).
   portalVersion    Int                     @default(1)
   address          String?
@@ -652,6 +654,7 @@ model Customer {
   slaRiskScore     String                  @default("LOW") // LOW / MEDIUM / HIGH / CRITICAL (P5)
 
   @@unique([organizationId, accountRef])
+  @@index([telegramChatId])
 }
 
 model FatPort {

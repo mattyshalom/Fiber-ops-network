@@ -1,3 +1,5 @@
+import { askForContact, linkCustomerChat, replyAndClearKeyboard, unlinkCustomerChat } from "@/lib/billing/customer-telegram";
+import { flags } from "@/lib/feature-flags";
 import { AlarmActionError, alarmAction } from "@/lib/nms/alarms";
 import { publish } from "@/lib/nms/live";
 import { callTelegram, escapeTelegram, getUpdates, sendTelegramMessage, type TelegramConfig, type TelegramUpdate } from "@/lib/nms/telegram";
@@ -13,6 +15,10 @@ import { canOperateNms } from "@/lib/roles";
  *                  (NOC engineers and administrators only).
  * Codes are made in FiberOps (Network monitoring → Alerts), are single-use and
  * expire after 15 minutes.
+ *
+ * Customers (docs/p9-billing.md §23): /start (or /start c from their page) asks
+ * them to share their phone number; the shared contact links every account with
+ * that number; /stop disconnects.
  */
 
 const OFFSET_KEY = "telegram.offset";
@@ -64,13 +70,30 @@ export async function handleUpdate(config: TelegramConfig, update: TelegramUpdat
   }
 
   const message = update.message;
+  // A customer shares their phone number: link their account(s). Only their own number counts.
+  if (message?.contact && message.chat.type === "private" && flags.billing) {
+    const chatId = String(message.chat.id);
+    if (!message.from || message.contact.user_id !== message.from.id) return replyAndClearKeyboard(chatId, "Please share <b>your own</b> number with the button below the chat.");
+    const linked = await linkCustomerChat(chatId, message.contact.phone_number);
+    if (!linked.length) return replyAndClearKeyboard(chatId, "We could not find an account with this phone number. Ask your internet provider to put this number on your account, then try again with /start.");
+    return replyAndClearKeyboard(chatId, [`✅ <b>Connected.</b> Sign-in codes and messages about your internet service will come here:`,
+      ...linked.map((c) => `• ${escapeTelegram(c.organization.name)}: account <b>${escapeTelegram(c.accountRef)}</b>`), "", "Send /stop at any time to stop them."].join("\n"));
+  }
   const parsed = parseCommand(message?.text);
   if (!message || !parsed) return;
   const chat = message.chat;
   const chatId = String(chat.id);
   const isGroup = chat.type === "group" || chat.type === "supergroup";
 
+  if (parsed.command === "stop" && !isGroup && flags.billing) {
+    const n = await unlinkCustomerChat(chatId);
+    return replyAndClearKeyboard(chatId, n ? "Done: account messages and sign-in codes will no longer come here. Send /start to connect again." : "This chat is not connected to an internet account.");
+  }
+
   if (parsed.command === "start") {
+    if (!isGroup && flags.billing && (!parsed.argument || parsed.argument.toLowerCase() === "c")) {
+      return askForContact(chatId, "Hello! To get your internet account's <b>sign-in codes</b>, receipts and service messages here, tap <b>📱 Share my phone number</b> below. Use the number your provider has for your account.\n\n<i>Staff: connect for alerts from FiberOps → Network monitoring → Alerts.</i>");
+    }
     if (isGroup || !parsed.argument) return reply(config, chatId, escapeTelegram(HELP));
     const code = await claimCode(parsed.argument, "USER", now);
     if (!code) return reply(config, chatId, "That code is not valid any more. Make a new one in FiberOps → Network monitoring → Alerts.");

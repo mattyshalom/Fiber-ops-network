@@ -15,5 +15,5 @@ export async function POST(request: Request, { params }: Context) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter your account number." }, { status: 400 });
   await requestCode(orgId, parsed.data.accountRef).catch(() => null);
-  return NextResponse.json({ ok: true, message: "If this account number is ours, a 6-digit code is on its way to the WhatsApp number or e-mail address we have for it. It expires in 10 minutes." });
+  return NextResponse.json({ ok: true, message: "If this account number is ours, a 6-digit code is on its way to the Telegram, WhatsApp or e-mail we have for it. It expires in 10 minutes." });
 }

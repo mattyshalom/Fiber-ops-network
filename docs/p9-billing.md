@@ -577,3 +577,28 @@ audited; what staff see).
 method / collection / average, by plan and router, 6-month trend, longest suspended and what they
 owe, administrators only, bad month refused, CSV; monthly Telegram once on the 1st after the time).
 
+## 23. Telegram for customers (2026-11-24)
+
+WhatsApp is optional (paid, needs approved templates); **Telegram** is free and has no templates, so it
+is the main customer channel for now, with e-mail as the fallback. Migration
+`20261126150000_customer_telegram`: `Customer.telegramChatId`.
+
+- **Connecting** (`lib/billing/customer-telegram.ts`, bot in `lib/nms/telegram-bot.ts`): the customer
+  opens `t.me/<bot>?start=c` (link on the customer page's sign-in screen and preferences), the bot asks
+  for **Share my phone number** (Telegram's contact button); only the sender's own contact is accepted
+  (`contact.user_id` = sender). Every account on the platform whose phone matches (normalised to
+  +234…) is linked to that chat; the bot lists them. Audited `CUSTOMER_TELEGRAM_LINKED`. No code is
+  needed, so a customer who has never signed in can get their first code this way.
+- **Disconnecting**: `/stop` in the bot (all accounts), or **Disconnect** on the customer page (that
+  account); audited. A chat that blocked the bot is unlinked on the next failed send.
+- **Order of channels**: WhatsApp (when set up and agreed) → **Telegram** → e-mail, for sign-in codes,
+  billing notices (reminder, grace, suspended, back on, receipt), outage notices and support replies.
+  Reasons for "not sent" now include "not on Telegram".
+- The bot runs in `nms-notifier`, which now also starts when only `BILLING_ENABLED` is on
+  (Compose passes it). The app and billing-worker need `TELEGRAM_BOT_TOKEN` (already in Compose).
+- Staff see "Telegram connected / not connected" on the customer's wallet.
+
+**Tested** (`billing-telegram.test.ts`): someone else's contact refused; own number links accounts at
+two organizations, not others; unknown number links nothing; /stop; code by Telegram signs in;
+notice and outage message sent by Telegram; disconnect from the page affects that account only.
+
