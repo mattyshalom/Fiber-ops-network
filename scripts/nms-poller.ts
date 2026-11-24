@@ -52,7 +52,7 @@ async function main() {
     while (!stopRequested) {
       try {
         for (const r of await runOntCycle()) {
-          console.info(`[nms] ${r.device} ONTs ${r.task}: ${r.rows} read${r.complete ? "" : ` (incomplete: ${r.error})`}${r.wentOffline || r.cameOnline ? `, ${r.wentOffline} went offline, ${r.cameOnline} came online` : ""}${r.matched ? `, ${r.matched} matched to customers` : ""}`);
+          console.info(`[nms] ${r.device} ONTs ${r.task}: ${r.rows} read${r.complete ? "" : ` (incomplete: ${r.error})`}${r.wentOffline || r.cameOnline ? `, ${r.wentOffline} went offline, ${r.cameOnline} came online` : ""}${r.matched ? `, ${r.matched} matched to customers` : ""}${r.alarms ? `, ${r.alarms} PON alarm change(s)` : ""}`);
         }
       } catch (error) {
         console.error("[nms] ONT cycle failed.", error instanceof Error ? error.message : error);

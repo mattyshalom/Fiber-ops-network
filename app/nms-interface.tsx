@@ -37,7 +37,7 @@ const RANGES = [1, 6, 24, 168, 720, 8760];
 const rangeLabel = (h: number) => (h >= 8760 ? "1 year" : h >= 168 ? `${h / 24} days` : `${h} h`);
 const MEDIA_LABEL: Record<string, string> = { OPTICAL: "Optical (fibre)", ELECTRICAL: "Electrical (copper)", VIRTUAL: "Virtual", UNKNOWN: "Not identified" };
 const SOURCE_LABEL: Record<string, string> = { TRANSCEIVER: "reported by the transceiver", IF_TYPE: "from the interface type", NAME: "from the port name" };
-const EVENT_LABEL: Record<string, string> = { INTERFACE_DOWN: "Port down", LOW_LIGHT: "Low light", HIGH_UTILIZATION: "High utilisation", INTERFACE_ERRORS: "Errors", HIGH_TEMPERATURE: "SFP hot" };
+const EVENT_LABEL: Record<string, string> = { INTERFACE_DOWN: "Port down", LOW_LIGHT: "Low light", HIGH_UTILIZATION: "High utilisation", INTERFACE_ERRORS: "Errors", HIGH_TEMPERATURE: "SFP hot", PON_LOS: "ONTs lost signal", PON_POWER: "ONTs lost power" };
 const bytes = (b: number) => (b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(0)} MB` : `${Math.round(b / 1e3)} kB`);
 const speed = (mbps: number | null) => (!mbps ? "—" : mbps >= 1000 ? `${mbps / 1000} Gb/s` : `${mbps} Mb/s`);
 function duration(ms: number) {

@@ -62,7 +62,7 @@ export function resolveThresholds(overrides: unknown): Thresholds {
   return { ...DEFAULT_THRESHOLDS, ...(parsed.success ? parsed.data : {}) };
 }
 
-export type AlarmType = "DEVICE_DOWN" | "DEVICE_DEGRADED" | "DEVICE_REBOOTED" | "INTERFACE_DOWN" | "HIGH_UTILIZATION" | "INTERFACE_ERRORS" | "HIGH_CPU" | "HIGH_MEMORY" | "HIGH_TEMPERATURE" | "LOW_LIGHT" | "LOW_DISK";
+export type AlarmType = "DEVICE_DOWN" | "DEVICE_DEGRADED" | "DEVICE_REBOOTED" | "INTERFACE_DOWN" | "HIGH_UTILIZATION" | "INTERFACE_ERRORS" | "HIGH_CPU" | "HIGH_MEMORY" | "HIGH_TEMPERATURE" | "LOW_LIGHT" | "LOW_DISK" | "PON_LOS" | "PON_POWER";
 export type Severity = "CRITICAL" | "MAJOR" | "MINOR" | "WARNING";
 export const SEVERITY_RANK: Record<Severity, number> = { CRITICAL: 0, MAJOR: 1, MINOR: 2, WARNING: 3 };
 

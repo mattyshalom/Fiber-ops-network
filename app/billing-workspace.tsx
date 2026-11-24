@@ -30,6 +30,8 @@ type Detail = Sub & {
   sessions: Array<{ start: string | null; stop: string | null; ip: string | null; nas: string; down: number; up: number; cause: string | null }>;
   logins: Array<{ at: string; reply: string }>;
   actions: Action[];
+  /** The customer's ONT on an OLT (docs/p7-nms.md §26–27). */
+  ont?: { olt: string; port: string | null; ontId: number; serial: string | null; status: string; since: string; cause: string | null; rxDbm: number | null; lightAt: string | null } | null;
 };
 const ACTION_TEXT: Record<string, string> = { DISCONNECT: "Disconnect", COA: "Speed change", STATIC_SUSPEND: "Block static IP", STATIC_RESTORE: "Unblock static IP" };
 /** What the routers did, in one line for a notice. */
@@ -249,6 +251,9 @@ function SubscriberDetail({ id, plans, nas, canOperate, canManage, onClose, onCh
       <div><dt>Paid until</dt><dd>{day(d.paidUntil)} · grace {d.graceDays} day{d.graceDays === 1 ? "" : "s"}{d.neverSuspend ? " · never suspended" : ""}</dd></div>
       <div><dt>Now</dt><dd>{d.online ? <span className="bill-online"><Wifi size={11} aria-hidden /> Online at {d.online.ip ?? "—"} via {d.online.nas} since {when(d.online.since)}</span> : d.accessType === "PPPOE" ? <span className="bill-offline"><WifiOff size={11} aria-hidden /> Offline</span> : "Static link (no login)"}</dd></div>
       <div><dt>Phone</dt><dd>{d.customer.phone ?? "—"}</dd></div>
+      {d.ont && <div><dt>Fibre (ONT)</dt><dd>{d.ont.status === "ONLINE" ? <span className="bill-online">ONT online</span> : <span className="bill-offline">{d.ont.cause === "LOS" ? "Lost signal (fibre)" : d.ont.cause === "DYING_GASP" ? "Power off at the customer" : "ONT offline"}</span>} since {when(d.ont.since)}
+        {d.ont.rxDbm !== null && <> · light <strong className={d.ont.rxDbm > -25 ? "tone-ok-ink" : d.ont.rxDbm > -27 ? "tone-warn-ink" : "tone-bad-ink"}>{d.ont.rxDbm.toFixed(1)} dBm</strong></>}
+        <small className="nms-sub">{d.ont.olt}{d.ont.port ? ` · ${d.ont.port}` : ""} · ONT {d.ont.ontId}{d.ont.serial ? ` · ${d.ont.serial}` : ""}</small></dd></div>}
     </dl>
     {canOperate && live && <div className="bill-actions">
       {d.status !== "ACTIVE" && <button type="button" className="soft-button" disabled={!!busy} onClick={() => setChange({ status: "ACTIVE", reason: "" })}><CheckCircle2 size={13} aria-hidden /> Activate</button>}

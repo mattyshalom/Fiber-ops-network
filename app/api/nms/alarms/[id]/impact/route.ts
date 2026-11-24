@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireNms, UUID } from "@/lib/nms/api";
 import { fibreImpact } from "@/lib/nms/fibre-impact";
+import { ontsBehindAlarm } from "@/lib/nms/ont-alarms";
 import { prisma } from "@/lib/prisma";
 import { canReportIncidents } from "@/lib/roles";
 
@@ -23,13 +24,19 @@ export async function GET(_request: Request, { params }: Context) {
       device: { select: { id: true, name: true, siteAsset: { select: { id: true, code: true, name: true, type: true, project: { select: { regionId: true } } } } } } },
   });
   if (!alarm) return NextResponse.json({ error: "Alarm not found." }, { status: 404 });
-  if (alarm.type !== "INTERFACE_DOWN" && alarm.type !== "DEVICE_DOWN") return NextResponse.json({ error: "Only port-down and device-down alarms have a fibre impact." }, { status: 400 });
+  const pon = alarm.type === "PON_LOS" || alarm.type === "PON_POWER";
+  if (alarm.type !== "INTERFACE_DOWN" && alarm.type !== "DEVICE_DOWN" && !pon) return NextResponse.json({ error: "Only port-down, device-down and PON alarms have a fibre impact." }, { status: 400 });
 
   const ports = await prisma.nmsInterface.findMany({
-    where: alarm.type === "INTERFACE_DOWN" ? { id: alarm.interfaceId ?? undefined, organizationId: session.organizationId } : { deviceId: alarm.device.id, OR: [{ fiberEndpointId: { not: null } }, { customerId: { not: null } }] },
+    where: alarm.type === "INTERFACE_DOWN" || pon ? { id: alarm.interfaceId ?? undefined, organizationId: session.organizationId } : { deviceId: alarm.device.id, OR: [{ fiberEndpointId: { not: null } }, { customerId: { not: null } }] },
     select: { id: true, name: true, fiberEndpointId: true, customerId: true },
   });
   const impact = await fibreImpact(session.organizationId, ports);
+  if (pon) {
+    // A PON alarm knows exactly who is down: the customers of the ONTs that dropped (§27).
+    const onts = await ontsBehindAlarm({ deviceId: alarm.device.id, interfaceId: alarm.interfaceId, type: alarm.type, openedAt: alarm.openedAt });
+    impact.customers = onts.flatMap((o) => (o.customer ? [{ id: o.customer.id, accountRef: o.customer.accountRef, name: o.customer.name, status: o.customer.status, via: `ONT ${o.ontId}${o.serial ? ` (${o.serial})` : ""}` }] : []));
+  }
 
   // Incident draft: the first box (or cable) on the affected fibre, else the PoP.
   const site = alarm.device.siteAsset;
@@ -48,7 +55,7 @@ export async function GET(_request: Request, { params }: Context) {
   ].filter(Boolean);
 
   return NextResponse.json({
-    scope: alarm.type === "DEVICE_DOWN" ? "DEVICE" : "PORT",
+    scope: alarm.type === "DEVICE_DOWN" ? "DEVICE" : pon ? "PON" : "PORT",
     impact,
     incident: {
       canOpen: canReportIncidents(session.role) && !!assetId && regions.length > 0,
@@ -58,7 +65,7 @@ export async function GET(_request: Request, { params }: Context) {
         assetId, servingPopId: site?.type === "POP" ? site.id : null, regionId: site?.project?.regionId ?? null,
         title: `${alarm.title}${n ? ` — ${n} customer${n === 1 ? "" : "s"} affected` : ""}`.slice(0, 160),
         description: lines.join("\n").slice(0, 5000),
-        category: alarm.type === "DEVICE_DOWN" ? "EQUIPMENT_FAILURE" : "SERVICE_OUTAGE",
+        category: alarm.type === "DEVICE_DOWN" ? "EQUIPMENT_FAILURE" : alarm.type === "PON_LOS" ? "CABLE_DAMAGE" : alarm.type === "PON_POWER" ? "POWER_FAILURE" : "SERVICE_OUTAGE",
         severity: n >= 50 ? "CRITICAL" : n >= 10 ? "HIGH" : n > 0 ? "MEDIUM" : "LOW",
         customerIds: attached.map((c) => c.id),
       },

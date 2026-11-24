@@ -28,11 +28,20 @@ export async function GET(_request: Request, { params }: Context) {
   const logins = sub.username ? await prisma.$queryRaw<Array<{ at: Date; reply: string }>>`
     SELECT authdate AS at, reply FROM radius.radpostauth WHERE username = ${sub.username} ORDER BY authdate DESC LIMIT 10` : [];
   const online = sub.username ? (await openSessions([sub.username])).get(sub.username) ?? null : null;
+  // The customer's ONT on an OLT (docs/p7-nms.md §26–27): fibre status and light, for support.
+  const ont = await prisma.nmsOnt.findFirst({ where: { customerId: sub.customer.id, status: { not: "REMOVED" } }, orderBy: { updatedAt: "desc" },
+    select: { ontId: true, ponIfIndex: true, serial: true, status: true, statusSince: true, lastDownCause: true, rxDbm: true, lightAt: true, device: { select: { id: true, name: true } } } })
+    .then(async (o) => {
+      if (!o) return null;
+      const port = await prisma.nmsInterface.findFirst({ where: { deviceId: o.device.id, ifIndex: o.ponIfIndex }, select: { name: true } });
+      return { olt: o.device.name, port: port?.name ?? null, ontId: o.ontId, serial: o.serial, status: o.status, since: o.statusSince, cause: o.lastDownCause, rxDbm: o.rxDbm, lightAt: o.lightAt };
+    });
   return NextResponse.json({
     ...sub,
     events: sub.events.map((e) => ({ ...e, id: e.id.toString(), actor: actorOf.get(e.id.toString()) ?? null })),
     actions: sub.actions.map((a) => ({ ...a, id: a.id.toString() })),
     online: online ? { ip: online.ip, nas: online.nas, since: online.since } : null,
+    ont,
     sessions: sessions.map((s) => ({ ...s, down: Number(s.down ?? 0), up: Number(s.up ?? 0) })),
     logins,
   });

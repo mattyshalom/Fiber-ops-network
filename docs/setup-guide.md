@@ -154,6 +154,11 @@ location ~ ^/api/(live|nms)/stream$ {
 }
 ```
 
+### Steps: OLTs and ONTs (Huawei)
+1. Add the OLT with kind **OLT** and SNMP (read-only community). Within a few minutes its page shows an **ONTs** section: online count, lost signal (fibre), power off, weak light, PON ports.
+2. Match ONTs to customers: automatic when the ONT serial was recorded at installation, or when the ONT description contains the customer's account number or PPPoE user name. Otherwise use **Link** on the ONT's row.
+3. Add an alert rule that includes PON alarms: "N ONTs lost signal (fibre)" and "N customers lost power".
+
 ### Check it worked
 - Within a minute each device shows **Up** with its uptime, ports and, for MikroTik, temperature and SFP light levels.
 - **Degraded ("answers ping but not SNMP")** means a wrong community, SNMP disabled, or the server missing from the device's SNMP access list.

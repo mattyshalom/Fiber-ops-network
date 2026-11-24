@@ -791,3 +791,60 @@ noticed, summary and per-port counts, filters, manual link for NOC only and audi
 many dying gasps = power outage in the area), ONT and light on the subscriber's page, customer
 availability; ZTE and VSOL profiles once their walks are taken.
 
+## 27. OLTs and ONTs, part 2: grouped alarms (2026-11-24)
+
+Single ONTs going offline are normal (customers switch off, move, stop paying), so they raise
+nothing. A **burst** on one PON port does (`lib/nms/ont-alarms.ts`, pure rules unit-tested):
+
+- **PON_LOS** — 3 or more ONTs on a PON port **lost signal** within 30 minutes: a fibre fault on the
+  feeder, a splitter, or the PON port. MAJOR; **CRITICAL** when 16+ ONTs or half the port.
+  Title e.g. "GPON 0/1/0: 12 ONTs lost signal (fibre)".
+- **PON_POWER** — 3 or more **dying gasps** within 30 minutes: a power outage in the area, not a fibre
+  fault. MINOR (MAJOR at 16+). "GPON 0/1/0: 8 customers lost power".
+- Only ONTs a read actually saw go from online to offline count (`NmsOnt.lastWentOfflineAt`,
+  migration `20261127090000_ont_went_offline`), within 24 h; ONTs already offline when first read
+  never raise anything. The alarm counts every ONT on the port still down for that reason and
+  **clears** when fewer than 3 of the burst remain down. Alarms are only evaluated after a complete
+  status read.
+- They are ordinary alarms: timeline, alert rules (Telegram, e-mail), recovery messages, acknowledge,
+  maintenance windows. **Affects N customers** lists exactly the customers of the ONTs that dropped
+  (with ONT number and serial), plus the fibre path when the PON port is linked to fibre (§25);
+  **Open incident** fills the type: **cable damage** for lost signal, **power failure** for power
+  cuts — so the outage notice tells customers the right cause (docs/p9-billing.md §21).
+- **Subscriber page** (Subscribers → the subscriber): **Fibre (ONT)** — online / lost signal (fibre) /
+  power off at the customer, since when, received light (coloured by level), OLT, PON port, ONT and
+  serial. Support can tell "your fibre is cut" from "your power is off" before sending anyone.
+
+**Tested:** unit (`ont-alarms.test.ts`: bursts vs scattered or old faults, never-seen-going-down,
+critical at half the port, power cuts separate, clearing) and integration (`nms-ont-alarms.test.ts`,
+fake Huawei OLT: one ONT down raises nothing; a burst opens one PON alarm with its event; impact lists
+the matched customers and drafts a cable-damage incident; the subscriber page shows the ONT; the alarm
+clears when ONTs return; a dying-gasp burst opens a separate power alarm).
+
+**Next:** the map overlay of the suspected segment (§6 point 5) and grouping to the splitter once the
+fibre records link FATs to PON ports; ZTE and VSOL profiles once their walks are taken.
+
+## 28. OLTs and ONTs, part 3: VSOL (2026-11-24)
+
+Built from a real walk of a VSOL **V1600GS** ("TN-OLT", 34 ZTE F670L ONUs). Getting SNMP to answer
+needed a change on the OLT (it answered ping and HTTPS but no SNMP from the LAN at first; the ONU in
+between was not the cause: SNMP through it to another device worked).
+
+- **Profiles** (`lib/nms/onts.ts` `OltProfile`): one reader, schedule, matching, alarms and screens for
+  every make; a profile says which columns hold what and how to read them. `profileFor()` picks it by
+  vendor or sysObjectID. Huawei (§26) and **VSOL** (`lib/nms/olt-vsol.ts`).
+- **VSOL ONU tables** (`1.3.6.1.4.1.37950.1.1.6.1.1`, index `<PON number>.<ONU id>`): status
+  (…1.1.4: 1 online, 2 offline), name (…1.1.7, "N/A" when unset), last down reason as **text**
+  (…1.1.10: "Power Off" → dying gasp, "Onu Los" → lost signal), serial (…2.1.5, `ZTEG…`), light as
+  text (…3.1.7 ONU receive, …3.1.6 transmit, …3.1.3 temperature). **Offline ONUs report "0.00"** for
+  light and temperature: read as no reading.
+- **PON numbers** are mapped to the port's ifIndex by name (PON 1 → "GPON0/1"), so ONUs sit on the right
+  port and PON alarms (§27) name it. The V1600GS also lists every ONU as an interface ("GPON01ONU1"…).
+- **First live read**: 34 ONUs (18 online; 15 offline after a power cut, 1 with lost signal), serials
+  for all; light for the 18 online ones (−9.6 to −33.0 dBm; 2 at −27 dBm or weaker). The ONU names are
+  not set on this OLT, so ONUs are matched by installation serial or by hand.
+
+**Tested:** unit (`olt-vsol.test.ts`: status, text reasons, numbers as text including "0.00", serials,
+names, PON → port, VSOL recognition) and integration (`nms-onts.test.ts`: a fake V1600GS — text values,
+reasons, ONUs on GPON0/1, light).
+

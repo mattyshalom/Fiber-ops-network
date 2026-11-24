@@ -1,17 +1,20 @@
 import { decryptCredentials } from "@/lib/nms/credentials";
+import { syncOntAlarms } from "@/lib/nms/ont-alarms";
 import { downCause, HUAWEI_ONT, isHuaweiOlt, lightDbm, normalizeSerial, ontIndex, ontSerial, runStatus, temperatureC } from "@/lib/nms/olt-huawei";
+import { isVsolOlt, VSOL_ONT, vsolDownCause, vsolName, vsolNumber, vsolPonIfIndex, vsolSerial, vsolStatus } from "@/lib/nms/olt-vsol";
 import { openSession } from "@/lib/nms/snmp";
 import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
 import { prisma } from "@/lib/prisma";
 
 /**
- * ONTs on OLTs (docs/p7-nms.md §26). OLTs answer big tables slowly (a 3,300-ONT
+ * ONTs on OLTs (docs/p7-nms.md §26, §28). OLTs answer big tables slowly (a 3,300-ONT
  * Huawei took about 15 s per column), so ONT data is read on its own schedule,
- * one column at a time, light levels one PON port at a time:
+ * one column at a time (light on Huawei one PON port at a time):
  *   status (online/offline, why it went down)   every NMS_ONT_STATUS_MINUTES (5)
  *   light (received/transmitted, temperature)   every NMS_ONT_LIGHT_MINUTES (30)
  *   serials and descriptions (+ customer match) every NMS_ONT_CONFIG_HOURS (6), and on the first run
  * Each task is claimed in NmsWorkerState first, so two pollers never read the same OLT at once.
+ * What the vendor tables mean is in a profile per make (Huawei, VSOL).
  */
 
 const STATUS_MS = Math.max(1, Number(process.env.NMS_ONT_STATUS_MINUTES) || 5) * 60_000;
@@ -19,7 +22,50 @@ const LIGHT_MS = Math.max(5, Number(process.env.NMS_ONT_LIGHT_MINUTES) || 30) * 
 const CONFIG_MS = Math.max(1, Number(process.env.NMS_ONT_CONFIG_HOURS) || 6) * 3_600_000;
 
 type Device = { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string };
-export type OntTaskResult = { device: string; task: "status" | "light" | "config"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number };
+export type OntTaskResult = { device: string; task: "status" | "light" | "config"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number };
+
+/** What one OLT make's ONT tables mean. Rows are indexed <PON>.<ONT>. */
+export type OltProfile = {
+  vendor: string;
+  columns: { status: string; cause: string; serial: string; description: string | null; rx: string; tx: string; temp: string };
+  status: (v: unknown) => "ONLINE" | "OFFLINE" | "UNKNOWN";
+  cause: (v: unknown) => { cause: string | null; code: number | null };
+  serial: (v: unknown) => string | null;
+  description: (v: unknown) => string | null;
+  rx: (v: unknown) => number | null;
+  tx: (v: unknown) => number | null;
+  temp: (v: unknown) => number | null;
+  /** Light read one PON port at a time (big, slow OLTs) or one column at a time. */
+  lightPerPort: boolean;
+  /** The index's PON part is already the port's ifIndex (Huawei), or a PON number to map to it (VSOL). */
+  ponIsIfIndex: boolean;
+};
+
+const text = (v: unknown) => (Buffer.isBuffer(v) ? v.toString("utf8").replace(/\0+$/, "").trim() || null : typeof v === "string" ? v.trim() || null : null);
+
+export const HUAWEI_PROFILE: OltProfile = {
+  vendor: "Huawei",
+  columns: { status: HUAWEI_ONT.runStatus, cause: HUAWEI_ONT.lastDownCause, serial: HUAWEI_ONT.serial, description: HUAWEI_ONT.description, rx: HUAWEI_ONT.rxPower, tx: HUAWEI_ONT.txPower, temp: HUAWEI_ONT.temperature },
+  status: runStatus,
+  cause: (v) => ({ cause: downCause(v), code: typeof v === "number" ? v : null }),
+  serial: ontSerial, description: text,
+  rx: (v) => lightDbm(v, "rx"), tx: (v) => lightDbm(v, "tx"), temp: temperatureC,
+  lightPerPort: true, ponIsIfIndex: true,
+};
+
+export const VSOL_PROFILE: OltProfile = {
+  vendor: "VSOL",
+  columns: { status: VSOL_ONT.runStatus, cause: VSOL_ONT.lastDownReason, serial: VSOL_ONT.serial, description: VSOL_ONT.name, rx: VSOL_ONT.rxPower, tx: VSOL_ONT.txPower, temp: VSOL_ONT.temperature },
+  status: vsolStatus,
+  cause: (v) => ({ cause: vsolDownCause(v), code: null }),
+  serial: vsolSerial, description: vsolName,
+  rx: (v) => vsolNumber(v, -50, 3), tx: (v) => vsolNumber(v, -10, 10), temp: (v) => vsolNumber(v, -40, 120),
+  lightPerPort: false, ponIsIfIndex: false,
+};
+
+export function profileFor(d: { kind: string; vendor: string | null; sysObjectId: string | null }) {
+  return isHuaweiOlt(d) ? HUAWEI_PROFILE : isVsolOlt(d) ? VSOL_PROFILE : null;
+}
 
 /** Claim a task if it is due: true when this process should run it now. */
 async function claim(key: string, everyMs: number, now: Date) {
@@ -33,15 +79,23 @@ function session(d: Device) {
   return openSession({ address: d.managementIp, port: d.snmpPort, credentials: decryptCredentials(d.snmpCredentials), timeoutMs: 10_000, retries: 1 });
 }
 
-async function readColumn(s: Session, column: string, onValue: (key: string, pon: number, ont: number, value: unknown) => void) {
-  return walkSubtree(s, column, (vb) => { const i = ontIndex(vb.oid, column); if (i) onValue(i.key, i.pon, i.ont, vb.value); });
+/** Turns an index's PON part into the port's ifIndex (VSOL: PON 1 → the ifIndex of "GPON0/1"). */
+async function ponMapper(d: Device, p: OltProfile) {
+  if (p.ponIsIfIndex) return (pon: number) => pon;
+  const ports = await prisma.nmsInterface.findMany({ where: { deviceId: d.id }, select: { ifIndex: true, name: true } });
+  return (pon: number) => vsolPonIfIndex(pon, ports);
+}
+
+async function readColumn(s: Session, column: string, ponOf: (pon: number) => number, onValue: (key: string, pon: number, ont: number, value: unknown) => void) {
+  return walkSubtree(s, column, (vb) => { const i = ontIndex(vb.oid, column); if (i) { const pon = ponOf(i.pon); onValue(`${pon}.${i.ont}`, pon, i.ont, vb.value); } });
 }
 
 /** Online / offline and why each ONT last went down. */
-export async function readStatus(d: Device, s: Session) {
-  const status = new Map<string, { pon: number; ont: number; status: string; code: number | null }>();
-  const a = await readColumn(s, HUAWEI_ONT.runStatus, (key, pon, ont, v) => status.set(key, { pon, ont, status: runStatus(v), code: null }));
-  const b = await readColumn(s, HUAWEI_ONT.lastDownCause, (key, _p, _o, v) => { const row = status.get(key); if (row) row.code = typeof v === "number" ? v : null; });
+export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_PROFILE) {
+  const ponOf = await ponMapper(d, p);
+  const status = new Map<string, { pon: number; ont: number; status: string; code: number | null; cause: string | null }>();
+  const a = await readColumn(s, p.columns.status, ponOf, (key, pon, ont, v) => status.set(key, { pon, ont, status: p.status(v), code: null, cause: null }));
+  const b = await readColumn(s, p.columns.cause, ponOf, (key, _p, _o, v) => { const row = status.get(key); if (row) Object.assign(row, p.cause(v)); });
   const before = new Map((await prisma.nmsOnt.findMany({ where: { deviceId: d.id }, select: { ponIfIndex: true, ontId: true, status: true } })).map((o) => [`${o.ponIfIndex}.${o.ontId}`, o.status]));
   let wentOffline = 0; let cameOnline = 0;
   const rows = [...status.values()];
@@ -55,29 +109,38 @@ export async function readStatus(d: Device, s: Session) {
     await prisma.$executeRaw`
       INSERT INTO "NmsOnt" (id, "organizationId", "deviceId", "ponIfIndex", "ontId", status, "statusSince", "lastDownCode", "lastDownCause", "seenAt", "createdAt", "updatedAt")
       SELECT gen_random_uuid(), ${d.organizationId}::uuid, ${d.id}::uuid, v.pon, v.ont, v.status, now(), v.code, v.cause, now(), now(), now()
-      FROM unnest(${rows.map((r) => r.pon)}::float8[], ${rows.map((r) => r.ont)}::int[], ${rows.map((r) => r.status)}::text[], ${rows.map((r) => r.code)}::int[], ${rows.map((r) => downCause(r.code))}::text[]) AS v(pon, ont, status, code, cause)
+      FROM unnest(${rows.map((r) => r.pon)}::float8[], ${rows.map((r) => r.ont)}::int[], ${rows.map((r) => r.status)}::text[], ${rows.map((r) => r.code)}::int[], ${rows.map((r) => r.cause)}::text[]) AS v(pon, ont, status, code, cause)
       ON CONFLICT ("deviceId", "ponIfIndex", "ontId") DO UPDATE SET
         "statusSince" = CASE WHEN "NmsOnt".status IS DISTINCT FROM EXCLUDED.status THEN now() ELSE "NmsOnt"."statusSince" END,
+        "lastWentOfflineAt" = CASE WHEN "NmsOnt".status = 'ONLINE' AND EXCLUDED.status = 'OFFLINE' THEN now() ELSE "NmsOnt"."lastWentOfflineAt" END,
         status = EXCLUDED.status, "lastDownCode" = EXCLUDED."lastDownCode", "lastDownCause" = EXCLUDED."lastDownCause", "seenAt" = now(), "updatedAt" = now()`;
   }
   // A complete read that no longer lists an ONT: it was removed from the OLT.
   if (a.complete && b.complete) await prisma.nmsOnt.updateMany({ where: { deviceId: d.id, seenAt: { lt: started }, status: { not: "REMOVED" } }, data: { status: "REMOVED", statusSince: new Date() } });
-  return { rows: rows.length, complete: a.complete && b.complete, error: a.error ?? b.error, wentOffline, cameOnline };
+  // Grouped alarms only from a complete read (a partial one would look like ONTs vanishing).
+  const alarms = a.complete && b.complete ? await syncOntAlarms(d) : 0;
+  return { rows: rows.length, complete: a.complete && b.complete, error: a.error ?? b.error, wentOffline, cameOnline, alarms };
 }
 
-/** Received / transmitted light and temperature, one PON port at a time (a slow port only loses its own readings). */
-export async function readLight(d: Device, s: Session) {
-  const pons = (await prisma.nmsOnt.findMany({ where: { deviceId: d.id, status: { not: "REMOVED" } }, distinct: ["ponIfIndex"], select: { ponIfIndex: true } })).map((p) => p.ponIfIndex);
+/** Received / transmitted light and temperature (Huawei: one PON port at a time, so a slow port only loses its own readings). */
+export async function readLight(d: Device, s: Session, p: OltProfile = HUAWEI_PROFILE) {
+  const ponOf = await ponMapper(d, p);
   const light = new Map<string, { pon: number; ont: number; rx: number | null; tx: number | null; temp: number | null }>();
+  const fields = [[p.columns.rx, "rx"], [p.columns.tx, "tx"], [p.columns.temp, "temp"]] as const;
+  const take = (column: string, field: "rx" | "tx" | "temp") => (vb: { oid: string; value: unknown }) => {
+    const i = ontIndex(vb.oid, column); if (!i) return;
+    const pon = ponOf(i.pon); const key = `${pon}.${i.ont}`;
+    const row = light.get(key) ?? { pon, ont: i.ont, rx: null, tx: null, temp: null };
+    row[field] = p[field](vb.value);
+    light.set(key, row);
+  };
   let complete = true; let error: string | null = null;
-  for (const pon of pons) {
-    for (const [column, field] of [[HUAWEI_ONT.rxPower, "rx"], [HUAWEI_ONT.txPower, "tx"], [HUAWEI_ONT.temperature, "temp"]] as const) {
-      const r = await walkSubtree(s, `${column}.${pon}`, (vb) => {
-        const i = ontIndex(vb.oid, column); if (!i) return;
-        const row = light.get(i.key) ?? { pon: i.pon, ont: i.ont, rx: null, tx: null, temp: null };
-        if (field === "rx") row.rx = lightDbm(vb.value, "rx"); else if (field === "tx") row.tx = lightDbm(vb.value, "tx"); else row.temp = temperatureC(vb.value);
-        light.set(i.key, row);
-      }, { maxRepetitions: 10 });
+  const subtrees = p.lightPerPort
+    ? (await prisma.nmsOnt.findMany({ where: { deviceId: d.id, status: { not: "REMOVED" } }, distinct: ["ponIfIndex"], select: { ponIfIndex: true } })).map((x) => `.${x.ponIfIndex}`)
+    : [""];
+  for (const sub of subtrees) {
+    for (const [column, field] of fields) {
+      const r = await walkSubtree(s, `${column}${sub}`, take(column, field), { maxRepetitions: 10 });
       if (!r.complete) { complete = false; error = r.error; break; }
     }
   }
@@ -92,14 +155,17 @@ export async function readLight(d: Device, s: Session) {
 }
 
 /** Serial numbers and descriptions, then match unmatched ONTs to customers. */
-export async function readConfig(d: Device, s: Session) {
+export async function readConfig(d: Device, s: Session, p: OltProfile = HUAWEI_PROFILE) {
+  const ponOf = await ponMapper(d, p);
   const cfg = new Map<string, { pon: number; ont: number; serial: string | null; description: string | null }>();
-  const a = await readColumn(s, HUAWEI_ONT.serial, (key, pon, ont, v) => cfg.set(key, { pon, ont, serial: ontSerial(v), description: null }));
-  const b = await readColumn(s, HUAWEI_ONT.description, (key, pon, ont, v) => {
-    const row = cfg.get(key) ?? { pon, ont, serial: null, description: null };
-    row.description = Buffer.isBuffer(v) ? v.toString("utf8").replace(/\0+$/, "").trim() || null : typeof v === "string" ? v.trim() || null : null;
-    cfg.set(key, row);
-  });
+  const a = await readColumn(s, p.columns.serial, ponOf, (key, pon, ont, v) => cfg.set(key, { pon, ont, serial: p.serial(v), description: null }));
+  const b = p.columns.description
+    ? await readColumn(s, p.columns.description, ponOf, (key, pon, ont, v) => {
+      const row = cfg.get(key) ?? { pon, ont, serial: null, description: null };
+      row.description = p.description(v);
+      cfg.set(key, row);
+    })
+    : { complete: true, error: null };
   const rows = [...cfg.values()];
   if (rows.length) {
     await prisma.$executeRaw`
@@ -146,12 +212,12 @@ export async function matchOnts(organizationId: string, deviceId?: string) {
 }
 
 /**
- * One pass over the OLTs: runs whatever is due on each (Huawei OLTs that are up
- * and have SNMP). Returns what was done, for the poller's log.
+ * One pass over the OLTs: runs whatever is due on each (OLTs that are up, have
+ * SNMP and a known make: Huawei, VSOL). Returns what was done, for the poller's log.
  */
 export async function runOntCycle(now = new Date()) {
   const olts = (await prisma.nmsDevice.findMany({ where: { kind: "OLT", state: "UP", snmpCredentials: { not: null } }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, kind: true, vendor: true, sysObjectId: true } }))
-    .filter(isHuaweiOlt);
+    .flatMap((o) => { const profile = profileFor(o); return profile ? [{ ...o, profile }] : []; });
   const results: OntTaskResult[] = [];
   for (const o of olts) {
     const d = o as Device;
@@ -165,7 +231,7 @@ export async function runOntCycle(now = new Date()) {
     const s = session(d);
     try {
       for (const task of tasks) {
-        const r = task === "status" ? await readStatus(d, s) : task === "light" ? await readLight(d, s) : await readConfig(d, s);
+        const r = task === "status" ? await readStatus(d, s, o.profile) : task === "light" ? await readLight(d, s, o.profile) : await readConfig(d, s, o.profile);
         results.push({ device: d.name, task, ...r });
       }
     } finally { s.close(); }

@@ -188,7 +188,7 @@ function AlarmRow({ alarm: a, now, canOperate, expanded, onToggle, onChanged, on
       <button type="button" className="icon-button small" aria-label="Cancel" onClick={() => { setNoteFor(null); setNote(""); }}><X size={13} /></button>
     </form>}
     {error && <div className="form-error" role="alert">{error}</div>}
-    {expanded && (a.type === "INTERFACE_DOWN" || a.type === "DEVICE_DOWN") && <AlarmImpact alarmId={a.id} canNote={canOperate} />}
+    {expanded && (a.type === "INTERFACE_DOWN" || a.type === "DEVICE_DOWN" || a.type === "PON_LOS" || a.type === "PON_POWER") && <AlarmImpact alarmId={a.id} canNote={canOperate} />}
     {expanded && <ol className="nms-timeline">
       {!timeline ? <li><LoaderCircle size={12} className="spin" /> Loading…</li>
         : timeline.map((e) => <li key={e.id}><time dateTime={e.at}>{new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>

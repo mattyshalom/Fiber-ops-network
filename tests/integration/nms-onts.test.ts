@@ -3,7 +3,8 @@ import snmp from "net-snmp";
 import { GET as listOnts } from "@/app/api/nms/devices/[id]/onts/route";
 import { PATCH as linkOnt } from "@/app/api/nms/onts/[id]/route";
 import { HUAWEI_ONT } from "@/lib/nms/olt-huawei";
-import { readConfig, readLight, readStatus } from "@/lib/nms/onts";
+import { readConfig, readLight, readStatus, VSOL_PROFILE } from "@/lib/nms/onts";
+import { VSOL_ONT } from "@/lib/nms/olt-vsol";
 import type { Session } from "@/lib/nms/snmp-walk";
 import { prisma } from "@/lib/prisma";
 import { createOrg, params, readJson, request, signInAs } from "./helpers";
@@ -108,3 +109,32 @@ describe("the ONT list", () => {
     expect(await prisma.auditEvent.count({ where: { entityId: spare, action: "NMS_ONT_CUSTOMER_LINKED" } })).toBe(1);
   });
 });
+
+describe("reading ONUs from a VSOL OLT", () => {
+  it("text values, the down reason, and ONUs placed on the GPON0/n port", async () => {
+    const vsol = await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `VSOL-${a.tag}`, kind: "OLT", vendor: "Vsol", managementIp: `10.252.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, state: "UP" } });
+    await prisma.nmsInterface.create({ data: { organizationId: a.id, deviceId: vsol.id, ifIndex: 4, name: "GPON0/1", adminStatus: "up", operStatus: "up" } });
+    const S = snmp.ObjectType.OctetString; const I = snmp.ObjectType.Integer;
+    const rows: Row[] = [
+      { oid: `${VSOL_ONT.runStatus}.1.1`, type: I, value: 1 }, { oid: `${VSOL_ONT.runStatus}.1.2`, type: I, value: 2 }, { oid: `${VSOL_ONT.runStatus}.1.3`, type: I, value: 2 },
+      { oid: `${VSOL_ONT.name}.1.1`, type: S, value: Buffer.from("N/A") }, { oid: `${VSOL_ONT.name}.1.2`, type: S, value: Buffer.from("N/A") }, { oid: `${VSOL_ONT.name}.1.3`, type: S, value: Buffer.from("N/A") },
+      { oid: `${VSOL_ONT.lastDownReason}.1.1`, type: S, value: Buffer.from("Power Off") }, { oid: `${VSOL_ONT.lastDownReason}.1.2`, type: S, value: Buffer.from("Power Off") }, { oid: `${VSOL_ONT.lastDownReason}.1.3`, type: S, value: Buffer.from("Onu Los") },
+      { oid: `${VSOL_ONT.serial}.1.1`, type: S, value: Buffer.from("ZTEGda515910") }, { oid: `${VSOL_ONT.serial}.1.2`, type: S, value: Buffer.from("ZTEGd9d01615") }, { oid: `${VSOL_ONT.serial}.1.3`, type: S, value: Buffer.from("ZTEG00000003") },
+      { oid: `${VSOL_ONT.temperature}.1.1`, type: S, value: Buffer.from("46.22") }, { oid: `${VSOL_ONT.txPower}.1.1`, type: S, value: Buffer.from("2.17") }, { oid: `${VSOL_ONT.rxPower}.1.1`, type: S, value: Buffer.from("-12.15") },
+      { oid: `${VSOL_ONT.rxPower}.1.2`, type: S, value: Buffer.from("") },
+    ];
+    const cmp = (x: string, y: string) => { const p = x.split(".").map(Number), q = y.split(".").map(Number); for (let j = 0; j < Math.min(p.length, q.length); j++) if (p[j] !== q[j]) return p[j] - q[j]; return p.length - q.length; };
+    table = rows.sort((x, y) => cmp(x.oid, y.oid));
+    const d = { id: vsol.id, organizationId: a.id, name: "VSOL", managementIp: "x", snmpPort: 161, snmpCredentials: "x" };
+    expect(await readStatus(d, fake, VSOL_PROFILE)).toMatchObject({ rows: 3, complete: true });
+    expect(await readConfig(d, fake, VSOL_PROFILE)).toMatchObject({ rows: 3, complete: true });
+    expect(await readLight(d, fake, VSOL_PROFILE)).toMatchObject({ complete: true });
+    const onus = await prisma.nmsOnt.findMany({ where: { deviceId: vsol.id }, orderBy: { ontId: "asc" } });
+    expect(onus.map((o) => [o.ponIfIndex, o.ontId, o.serial, o.status, o.lastDownCause, o.description, o.rxDbm, o.txDbm, o.temperatureC])).toEqual([
+      [4, 1, "ZTEGDA515910", "ONLINE", "DYING_GASP", null, -12.15, 2.17, 46.22],
+      [4, 2, "ZTEGD9D01615", "OFFLINE", "DYING_GASP", null, null, null, null],
+      [4, 3, "ZTEG00000003", "OFFLINE", "LOS", null, null, null, null],
+    ]);
+  });
+});
+

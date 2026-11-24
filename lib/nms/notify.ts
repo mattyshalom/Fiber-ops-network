@@ -27,7 +27,7 @@ export type ChannelName = "EMAIL" | "TELEGRAM" | "WHATSAPP";
 export type OutgoingMessage = RenderedMessage & { alarmId: string | null; ackable: boolean };
 export type ChannelSenders = Partial<Record<ChannelName, (address: string, message: OutgoingMessage) => Promise<void>>>;
 
-const RECOVERY_TYPES = ["DEVICE_DOWN", "DEVICE_DEGRADED", "INTERFACE_DOWN", "HIGH_UTILIZATION", "HIGH_CPU", "HIGH_MEMORY", "INTERFACE_ERRORS", "HIGH_TEMPERATURE", "LOW_LIGHT", "LOW_DISK"];
+const RECOVERY_TYPES = ["DEVICE_DOWN", "DEVICE_DEGRADED", "INTERFACE_DOWN", "HIGH_UTILIZATION", "HIGH_CPU", "HIGH_MEMORY", "INTERFACE_ERRORS", "HIGH_TEMPERATURE", "LOW_LIGHT", "LOW_DISK", "PON_LOS", "PON_POWER"];
 const PLAN_WINDOW_MS = 24 * 3_600_000;
 const RETRY_MINUTES = [1, 5, 15];
 const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;

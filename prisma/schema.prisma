@@ -2261,35 +2261,37 @@ model ServiceRequestEvent {
 /// light levels, and the customer it serves. Read from the OLT's vendor tables
 /// on a slower schedule than ports (OLTs answer large tables slowly).
 model NmsOnt {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  deviceId       String       @db.Uuid
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @db.Uuid
+  deviceId          String       @db.Uuid
   /// The PON port's ifIndex (NmsInterface.ifIndex) and the ONT's number on it.
-  ponIfIndex     Float
-  ontId          Int
-  serial         String?
-  description    String?
+  ponIfIndex        Float
+  ontId             Int
+  serial            String?
+  description       String?
   /// ONLINE / OFFLINE / UNKNOWN
-  status         String       @default("UNKNOWN")
-  statusSince    DateTime     @default(now())
+  status            String       @default("UNKNOWN")
+  statusSince       DateTime     @default(now())
   /// Why it last went down, as the OLT reports it: LOS / DYING_GASP / OTHER (code kept as reported).
-  lastDownCause  String?
-  lastDownCode   Int?
+  lastDownCause     String?
+  lastDownCode      Int?
+  /// When a read saw it go from online to offline (bursts of these raise PON alarms, §27).
+  lastWentOfflineAt DateTime?
   /// Received / transmitted light at the ONT (dBm) and its temperature, from the last light reading.
-  rxDbm          Float?
-  txDbm          Float?
-  temperatureC   Float?
-  lightAt        DateTime?
+  rxDbm             Float?
+  txDbm             Float?
+  temperatureC      Float?
+  lightAt           DateTime?
   /// Last time the OLT listed it.
-  seenAt         DateTime     @default(now())
-  customerId     String?      @db.Uuid
+  seenAt            DateTime     @default(now())
+  customerId        String?      @db.Uuid
   /// SERIAL / DESCRIPTION / MANUAL (manual matches are never changed automatically).
-  matchedBy      String?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  matchedBy         String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device            NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  customer          Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([deviceId, ponIfIndex, ontId])
   @@index([deviceId, status])

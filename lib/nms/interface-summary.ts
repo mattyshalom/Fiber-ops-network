@@ -14,7 +14,7 @@ import { prisma } from "@/lib/prisma";
  */
 
 const WINDOWS = [{ key: "day", hours: 24 }, { key: "week", hours: 168 }, { key: "month", hours: 720 }] as const;
-const EVENT_TYPES = ["INTERFACE_DOWN", "LOW_LIGHT", "HIGH_UTILIZATION", "INTERFACE_ERRORS", "HIGH_TEMPERATURE"];
+const EVENT_TYPES = ["INTERFACE_DOWN", "LOW_LIGHT", "HIGH_UTILIZATION", "INTERFACE_ERRORS", "HIGH_TEMPERATURE", "PON_LOS", "PON_POWER"];
 
 export type InterfaceSummary = {
   availability: Array<{ key: string; hours: number; summary: AvailabilitySummary }>;
