@@ -848,3 +848,31 @@ between was not the cause: SNMP through it to another device worked).
 names, PON → port, VSOL recognition) and integration (`nms-onts.test.ts`: a fake V1600GS — text values,
 reasons, ONUs on GPON0/1, light).
 
+## 29. Matching many ONTs to customers (2026-11-24)
+
+Alarms, outage notices and the subscriber page need ONTs linked to customers. The real OLTs had none:
+the VSOL's ONU names are unset, the Huawei's descriptions are free text. **OLT page → ONTs → Match
+customers** (NOC and administrators) offers three ways, all ending in confirmed links (never changed
+automatically; audited per batch):
+
+- **Suggestions from descriptions** (`lib/nms/ont-match.ts`, pure, unit-tested): a customer's name
+  (all of a 1–2 word name, or 2+ words of a longer one; titles and place words ignored), phone number
+  (last 10 digits), or account / PPPoE name written without punctuation. Up to 3 per ONT, best first;
+  "clear" ones (one customer ahead) are ticked; change or untick, then **Link N selected**
+  (`POST /api/nms/onts/match`, up to 2,000 at once).
+- **Import a list** (`POST /api/nms/onts/import`, preview then apply): CSV with a serial column and an
+  account number or PPPoE user name column (flexible header names), across all OLTs; either serial
+  form (HWTC9D52A4A4 or 485754439D52A4A4). Each line: will link / will change the link / already
+  linked / no ONT with this serial / no customer / listed twice / incomplete.
+- **Timing** (`lib/nms/ont-timing.ts`, pure, unit-tested): status reads now keep each ONT's ups and
+  downs for 30 days (`NmsOntEvent`, migration `20261127120000_ont_events`). An ONT that went down /
+  came back together with a customer's PPPoE session stop / start (RADIUS accounting; session from
+  7 minutes before to 1 minute after the ONT change) at least twice, and more often than with anyone
+  else, is suggested for that customer. Moments when 3+ sessions change together (area power cuts) are
+  ignored. Works for customers already on RADIUS (p9 §19); others leave no accounting.
+
+**Tested:** unit (`ont-match.test.ts`, `ont-timing.test.ts`) and integration (`nms-ont-match.test.ts`:
+suggestions by name, long name, phone; engineers refused; batch link audited once and kept by the
+automatic matcher; foreign customer refused; import preview with every outcome then apply across serial
+forms and PPPoE names; timing suggestion outranks a description match).
+

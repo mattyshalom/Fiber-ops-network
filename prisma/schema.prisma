@@ -2261,17 +2261,18 @@ model ServiceRequestEvent {
 /// light levels, and the customer it serves. Read from the OLT's vendor tables
 /// on a slower schedule than ports (OLTs answer large tables slowly).
 model NmsOnt {
-  id                String       @id @default(uuid()) @db.Uuid
-  organizationId    String       @db.Uuid
-  deviceId          String       @db.Uuid
+  events            NmsOntEvent[]
+  id                String        @id @default(uuid()) @db.Uuid
+  organizationId    String        @db.Uuid
+  deviceId          String        @db.Uuid
   /// The PON port's ifIndex (NmsInterface.ifIndex) and the ONT's number on it.
   ponIfIndex        Float
   ontId             Int
   serial            String?
   description       String?
   /// ONLINE / OFFLINE / UNKNOWN
-  status            String       @default("UNKNOWN")
-  statusSince       DateTime     @default(now())
+  status            String        @default("UNKNOWN")
+  statusSince       DateTime      @default(now())
   /// Why it last went down, as the OLT reports it: LOS / DYING_GASP / OTHER (code kept as reported).
   lastDownCause     String?
   lastDownCode      Int?
@@ -2283,18 +2284,33 @@ model NmsOnt {
   temperatureC      Float?
   lightAt           DateTime?
   /// Last time the OLT listed it.
-  seenAt            DateTime     @default(now())
-  customerId        String?      @db.Uuid
+  seenAt            DateTime      @default(now())
+  customerId        String?       @db.Uuid
   /// SERIAL / DESCRIPTION / MANUAL (manual matches are never changed automatically).
   matchedBy         String?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  device            NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  customer          Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device            NmsDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([deviceId, ponIfIndex, ontId])
   @@index([deviceId, status])
   @@index([organizationId, customerId])
   @@index([serial])
+}
+
+/// When an ONT went offline or came back (docs/p7-nms.md §29): kept 30 days, used to
+/// match ONTs to customers by timing (an ONT and a PPPoE session dropping together).
+model NmsOntEvent {
+  id             BigInt   @id @default(autoincrement())
+  organizationId String   @db.Uuid
+  ontId          String   @db.Uuid
+  /// OFFLINE / ONLINE
+  kind           String
+  at             DateTime @default(now())
+  ont            NmsOnt   @relation(fields: [ontId], references: [id], onDelete: Cascade)
+
+  @@index([ontId, at])
+  @@index([organizationId, at])
 }

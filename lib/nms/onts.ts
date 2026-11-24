@@ -99,10 +99,11 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
   const before = new Map((await prisma.nmsOnt.findMany({ where: { deviceId: d.id }, select: { ponIfIndex: true, ontId: true, status: true } })).map((o) => [`${o.ponIfIndex}.${o.ontId}`, o.status]));
   let wentOffline = 0; let cameOnline = 0;
   const rows = [...status.values()];
+  const changes: Array<{ pon: number; ont: number; kind: "OFFLINE" | "ONLINE" }> = [];
   for (const r of rows) {
     const was = before.get(`${r.pon}.${r.ont}`);
-    if (was === "ONLINE" && r.status === "OFFLINE") wentOffline++;
-    if (was === "OFFLINE" && r.status === "ONLINE") cameOnline++;
+    if (was === "ONLINE" && r.status === "OFFLINE") { wentOffline++; changes.push({ pon: r.pon, ont: r.ont, kind: "OFFLINE" }); }
+    if (was === "OFFLINE" && r.status === "ONLINE") { cameOnline++; changes.push({ pon: r.pon, ont: r.ont, kind: "ONLINE" }); }
   }
   const started = new Date();
   if (rows.length) {
@@ -115,6 +116,15 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
         "lastWentOfflineAt" = CASE WHEN "NmsOnt".status = 'ONLINE' AND EXCLUDED.status = 'OFFLINE' THEN now() ELSE "NmsOnt"."lastWentOfflineAt" END,
         status = EXCLUDED.status, "lastDownCode" = EXCLUDED."lastDownCode", "lastDownCause" = EXCLUDED."lastDownCause", "seenAt" = now(), "updatedAt" = now()`;
   }
+  // History of ups and downs (30 days), for matching ONTs to customers by timing (§29).
+  if (changes.length) {
+    await prisma.$executeRaw`
+      INSERT INTO "NmsOntEvent" ("organizationId", "ontId", kind, at)
+      SELECT ${d.organizationId}::uuid, o.id, v.kind, now()
+      FROM unnest(${changes.map((c) => c.pon)}::float8[], ${changes.map((c) => c.ont)}::int[], ${changes.map((c) => c.kind)}::text[]) AS v(pon, ont, kind)
+      JOIN "NmsOnt" o ON o."deviceId" = ${d.id}::uuid AND o."ponIfIndex" = v.pon AND o."ontId" = v.ont`;
+  }
+  await prisma.$executeRaw`DELETE FROM "NmsOntEvent" e USING "NmsOnt" o WHERE e."ontId" = o.id AND o."deviceId" = ${d.id}::uuid AND e.at < now() - interval '30 days'`;
   // A complete read that no longer lists an ONT: it was removed from the OLT.
   if (a.complete && b.complete) await prisma.nmsOnt.updateMany({ where: { deviceId: d.id, seenAt: { lt: started }, status: { not: "REMOVED" } }, data: { status: "REMOVED", statusSince: new Date() } });
   // Grouped alarms only from a complete read (a partial one would look like ONTs vanishing).

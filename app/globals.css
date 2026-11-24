@@ -2762,3 +2762,10 @@ div.bill-tile { cursor: default; }
 .nms-ont-pages { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .tone-warn-ink { color: var(--status-warning-text); }
 @media (max-width: 900px) { .nms-ont-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nms-ont-match { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.nms-ont-match-body { display: grid; gap: 8px; }
+.nms-ont-match-body textarea { font-size: 9.5px; resize: vertical; }
+.nms-ont-match-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nms-ont-match-actions .primary-button, .nms-ont-match-actions .soft-button { display: inline-flex; align-items: center; gap: 5px; }
+.nms-upload { position: relative; overflow: hidden; cursor: pointer; }
+.nms-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { LoaderCircle, Power, Unplug } from "lucide-react";
 import { PortCustomerPicker } from "@/app/nms-customers";
+import { OntMatcher } from "@/app/nms-ont-match";
 
 /**
  * ONTs on an OLT (docs/p7-nms.md §26): counts, PON ports, and the list with
@@ -44,6 +45,7 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
   const [offset, setOffset] = useState(0);
   const [v, setV] = useState<View | null>(null);
   const [error, setError] = useState("");
+  const [matching, setMatching] = useState(false);
   const load = useCallback(async () => {
     const p = new URLSearchParams(FILTERS.find((f) => f.key === filter)!.query);
     if (pon !== null) p.set("pon", String(pon));
@@ -64,7 +66,9 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
 
   return <section className="nms-onts">
     <div className="ops-panel-heading"><div><span className="eyebrow">ONTS</span><h2>{s.online} of {s.total} ONTs online</h2></div>
-      <small className="nms-sub">Status {ago(v.lastRead.status)} · light {ago(v.lastRead.light)} · serials {ago(v.lastRead.config)}</small></div>
+      <small className="nms-sub">Status {ago(v.lastRead.status)} · light {ago(v.lastRead.light)} · serials {ago(v.lastRead.config)}</small>
+      {canOperate && (s.total ?? 0) > (s.matched ?? 0) && <button type="button" className="soft-button" onClick={() => setMatching(!matching)}>{matching ? "Close matching" : `Match customers (${(s.total ?? 0) - (s.matched ?? 0)} without)`}</button>}</div>
+    {matching && <OntMatcher deviceId={deviceId} onDone={() => void load()} />}
     <div className="nms-ont-tiles">
       <button type="button" className={`nms-ont-tile ${filter === "los" ? "active" : ""}`} onClick={() => setFilter(filter === "los" ? "" : "los")}><span><Unplug size={12} aria-hidden /> Lost signal (fibre)</span><strong>{s.los}</strong></button>
       <button type="button" className={`nms-ont-tile ${filter === "power" ? "active" : ""}`} onClick={() => setFilter(filter === "power" ? "" : "power")}><span><Power size={12} aria-hidden /> Power off at customer</span><strong>{s.dyingGasp}</strong></button>
