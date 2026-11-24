@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { flags } from "@/lib/feature-flags";
+import { runOntCycle } from "@/lib/nms/onts";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
 import { pruneRollups, runRollups } from "@/lib/nms/rollups";
 import { prisma } from "@/lib/prisma";
@@ -46,6 +47,19 @@ async function main() {
     return;
   }
   console.info(`[nms] Poller started: cycle ${cycleMs / 1000}s, ${concurrency} at once, samples kept ${retentionHours}h.`);
+  // ONTs on OLTs: their own slow schedule, alongside (never blocking) the device polls.
+  void (async () => {
+    while (!stopRequested) {
+      try {
+        for (const r of await runOntCycle()) {
+          console.info(`[nms] ${r.device} ONTs ${r.task}: ${r.rows} read${r.complete ? "" : ` (incomplete: ${r.error})`}${r.wentOffline || r.cameOnline ? `, ${r.wentOffline} went offline, ${r.cameOnline} came online` : ""}${r.matched ? `, ${r.matched} matched to customers` : ""}`);
+        }
+      } catch (error) {
+        console.error("[nms] ONT cycle failed.", error instanceof Error ? error.message : error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+  })();
   let lastPrune = 0;
   let lastRollup = 0;
   while (!stopRequested) {

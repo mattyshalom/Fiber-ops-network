@@ -11,6 +11,7 @@ import { AvailabilityPanel } from "@/app/nms-reports";
 import { BandwidthPanel } from "@/app/nms-bandwidth";
 import { NetworkOverview } from "@/app/nms-overview";
 import { CustomersPanel, PortCustomerPicker } from "@/app/nms-customers";
+import { OntPanel } from "@/app/nms-onts";
 import { DeviceDashboard, type DashboardLimits } from "@/app/nms-dashboard";
 import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
@@ -435,6 +436,8 @@ function DevicePanel({ deviceId, focusInterfaceId, alarms, onAlarmsChanged, relo
       {device.children.length > 0 && <div><dt>Downstream</dt><dd>{device.children.map((c, i) => <span key={c.id}>{i > 0 && ", "}<button type="button" className="text-action" onClick={() => onOpenDevice(c.id)}>{c.name}</button></span>)}</dd></div>}
       {device.sysDescr && <div className="nms-fact-wide"><dt>Reported by the device</dt><dd>{device.sysName ? <strong>{device.sysName}: </strong> : null}{device.sysDescr}</dd></div>}
     </dl>
+
+    {device.kind === "OLT" && <OntPanel deviceId={device.id} canOperate={canOperate} reloadKey={reloadKey} />}
 
     <div className="ops-panel-heading nms-if-heading" ref={tableRef}>
       <div><span className="eyebrow">INTERFACES</span><h2>{present.filter((i) => i.operStatus === "up" && effectiveMedia(i) !== "VIRTUAL").length} of {present.filter((i) => effectiveMedia(i) !== "VIRTUAL").length} physical ports up</h2></div>

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import snmp from "net-snmp";
 import { decryptCredentials } from "@/lib/nms/credentials";
 import { openSession } from "@/lib/nms/snmp";
+import { walkSubtree } from "@/lib/nms/snmp-walk";
 import { prisma } from "@/lib/prisma";
 
 const DEFAULT_TREES: Array<[string, string]> = [
@@ -45,40 +46,10 @@ function format(vb: Varbind) {
   return `.${vb.oid} = ${typeName(vb.type)}: ${String(v)}`;
 }
 
-/** Numeric OID order: -1, 0 or 1. */
-function compareOid(a: string, b: string) {
-  const x = a.split(".").map(Number); const y = b.split(".").map(Number);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
-}
-
-function bulk(session: ReturnType<typeof openSession>, oid: string) {
-  return new Promise<Varbind[]>((resolve, reject) => {
-    session.getBulk([oid], 0, 20, (error: Error | null, varbinds?: unknown[]) => {
-      if (error) return reject(error);
-      const rows = varbinds?.[0];
-      resolve((Array.isArray(rows) ? rows : varbinds ?? []) as Varbind[]);
-    });
-  });
-}
-
-/**
- * Walk one subtree with GetBulk. Stops at the end of the subtree, at the end of
- * the device's data (endOfMibView), or if the device stops moving forward —
- * the library's own walk can loop forever on an empty subtree.
- */
 async function walkTree(session: ReturnType<typeof openSession>, root: string, out: string[]) {
-  let current = root; let n = 0;
-  for (;;) {
-    const rows = await bulk(session, current);
-    let moved = false; let stop = rows.length === 0;
-    for (const vb of rows) {
-      if (snmp.isVarbindError(vb as never) || !vb.oid.startsWith(`${root}.`) || compareOid(vb.oid, current) <= 0) { stop = true; break; }
-      out.push(format(vb)); n++; current = vb.oid; moved = true;
-      if (out.length >= MAX_ROWS) { stop = true; break; }
-    }
-    if (stop || !moved) return n;
-  }
+  const r = await walkSubtree(session, root, (vb) => { out.push(format(vb as Varbind)); }, { maxRows: Math.max(1, MAX_ROWS - out.length) });
+  if (!r.complete && r.error) throw new Error(`${r.error} (after ${r.rows} values; kept)`);
+  return r.rows;
 }
 
 async function main() {

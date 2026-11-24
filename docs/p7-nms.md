@@ -750,3 +750,44 @@ API: `GET /api/nms/interfaces/:id/fibre`, `PATCH /api/nms/interfaces/:id { fiber
 
 Still to come (needs the OLT walks, N4): ONTs matched to customers, LOS / dying-gasp grouping
 to the furthest shared point (§6 points 1, 3 and 4), and the map overlay.
+
+## 26. OLTs and ONTs, part 1: Huawei (2026-11-24)
+
+Built from a real walk of a Huawei SmartAX OLT ("OMOLE-OLT": 80 PON ports, 3,307 ONTs), taken from a
+Windows PC with the new `npm run snmp-walk` (§12 no longer needs Linux or net-snmp tools).
+
+- **Port numbers**: Huawei GPON ports use ifIndex values above 2^31 (e.g. 4194312192), which made
+  saving the OLT's ports fail; `NmsInterface.ifIndex` is now double precision
+  (migration `20261126180000_nms_ifindex_wide`).
+- **What is read** (`lib/nms/olt-huawei.ts`, HUAWEI-XPON-MIB, index `<PON ifIndex>.<ONT id>`):
+  serial (…43.1.3, shown as on the label: `HWTC9D52A4A4`), description (…43.1.9), online / offline
+  (…46.1.15), why it last went down (…46.1.24: **13 dying gasp** = power off at the customer,
+  **1/2 LOS** = lost signal, i.e. fibre; other codes kept as OTHER with the code), and light
+  (…51.1: rx/tx in 0.01 dBm, temperature; 2147483647 = no reading; implausible rx ignored).
+- **Schedule** (`lib/nms/onts.ts`, run by nms-poller beside device polling, never blocking it): the
+  OLT answered big tables slowly (≈15 s per 3,300-row column; the light table timed out when read
+  whole), so: status every `NMS_ONT_STATUS_MINUTES` (5), light every `NMS_ONT_LIGHT_MINUTES` (30)
+  **one PON port at a time** (a slow port loses only its own readings), serials and descriptions every
+  `NMS_ONT_CONFIG_HOURS` (6) and on the first run. Each task is claimed in `NmsWorkerState`. Only
+  OLTs that are UP and recognised as Huawei (vendor or sysObjectID 1.3.6.1.4.1.2011…).
+- **Data** (`NmsOnt`, migration `20261126210000_nms_onts`): one row per ONT with status and since when,
+  last down cause and code, rx/tx/temperature and when read, serial, description, customer and how
+  matched. ONTs no longer listed by a complete read become REMOVED.
+- **Matching to customers** (never overriding a manual match): by **serial** recorded at installation
+  (connection requests; either serial form accepted), else by **description** containing exactly one
+  customer's account number or PPPoE user name as a whole word (4+ characters). The real OLT's
+  descriptions are free text in mixed formats, so unmatched ONTs are linked by hand.
+- **Screen** (OLT page → **ONTs**): online count; tiles for lost signal (fibre), power off, weak light
+  (≤ −27 dBm; −28 or worse counted separately) and matched; PON ports with online / offline / lost
+  signal / weakest light; filters, search, pages of 100; link a customer by hand (NOC and
+  administrators; audited `NMS_ONT_CUSTOMER_LINKED`). Customer names hidden from field roles.
+
+**Tested:** unit (`olt-huawei.test.ts`: index, serial forms, status, causes, light units, Huawei
+recognition) and integration (`nms-onts.test.ts`, a fake OLT answering GetBulk like the real one:
+status, causes, serials, descriptions, three kinds of matching, light per port, ONTs going offline
+noticed, summary and per-port counts, filters, manual link for NOC only and audited).
+
+**Next (part 2):** grouped alarms (a PON port or splitter losing many ONTs at once = one fibre fault;
+many dying gasps = power outage in the area), ONT and light on the subscriber's page, customer
+availability; ZTE and VSOL profiles once their walks are taken.
+

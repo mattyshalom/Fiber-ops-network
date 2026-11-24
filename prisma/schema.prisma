@@ -181,6 +181,7 @@ enum ConnectionSide {
 }
 
 model Organization {
+  nmsOnts                  NmsOnt[]
   serviceRequests          ServiceRequest[]
   serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
@@ -615,6 +616,7 @@ model FiberConnectionEndpoint {
 }
 
 model Customer {
+  onts             NmsOnt[]
   serviceRequests  ServiceRequest[]
   nmsInterfaces    NmsInterface[]
   subscriptions    Subscription[]
@@ -1231,6 +1233,7 @@ enum SnmpVersion {
 }
 
 model NmsDevice {
+  onts               NmsOnt[]
   id                 String                 @id @default(uuid()) @db.Uuid
   organizationId     String                 @db.Uuid
   name               String
@@ -2252,4 +2255,44 @@ model ServiceRequestEvent {
   actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([requestId, at])
+}
+
+/// An ONT seen on an OLT (docs/p7-nms.md §26): status, why it last went down,
+/// light levels, and the customer it serves. Read from the OLT's vendor tables
+/// on a slower schedule than ports (OLTs answer large tables slowly).
+model NmsOnt {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  /// The PON port's ifIndex (NmsInterface.ifIndex) and the ONT's number on it.
+  ponIfIndex     Float
+  ontId          Int
+  serial         String?
+  description    String?
+  /// ONLINE / OFFLINE / UNKNOWN
+  status         String       @default("UNKNOWN")
+  statusSince    DateTime     @default(now())
+  /// Why it last went down, as the OLT reports it: LOS / DYING_GASP / OTHER (code kept as reported).
+  lastDownCause  String?
+  lastDownCode   Int?
+  /// Received / transmitted light at the ONT (dBm) and its temperature, from the last light reading.
+  rxDbm          Float?
+  txDbm          Float?
+  temperatureC   Float?
+  lightAt        DateTime?
+  /// Last time the OLT listed it.
+  seenAt         DateTime     @default(now())
+  customerId     String?      @db.Uuid
+  /// SERIAL / DESCRIPTION / MANUAL (manual matches are never changed automatically).
+  matchedBy      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@unique([deviceId, ponIfIndex, ontId])
+  @@index([deviceId, status])
+  @@index([organizationId, customerId])
+  @@index([serial])
 }

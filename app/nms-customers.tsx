@@ -180,8 +180,8 @@ function ShareLinks({ customerId }: { customerId: string }) {
   </div>;
 }
 
-/** Choose the customer a port serves (device page, interfaces table). */
-export function PortCustomerPicker({ portId, customer, canOperate, onChanged }: { portId: string; customer: { id: string; accountRef: string; name: string } | null; canOperate: boolean; onChanged: () => Promise<unknown> }) {
+/** Choose the customer a port serves (device page, interfaces table), or an ONT serves (`patchUrl`). */
+export function PortCustomerPicker({ portId, customer, canOperate, onChanged, patchUrl }: { portId: string; customer: { id: string; accountRef: string; name: string | null } | null; canOperate: boolean; onChanged: () => Promise<unknown>; patchUrl?: string }) {
   const [editing, setEditing] = useState(false);
   const [q, setQ] = useState("");
   // null = still searching; [] = searched, nothing found.
@@ -200,7 +200,7 @@ export function PortCustomerPicker({ portId, customer, canOperate, onChanged }: 
   const close = () => { setEditing(false); setAdding(false); setQ(""); setError(""); };
   const save = async (customerId: string | null) => {
     setError(""); setBusy(true);
-    try { await api(`/api/nms/interfaces/${portId}`, { method: "PATCH", body: JSON.stringify({ customerId }) }); close(); await onChanged(); }
+    try { await api(patchUrl ?? `/api/nms/interfaces/${portId}`, { method: "PATCH", body: JSON.stringify({ customerId }) }); close(); await onChanged(); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to link the customer."); }
     finally { setBusy(false); }
   };
@@ -220,7 +220,7 @@ export function PortCustomerPicker({ portId, customer, canOperate, onChanged }: 
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to add the customer."); setBusy(false); }
   };
   if (!editing) return <span className="nms-port-customer">
-    {customer ? <><UserRound size={11} aria-hidden /> <span title={customer.name}>{customer.accountRef}</span></> : <span className="nms-sub">—</span>}
+    {customer ? <><UserRound size={11} aria-hidden /> <span title={customer.name ?? undefined}>{customer.accountRef}</span></> : <span className="nms-sub">—</span>}
     {canOperate && <button type="button" className="text-action" onClick={() => setEditing(true)}>{customer ? "Change" : "Link"}</button>}
   </span>;
   if (adding) return <form className="nms-port-customer editing" onSubmit={(e) => void addAndLink(e)} onKeyDown={(e) => { if (e.key === "Escape") setAdding(false); }}>

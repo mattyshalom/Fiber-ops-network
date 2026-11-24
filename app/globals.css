@@ -2744,3 +2744,21 @@ div.bill-tile { cursor: default; }
 .req-sum { line-height: 1.5; }
 .req-sum strong { color: var(--text-strong); font-size: 10px; }
 .req-box > strong .bill-status { margin-left: 6px; }
+
+/* ONTs on an OLT (app/nms-onts.tsx, docs/p7-nms.md §26). */
+.nms-onts { display: grid; gap: 10px; margin: 6px 0 14px; }
+.nms-onts .ops-panel-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.nms-ont-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nms-ont-tile { display: grid; gap: 2px; padding: 9px 11px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); color: var(--text-soft); font: inherit; font-size: 9px; text-align: left; cursor: pointer; }
+.nms-ont-tile span { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.nms-ont-tile strong { color: var(--text-strong); font-size: 18px; font-variant-numeric: tabular-nums; }
+.nms-ont-tile small { color: var(--text-faint); font-size: 8px; }
+.nms-ont-tile.active { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text) inset; }
+.nms-pons summary { cursor: pointer; font-size: 9.5px; color: var(--accent-text); font-weight: 600; }
+.nms-pons tr.selected td { background: var(--accent-bg); }
+.nms-ont-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nms-ont-filters .text-input { flex: 1 1 180px; max-width: 280px; }
+.nms-ont-desc { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nms-ont-pages { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.tone-warn-ink { color: var(--status-warning-text); }
+@media (max-width: 900px) { .nms-ont-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
