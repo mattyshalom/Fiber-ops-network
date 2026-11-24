@@ -1,8 +1,8 @@
-# TN-FiberOPs RADIUS site (docs/p9-billing.md §3). Mounted over
-# /etc/freeradius/sites-available/default. PPPoE with MS-CHAPv2 only: the
-# subscriber's NT hash, plan speed and suspension come from the SQL views;
-# PAP/CHAP are refused (no clear-text passwords are kept). Accounting is
-# written to radius.radacct; one session per subscriber (Simultaneous-Use).
+# TN-FiberOPs RADIUS site (docs/p9-billing.md §3, §19). Copied over
+# /etc/freeradius/sites-available/default. PPPoE with MS-CHAPv2, or PAP for
+# older customer routers: both are checked against the stored NT hash, so no
+# clear-text password is kept. CHAP cannot be checked against a hash and is
+# refused. Accounting is written to radius.radacct; one session per subscriber.
 server default {
 	listen {
 		type = auth
@@ -25,11 +25,16 @@ server default {
 		preprocess
 		sql
 		mschap
+		pap
 	}
 
 	authenticate {
 		Auth-Type mschap {
 			mschap
+		}
+		# PAP: the password the router sends is hashed (MD4) and compared with NT-Password.
+		Auth-Type PAP {
+			pap
 		}
 	}
 

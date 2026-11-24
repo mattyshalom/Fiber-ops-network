@@ -2633,3 +2633,6 @@ div.bill-tile { cursor: default; }
 .bill-thread li p { margin: 3px 0 0; white-space: pre-wrap; color: var(--text-body); }
 .bill-thread li.customer { justify-self: start; border: 1px solid var(--edge); }
 .bill-thread li.staff { justify-self: end; background: var(--accent-bg); }
+.bill-import-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9.5px; }
+.bill-import-table { max-height: 420px; overflow: auto; }
+.bill-row-error td { background: var(--status-danger-bg); }

@@ -129,3 +129,4 @@ export function nasData<T extends { apiPassword?: string | null }>(input: T) {
   const { apiPassword, ...rest } = input;
   return { ...rest, ...(apiPassword === undefined ? {} : { apiSecret: apiPassword ? encryptSecret(apiPassword) : null }) };
 }
+export { USERNAME_RE as USERNAME } from "@/lib/billing/nt-hash";

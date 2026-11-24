@@ -1,6 +1,6 @@
 # P9 — Subscriber management: RADIUS, prepaid billing, automatic suspension
 
-**Status:** B1–B5 built (2026-11-25): see §12–17. B6 to come.
+**Status:** B1–B6 built (2026-11-24): see §12–19.
 **Decided:** PPPoE for home and small-business customers, static IP for enterprise links;
 FreeRADIUS reading this app's database; Paystack; prepaid monthly.
 **Goal:** a customer pays → service is on within seconds; their paid-up date passes (plus
@@ -159,7 +159,7 @@ runbook for "RADIUS is down" (MikroTik can fall back to local PPP secrets for a 
   PENDING / TERMINATED / no password → `Auth-Type := Reject`.
 - **FreeRADIUS** (`docker/freeradius/`): image `fiberops-radius:local` built from
   `freeradius/freeradius-server:3.2.3`; the config is copied in (FreeRADIUS refuses
-  world-writable config); site allows **MS-CHAPv2 only**; routers come only from the `nas` view
+  world-writable config); site allows **MS-CHAPv2, and PAP checked against the same hash** (§19); routers come only from the `nas` view
   (the image's default localhost client with secret `testing123` is removed). Compose profile
   `billing`: `radius-setup` (creates the role) then `radius` (UDP 1812/1813).
 - **Database role** `radius` (`npm run radius-db-role`, needs `RADIUS_DB_PASSWORD`): search path
@@ -451,3 +451,56 @@ price; request opened → staff queue "needs reply" → staff reply → customer
 → customer reply re-opens; requests private; 5 open at most; previews cannot open requests; live
 traffic offline then online with average speed; speed test only for signed-in customers; outage
 notice; progress period).
+
+## 19. B6 as built (2026-11-24): bringing existing customers over
+
+**Customers keep the user names and passwords already on their devices.** Nothing changes for
+them at import, and the switch to RADIUS is per customer with a one-line undo.
+
+- **Login methods**: RADIUS now accepts **MS-CHAPv2 and PAP**, both checked against the stored NT
+  hash (FreeRADIUS `pap` hashes the password the router sends and compares) — older customer routers
+  that only use PAP keep working. **CHAP-only** devices cannot be checked against a hash and are
+  refused: the pilot below catches them (they stay on their local secret).
+- **Import** (Subscribers → Import & switch-over; administrators; `lib/billing/import.ts`):
+  - **MikroTik**: paste `/ppp secret export show-sensitive` from each router (passwords are only shown
+    with `show-sensitive`). Wrapped lines, quotes and UTF-8 escapes are read; only `/ppp secret`
+    `add` lines; comments become customer names; profiles are matched to plans by name (or chosen);
+    `remote-address` becomes the fixed address; disabled secrets come in suspended (or are left out).
+  - **CSV**: `username, password` plus optional `account, name, phone, email, plan, static_ip,
+    paid_until, balance, status`. Balances become opening wallet entries.
+  - **Preview first**: every row shows import / left out / needs fixing (bad user name, missing
+    password, unknown plan, not PPPoE, already in the app, duplicate). Passwords never come back.
+  - **Apply**: customers (matched by account number, else created) and subscriptions with the NT hash
+    of the given password — the text is not stored. **Nothing is sent to any router** (no router
+    actions are queued). Paid-until from the row, else the date chosen for the import. Importing the
+    same text again skips what is already in.
+  - Account number = CSV `account`, else the PPPoE user name.
+- **Why existing connections are not affected**: the router checks its local `/ppp secret` list before
+  RADIUS; every imported customer is still there, so the router never asks RADIUS about them.
+- **Switching to RADIUS** (same screen): the list of imported subscribers shows who already logs in
+  through RADIUS (an accepted RADIUS login) and the last attempt (a rejection is shown in red).
+  Pick a pilot group (5), choose *at their next reconnect* (no interruption) or *now* (a few seconds'
+  reconnect), copy the MikroTik commands — `/ppp secret disable [find name="…"]` (+ `/ppp active
+  remove …` for now) — and the **undo** (`enable` + reconnect). Secrets are disabled, not deleted.
+
+### Cut-over checklist
+
+1. Plans and prices in the app; RADIUS routers added; RADIUS running and reachable (§12, §15).
+2. Billing stays in **dry run** (§14). Import every router's secrets; fix rows that need it.
+3. **Pilot**: move 5 subscribers (staff or friendly customers) *now*; within a minute each shows
+   "On RADIUS: yes". A red "REJECTED" → run its undo line, check that device's password / login
+   method (CHAP-only devices: change the device to PAP/MS-CHAP or keep it local).
+4. Move the rest in groups (e.g. 50 a day, *at next reconnect*); watch the list and the Support queue.
+5. Compare the **dry-run reports** with your current billing for one full cycle (paid-up dates,
+   amounts). Correct paid-until dates where needed.
+6. Set up Paystack (§16) and WhatsApp (§17); tick WhatsApp consent where customers agreed.
+7. Switch billing to **live** (§14). From then on, renewals, suspensions and reconnections are automatic.
+8. After a quiet month, delete the disabled local secrets if you like (keep a backup export).
+
+**Tested:** unit (`import-parse.test.ts`: wrapped lines, quoting, UTF-8 escapes, only `/ppp secret`,
+CSV quoting / columns / statuses / balances, plan matching) and integration (`billing-b6.test.ts`:
+administrators only; preview matches profiles, reports problems, returns no passwords; apply keeps
+each password (RADIUS sees its hash), disabled → suspended, no router actions, second run skips;
+CSV with account, paid-until and balance; switch-over status and commands, only real user names).
+FreeRADIUS lab: PAP accepted with the right password (also into the walled garden when suspended),
+refused with a wrong one; CHAP refused; MS-CHAPv2 and the rest unchanged.
