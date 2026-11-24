@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "NmsInterface" ALTER COLUMN "ifIndex" SET DATA TYPE DOUBLE PRECISION;
+

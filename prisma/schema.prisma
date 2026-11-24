@@ -1297,7 +1297,9 @@ model NmsInterface {
   id              String            @id @default(uuid()) @db.Uuid
   organizationId  String            @db.Uuid
   deviceId        String            @db.Uuid
-  ifIndex         Int
+  /// Float (double precision): some vendors use 32-bit unsigned indexes above 2^31 (Huawei OLT
+  /// GPON ports, e.g. 4194312192); a double holds every such integer exactly and stays a JS number.
+  ifIndex         Float
   name            String
   alias           String?
   ifType          Int?

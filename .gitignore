@@ -11,3 +11,6 @@ dist
 /.deploy/
 *.dump
 docker-compose.override.yml
+
+# SNMP walks (network details; ONT descriptions may name customers)
+/walks/
