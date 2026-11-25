@@ -1,0 +1,19 @@
+# FiberOps monitoring data (docs/p12-noc.md N5): the read-only role sees only the "grafana" views.
+apiVersion: 1
+datasources:
+  - name: FiberOps
+    uid: fiberops
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: database:5432
+    user: fiberops_grafana
+    isDefault: true
+    editable: false
+    jsonData:
+      database: fiberops
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 5
+    secureJsonData:
+      password: ${GRAFANA_DB_PASSWORD}

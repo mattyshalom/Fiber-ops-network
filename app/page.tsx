@@ -10,6 +10,9 @@ export default async function Home() {
   // Server switches AND this organization's modules (docs/p11-modules.md).
   const on = new Set(await orgModules(session.organizationId));
   const insights = on.has("insights");
+  // Optional Grafana add-on (docs/p12-noc.md N5): a link for the platform operator only.
+  const grafana = process.env.GRAFANA_URL?.trim() ?? "";
+  const grafanaUrl = session.role === "PLATFORM_ADMIN" && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
   return <MapWorkspace
     user={{ id: session.id, name: session.name, email: session.email, role: session.role }}
     passwordSetByAdmin={session.passwordSetByAdmin}
@@ -22,5 +25,6 @@ export default async function Home() {
     kpiEnabled={on.has("kpi")}
     billingEnabled={on.has("subscribers")}
     modules={[...on]}
+    grafanaUrl={grafanaUrl}
   />;
 }

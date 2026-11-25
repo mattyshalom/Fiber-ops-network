@@ -164,7 +164,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[] }) {
+export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -650,7 +650,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
           workspace === "requests" && requestsVisible ? <RequestsWorkspace /> :
           workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} canPay={canTakePayments(user.role)} canFinance={canManageFinance(user.role)} /> :
-          workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} /> :
+          workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} grafanaUrl={grafanaUrl} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :
           workspace === "sla" && canManage ? <IncidentSlaWorkspace /> :
           workspace === "surveys" ? <SurveysWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} /> :

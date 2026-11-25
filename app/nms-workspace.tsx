@@ -100,8 +100,10 @@ function StatePill({ state, detail }: { state: DeviceState; detail?: string }) {
   return <span className={`nms-state nms-state-${state.toLowerCase()}`}><Icon size={11} aria-hidden />{info.label}{detail ? <small> · {detail}</small> : null}</span>;
 }
 
-export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
+export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl = null }: {
   canOperate: boolean; canManage: boolean; sites: NetworkAsset[];
+  /** Optional Grafana add-on for the platform operator (docs/p12-noc.md N5). */
+  grafanaUrl?: string | null;
   /** Open this device (and port) — from an alert toast, a notification or the busiest-ports list. */
   focus?: { deviceId: string; interfaceId?: string | null; at: number } | null;
 }) {
@@ -231,6 +233,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
         <button type="button" className="soft-button" onClick={() => setShowAlerts((v) => !v)} aria-expanded={showAlerts}><BellRing size={14} /> Alerts</button>
         <button type="button" className="soft-button" onClick={() => setShowReport((v) => !v)} aria-expanded={showReport}><BarChart3 size={14} /> Availability</button>
         <button type="button" className="soft-button" onClick={() => setShowAnalytics((v) => !v)} aria-expanded={showAnalytics}><Activity size={14} /> Analytics</button>
+        {grafanaUrl && <a className="soft-button" href={grafanaUrl} target="_blank" rel="noopener noreferrer" title="Grafana dashboards for your organization's monitoring data (platform operator)"><BarChart3 size={14} /> Grafana</a>}
         <button type="button" className="soft-button" onClick={() => setShowBandwidth((v) => !v)} aria-expanded={showBandwidth}><Gauge size={14} /> Bandwidth</button>
         <button type="button" className="soft-button" onClick={() => setShowCustomers((v) => !v)} aria-expanded={showCustomers}><UserRound size={14} /> Customers</button>
         <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>

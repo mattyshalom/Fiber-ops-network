@@ -1,6 +1,6 @@
 # P12 — Network monitoring as a NOC platform
 
-Status: **audit done** (2026-11-25). **N1–N4 built**; N5 (optional Grafana) open.
+Status: **audit done** (2026-11-25). **N1–N5 built** (2026-11-25).
 
 ## 1. What exists today (audit)
 
@@ -151,3 +151,44 @@ seen could be removed and "went offline" missed. The cut-off now comes from the 
 - **Links everywhere**: the in-app NOC wall now opens the device (and port) from its alarms, devices not
   up and busiest ports; wall TV links stay read-only. Together with N2 and N3, every fleet row, analytics
   row, alarm, event and port change leads to the device or port it is about.
+
+## 9. N5 as built (2026-11-25): optional Grafana add-on
+
+For the platform operator's own network; not embedded in FiberOps and not offered to customers'
+organizations (§3). Off unless started.
+
+**What it is**
+- `npm run grafana-db-role` (scripts/grafana-db-role.ts) creates the database role `fiberops_grafana`
+  and the schema `grafana` with four views **filtered to one organization** (GRAFANA_ORG_ID, default the
+  platform operator's): `devices`, `interfaces`, `alarms`, and `series` (raw samples for about 48 hours,
+  hourly summaries to 90 days, daily before that — one series for any range). The role can read only
+  those views: no customers, billing, credentials or other organizations; read-only transactions; 30 s
+  statement timeout. Tested: reading the real tables is refused ("permission denied"), writing is refused.
+  `-- --drop` removes the views and the role's access (run it before a migration that changes a column
+  these views use, then run the script again).
+- docker-compose profile `grafana`: `grafana-setup` (runs the script) and `grafana`
+  (grafana/grafana-oss 11.3.0) on **127.0.0.1:GRAFANA_PORT** (default 3003) with its own admin sign-in,
+  no anonymous access, no sign-up, no embedding. Grafana starts only after the setup succeeds, and the
+  setup refuses a missing or weak GRAFANA_ADMIN_PASSWORD, so Grafana never runs with admin / admin.
+  Deployments without the profile need none of the Grafana variables.
+- Provisioned (docker/grafana): the "FiberOps" PostgreSQL data source and three dashboards in a FiberOps
+  folder, refreshing every minute, any Grafana time range (5 minutes to 30 days and beyond):
+  - **Network overview** (home): devices up / down / degraded / stale, critical and major alarms,
+    interfaces up; device health table coloured like FiberOps (click a device); response time, packet
+    loss and jitter by device; network traffic over the counted ports; busiest ports now (click a port);
+    open alarms.
+  - **Device** (pick a device): state, uptime, response time, loss, CPU, memory; CPU and memory,
+    response time and jitter, loss, temperature and storage graphs; interfaces (click one); alarms in the
+    range.
+  - **Interface** (pick device and interface): status, speed, traffic now, errors; traffic in above / out
+    below, errors, SFP light.
+- FiberOps shows a **Grafana** button in Network monitoring to the platform operator only, when
+  `GRAFANA_URL` is set.
+
+**Turning it on (server)**: set GRAFANA_DB_PASSWORD (16+), GRAFANA_ADMIN_PASSWORD (12+) and GRAFANA_URL
+in `.env`, then `docker compose --profile grafana up -d`. Open Grafana through an SSH tunnel
+(`ssh -L 3003:127.0.0.1:3003 server`) or your reverse proxy with its own sign-in.
+
+Verified on the test database with Grafana 11.3.0: data source connects as the restricted role, the three
+dashboards load, unauthenticated requests are refused, and all 44 dashboard queries run (also through
+Grafana's own query API).
