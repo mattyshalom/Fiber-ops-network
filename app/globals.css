@@ -2836,3 +2836,41 @@ div.bill-tile { cursor: default; }
 @media (max-width: 700px) { .noc-wall-grid, .noc-wall-tiles { grid-template-columns: minmax(0, 1fr); } .noc-alarms { grid-row: auto; } }
 .noc-wall.display { height: 100vh; }
 .noc-displays { max-width: 720px; }
+
+/* Support desk (docs/p11-modules.md §8) */
+.desk { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: calc(100vh - 58px); }
+.desk-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--edge-soft); }
+.desk-search { display: flex; align-items: center; gap: 6px; color: var(--text-soft); }
+.desk-search input { flex: 1; }
+.desk-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text-strong); font-size: 12px; }
+.desk-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.desk-list button { display: grid; gap: 1px; width: 100%; padding: 7px 9px; border: 1px solid transparent; border-radius: 8px; background: var(--panel); color: var(--text-body); font: inherit; text-align: left; cursor: pointer; }
+.desk-list button:hover { border-color: var(--edge); }
+.desk-list button.active { border-color: var(--accent-text); background: var(--accent-bg); }
+.desk-list strong { color: var(--text-strong); font-size: 10.5px; }
+.desk-list small { color: var(--text-soft); font-size: 9px; }
+.desk-empty { margin: 4px 0; color: var(--text-soft); font-size: 9.5px; }
+.desk-main { min-width: 0; overflow-y: auto; padding: 16px 18px 28px; }
+.desk-placeholder { display: grid; place-items: center; gap: 6px; height: 60%; color: var(--text-soft); text-align: center; }
+.desk-view { display: grid; gap: 10px; }
+.desk-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.desk-head h2 { margin: 2px 0; color: var(--text-strong); font-size: 18px; }
+.desk-head p { margin: 0; color: var(--text-soft); font-size: 10px; }
+.desk-check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 10px 12px; border: 1px solid var(--edge-soft); border-left-width: 4px; border-radius: 10px; background: var(--panel); }
+.desk-check strong { color: var(--text-strong); font-size: 12px; }
+.desk-check ul { margin: 4px 0; padding-left: 16px; font-size: 10px; }
+.desk-check.tone-ok { border-left-color: var(--status-success-text); color: var(--status-success-text); }
+.desk-check.tone-warn { border-left-color: var(--status-warning-text); color: var(--status-warning-text); }
+.desk-check.tone-bad { border-left-color: var(--status-danger-text); color: var(--status-danger-text); background: var(--status-danger-bg); }
+.desk-check ul, .desk-check small { color: var(--text-body); }
+.desk-note { display: block; color: var(--text-faint) !important; font-size: 8.5px; }
+.desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.desk-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.desk-card h3 { margin: 6px 0; color: var(--text-strong); font-size: 12px; }
+.desk-card h3:first-child { margin-top: 0; }
+.desk-card > ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.desk-card > ul li { display: flex; align-items: flex-start; gap: 8px; }
+.desk-card > ul strong { display: block; color: var(--text-strong); font-size: 10.5px; }
+.desk-card > ul small { display: block; color: var(--text-soft); font-size: 9px; }
+.desk-line { margin: 0; font-size: 10px; }
+@media (max-width: 900px) { .desk { grid-template-columns: minmax(0, 1fr); height: auto; } .desk-side { border-right: 0; border-bottom: 1px solid var(--edge-soft); } .desk-grid { grid-template-columns: minmax(0, 1fr); } }

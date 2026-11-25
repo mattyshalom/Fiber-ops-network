@@ -43,7 +43,7 @@ export function SupportQueue({ canReply }: { canReply: boolean }) {
   </section>;
 }
 
-function TicketDetail({ id, canReply, onClose, onChanged }: { id: string; canReply: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
+export function TicketDetail({ id, canReply, onClose, onChanged }: { id: string; canReply: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
   const [d, setD] = useState<Detail | null>(null);
   const [body, setBody] = useState("");
   const [status, setStatus] = useState("");

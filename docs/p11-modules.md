@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a, M4b built).
+Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a–M4c built).
 
 ## 1. Why
 
@@ -231,3 +231,16 @@ Display-only access for a TV is a **link**, not an account (`NmsWallDisplay`, mi
   reachable from it; `GET /api/wall-display/<secret>` is rate-limited (30 a minute).
 - It stops when withdrawn, when the organization loses `monitoring`, or when it is suspended.
 - "Last seen" shows whether the TV is still showing it. Creating and withdrawing are audited.
+
+## 17. M4c as built (2026-11-25): support desk
+
+- Menu "Support desk" (subscribers module; Customer Support and administrators) and Customer
+  Support's home.
+- **Left**: find a customer by name, account, phone or PPPoE user name (the customer search now also
+  matches user names); the open requests, those needing a reply first (refreshed every 30 s).
+- **Right, one customer** (`GET /api/billing/desk/customers/:id`): the connection check exactly as the
+  customer sees it ("Check again"); services with plan, status, paid-until and whether online now (IP,
+  since); the ONT (monitoring module); open incidents they are attached to (incidents module); the wallet
+  with record payment / adjust / Paystack / contact / view as customer (same rights as Subscribers);
+  their requests, opening the reply thread in place.
+- Nothing new is stored; it reads what Subscribers, tickets, monitoring and incidents already keep.

@@ -3,14 +3,14 @@ import { z } from "zod";
 import { requireBilling } from "@/lib/billing/api";
 import { prisma } from "@/lib/prisma";
 
-/** GET /api/billing/customers?q= — customers to give a service to (first 20 without q). */
+/** GET /api/billing/customers?q= — find customers by account, name, phone or PPPoE user name (first 20 without q). */
 export async function GET(request: Request) {
   const { session, response } = await requireBilling("view");
   if (!session) return response;
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 60);
   const contains = { contains: q, mode: "insensitive" as const };
   const customers = await prisma.customer.findMany({
-    where: { organizationId: session.organizationId, ...(q ? { OR: [{ accountRef: contains }, { name: contains }, { phone: contains }] } : {}) },
+    where: { organizationId: session.organizationId, ...(q ? { OR: [{ accountRef: contains }, { name: contains }, { phone: contains }, { subscriptions: { some: { username: contains } } }] } : {}) },
     select: { id: true, accountRef: true, name: true, phone: true, status: true, _count: { select: { subscriptions: { where: { status: { not: "TERMINATED" } } } } } },
     orderBy: { name: "asc" }, take: 20,
   });
