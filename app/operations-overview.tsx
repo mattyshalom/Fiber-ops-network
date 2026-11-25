@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentPlace, incidentRef } from "@/lib/incident-ref";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
@@ -25,7 +26,8 @@ type IncidentItem = {
   createdAt: string;
   updatedAt: string;
   assignedTo: { displayName: string } | null;
-  asset: { code: string; name: string };
+  asset: { code: string; name: string } | null;
+  device?: { name: string } | null;
   region: { name: string } | null;
 };
 type SurveyItem = {
@@ -46,6 +48,7 @@ type ActivityItem = {
 };
 type OverviewData = {
   incidentAccess: boolean;
+  surveyAccess?: boolean;
   incidentSummary: { active: number; noc: number; engineering: number; awaitingCustomer: number };
   oldestIncidents: IncidentItem[];
   slaSummary: {
@@ -108,8 +111,8 @@ export function OperationsOverview({ role, onOpenIncidents, onOpenSurveys, onOpe
     {error && <div className="error-banner ops-message" role="alert"><AlertTriangle size={15} />{error}</div>}
     <div className="ops-toolbar">
       {data?.incidentAccess && <button type="button" className="soft-button" onClick={onOpenIncidents}><AlertTriangle size={14} /> Incident queue <ArrowRight size={13} /></button>}
-      <button type="button" className="soft-button" onClick={onOpenSurveys}><ClipboardCheck size={14} /> Surveys & fieldwork <ArrowRight size={13} /></button>
-      <button type="button" className="soft-button" onClick={onOpenMap}><Map size={14} /> Network map <ArrowRight size={13} /></button>
+      {data?.surveyAccess !== false && <button type="button" className="soft-button" onClick={onOpenSurveys}><ClipboardCheck size={14} /> Surveys & fieldwork <ArrowRight size={13} /></button>}
+      {data?.surveyAccess !== false && <button type="button" className="soft-button" onClick={onOpenMap}><Map size={14} /> Network map <ArrowRight size={13} /></button>}
       <button type="button" className="soft-button" onClick={onOpenAudit}><Activity size={14} /> Audit history <ArrowRight size={13} /></button>
     </div>
 
@@ -128,18 +131,18 @@ export function OperationsOverview({ role, onOpenIncidents, onOpenSurveys, onOpe
         </div>
         {data.slaSummary.overdueIncidents.length ? <ul className="ops-sla-list">
           {data.slaSummary.overdueIncidents.slice(0, 5).map((incident) => <li key={incident.id}>
-            <div><strong>{incident.asset.code} · {incident.title}</strong><span>{humanize(incident.currentTeam)} · {humanize(incident.status)} · {humanize(incident.sla.tier)}</span></div>
+            <div><strong>{incidentRef(incident)} · {incident.title}</strong><span>{humanize(incident.currentTeam)} · {humanize(incident.status)} · {humanize(incident.sla.tier)}</span></div>
             <small>{durationLabel(incident.sla.elapsedMinutes - incident.sla.targetMinutes)} overdue</small>
           </li>)}
         </ul> : <p className="ops-sla-clear">Configured business-hour targets are currently on track.</p>}
       </section>}
 
-      <section className="ops-stat-grid ops-survey-stats" aria-label="Fieldwork summary">
+      {data.surveyAccess !== false && <section className="ops-stat-grid ops-survey-stats" aria-label="Fieldwork summary">
         <SummaryCard icon={ClipboardCheck} label="Fieldwork in progress" value={data.surveySummary.inProgress} detail={`${data.surveySummary.assigned} assigned and not started`} tone="blue" />
         <SummaryCard icon={ShieldCheck} label="Survey review queue" value={surveyReviewCount} detail={`${data.surveySummary.submitted} submitted · ${data.surveySummary.needsAttention} needs attention`} tone={surveyReviewCount ? "amber" : "green"} />
-      </section>
+      </section>}
 
-      <div className={`ops-content-grid ${data.incidentAccess ? "" : "ops-single-column"}`}>
+      <div className={`ops-content-grid ${data.incidentAccess && data.surveyAccess !== false ? "" : "ops-single-column"}`}>
         {data.incidentAccess && <section className="panel ops-panel">
           <div className="ops-panel-heading">
             <div><span className="eyebrow">OLDEST FIRST</span><h2>Incidents needing attention</h2></div>
@@ -148,8 +151,8 @@ export function OperationsOverview({ role, onOpenIncidents, onOpenSurveys, onOpe
           {data.oldestIncidents.length ? <ul className="ops-work-list">
               {data.oldestIncidents.map((incident) => <li key={incident.id}>
                 <div className="ops-work-main">
-                  <strong>{incident.asset.code} · {incident.title}</strong>
-                  <span>{incident.asset.name}{incident.region ? ` · ${incident.region.name}` : ""}</span>
+                  <strong>{incidentRef(incident)} · {incident.title}</strong>
+                  <span>{incidentPlace(incident)}{incident.region ? ` · ${incident.region.name}` : ""}</span>
                   <small><span className={`ops-pill ops-${incident.severity.toLowerCase()}`}>{humanize(incident.severity)}</span><span className="ops-pill">{humanize(incident.currentTeam)}</span><span className="ops-pill">{humanize(incident.status)}</span></small>
                 </div>
                 <div className="ops-work-age"><Clock3 size={13} /><span>{ageLabel(incident.createdAt)}</span><small>{incident.assignedTo?.displayName ?? "Team queue"}</small></div>
@@ -157,7 +160,7 @@ export function OperationsOverview({ role, onOpenIncidents, onOpenSurveys, onOpe
             </ul> : <div className="ops-empty">No active incidents in your visible queue.</div>}
         </section>}
 
-        <section className="panel ops-panel">
+        {data.surveyAccess !== false && <section className="panel ops-panel">
           <div className="ops-panel-heading">
             <div><span className="eyebrow">FIELD OPERATIONS</span><h2>Surveys needing attention</h2></div>
             <button type="button" className="text-action ops-panel-link" onClick={onOpenSurveys}>Open fieldwork <ArrowRight size={13} /></button>
@@ -172,7 +175,7 @@ export function OperationsOverview({ role, onOpenIncidents, onOpenSurveys, onOpe
               <div className="ops-work-age"><Clock3 size={13} /><span>{ageLabel(survey.updatedAt)}</span><small>since update</small></div>
             </li>)}
           </ul> : <div className="ops-empty">No assigned surveys need attention.</div>}
-        </section>
+        </section>}
 
         <section className="panel ops-panel ops-activity-panel">
           <div className="ops-panel-heading">

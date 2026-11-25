@@ -2,7 +2,7 @@ import { incidentSamples, surveySamples, type HistoryEvent } from "@/lib/kpi/att
 import { computeMetrics, isKpiRole, overallScore, resolveTargets, roleAverages, type KpiRole, type MetricResult, type Sample } from "@/lib/kpi/catalog";
 import { periodRange } from "@/lib/kpi/periods";
 import { normalizeClosureProfile } from "@/lib/closure";
-import { hasModule } from "@/lib/modules";
+import { orgModules } from "@/lib/modules";
 import { calculateBusinessMinutes, isValidWorkSchedule } from "@/lib/incident-sla";
 import { prisma } from "@/lib/prisma";
 
@@ -31,7 +31,8 @@ export async function kpiTimeZone(organizationId: string) {
 }
 
 export async function buildScorecards(organizationId: string, period: string, now = new Date()) {
-  const nmsEnabled = await hasModule(organizationId, "monitoring");
+  const on = new Set<string>(await orgModules(organizationId));
+  const nmsEnabled = on.has("monitoring");
   const policy = await prisma.incidentSlaPolicy.findUnique({ where: { organizationId }, include: { targets: true } });
   const timeZone = policy?.timeZone || process.env.P5_TIME_ZONE?.trim() || DEFAULT_TIME_ZONE;
   const range = periodRange(period, timeZone);
@@ -77,7 +78,7 @@ export async function buildScorecards(organizationId: string, period: string, no
   ]);
 
   const samples: Sample[] = [
-    ...incidentSamples(incidents.map((i) => ({ id: i.id, severity: i.severity, createdAt: i.createdAt, label: `${i.asset.code} · ${i.title}` })), incidentEvents, { range, minutes, slaTargetMinutes, supervisorsOf }),
+    ...incidentSamples(incidents.map((i) => ({ id: i.id, severity: i.severity, createdAt: i.createdAt, label: `${i.asset?.code ?? "Incident"} · ${i.title}` })), incidentEvents, { range, minutes, slaTargetMinutes, supervisorsOf }),
     ...surveySamples(surveys.map((s) => ({ id: s.id, label: `${s.asset.code} · ${s.title}` })), surveyEvents, { range, minutes }),
   ];
 
@@ -127,7 +128,7 @@ export async function buildScorecards(organizationId: string, period: string, no
   for (const u of users) {
     if (!isKpiRole(u.role)) continue;
     if (!u.isActive && !samples.some((s) => s.userId === u.id)) continue;
-    const metrics = computeMetrics(u.id, u.role, samples, resolveTargets(u.role, nmsEnabled, overrides), exclusions, nmsEnabled);
+    const metrics = computeMetrics(u.id, u.role, samples, resolveTargets(u.role, on, overrides), exclusions, on);
     cards.push({ user: { id: u.id, displayName: u.displayName, role: u.role, isActive: u.isActive, supervisorId: u.supervisorId }, metrics, overall: overallScore(metrics) });
   }
   const roles = new Set(cards.map((c) => c.user.role));

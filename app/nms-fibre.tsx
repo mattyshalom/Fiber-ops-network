@@ -21,7 +21,7 @@ export type Impact = {
 };
 type Candidate = { id: string; strand: string; cableName: string; farEnd: string | null; linkedTo: string | null; linkedInterfaceId: string | null };
 type PortFibre = { site: { id: string; code: string; name: string; type: string } | null; canLink: boolean; link: Link | null; impact: Impact; candidates: Candidate[] | null };
-type Draft = { assetId: string; servingPopId: string | null; regionId: string | null; title: string; description: string; category: string; severity: string; customerIds: string[] };
+type Draft = { assetId: string | null; deviceId?: string | null; servingPopId: string | null; regionId: string | null; title: string; description: string; category: string; severity: string; customerIds: string[] };
 type AlarmImpactData = { scope: "PORT" | "DEVICE"; impact: Impact; incident: { canOpen: boolean; reason: string | null; regions: Array<{ id: string; name: string }>; draft: Draft } };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -112,7 +112,8 @@ export function AlarmImpact({ alarmId, canNote }: { alarmId: string; canNote: bo
 
   const open = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft?.regionId) { setError("Choose the region."); return; }
+    if (!draft) return;
+    if (data?.incident.regions.length && !draft.regionId) { setError("Choose the region."); return; }
     setBusy(true); setError("");
     try {
       const incident = await api<{ id: string; title: string }>("/api/incidents", { method: "POST", body: JSON.stringify(draft) });
@@ -141,8 +142,8 @@ export function AlarmImpact({ alarmId, canNote }: { alarmId: string; canNote: bo
     {opening && draft && <form className="nms-incident-form" onSubmit={(e) => void open(e)}>
       <label><span className="field-label">Title</span><input className="text-input" value={draft.title} maxLength={160} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required /></label>
       <div className="nms-incident-row">
-        <label><span className="field-label">Region</span><select className="select-input" value={draft.regionId ?? ""} onChange={(e) => setDraft({ ...draft, regionId: e.target.value || null })} required>
-          <option value="">Choose…</option>{incident.regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        {incident.regions.length > 0 && <label><span className="field-label">Region</span><select className="select-input" value={draft.regionId ?? ""} onChange={(e) => setDraft({ ...draft, regionId: e.target.value || null })} required>
+          <option value="">Choose…</option>{incident.regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>}
         <label><span className="field-label">Severity</span><select className="select-input" value={draft.severity} onChange={(e) => setDraft({ ...draft, severity: e.target.value })}>
           {["LOW", "MEDIUM", "HIGH", "CRITICAL"].map((s) => <option key={s} value={s}>{s[0] + s.slice(1).toLowerCase()}</option>)}</select></label>
         <label><span className="field-label">Category</span><select className="select-input" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>

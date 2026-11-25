@@ -771,7 +771,11 @@ model AssetSurvey {
 model Incident {
   id                    String                    @id @default(uuid()) @db.Uuid
   organizationId        String                    @db.Uuid
-  assetId               String                    @db.Uuid
+  /// Where on the map (network module). Optional since P11 M3: an incident needs an asset, a customer
+  /// or a monitored device (docs/p11-modules.md §6).
+  assetId               String?                   @db.Uuid
+  /// The monitored device it is about (monitoring module), when there is one.
+  deviceId              String?                   @db.Uuid
   reportedById          String?                   @db.Uuid
   assignedToId          String?                   @db.Uuid
   previousNocId         String?                   @db.Uuid
@@ -793,7 +797,8 @@ model Incident {
   createdAt             DateTime                  @default(now())
   updatedAt             DateTime                  @updatedAt
   organization          Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  asset                 Asset                     @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  asset                 Asset?                    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  device                NmsDevice?                @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   reportedBy            User?                     @relation("IncidentReporter", fields: [reportedById], references: [id], onDelete: SetNull)
   assignedTo            User?                     @relation("IncidentAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   previousNoc           User?                     @relation("IncidentPreviousNoc", fields: [previousNocId], references: [id], onDelete: SetNull)
@@ -813,6 +818,7 @@ model Incident {
   @@index([organizationId, currentTeam, status])
   @@index([organizationId, assignedToId, status])
   @@index([assetId, createdAt])
+  @@index([deviceId])
   @@index([regionId, servingPopId])
 }
 
@@ -1295,6 +1301,7 @@ model NmsDevice {
   rollups            NmsSampleRollup[]
   alarms             NmsAlarm[]
   maintenanceWindows NmsMaintenanceWindow[]
+  incidents          Incident[]
 
   @@unique([organizationId, name])
   @@unique([organizationId, managementIp, snmpPort])

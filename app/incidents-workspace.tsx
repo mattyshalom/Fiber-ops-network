@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentPlace, incidentRef } from "@/lib/incident-ref";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
@@ -73,7 +74,8 @@ type Incident = {
   version: number;
   updatedAt: string;
   assignedToId: string | null;
-  asset: { id: string; code: string; name: string; type: string; status: string };
+  asset: { id: string; code: string; name: string; type: string; status: string } | null;
+  device: { id: string; name: string } | null;
   reportedBy: Person | null;
   assignedTo: Person | null;
   previousNoc: Person | null;
@@ -131,6 +133,8 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
+  const [devices, setDevices] = useState<Array<{ id: string; name: string }>>([]);
+  const [deviceId, setDeviceId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [severityFilter, setSeverityFilter] = useState("ALL");
@@ -177,8 +181,9 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
       const matchesQuery = !search || [
         incident.title,
         incident.description,
-        incident.asset.code,
-        incident.asset.name,
+        incident.asset?.code ?? "",
+        incident.asset?.name ?? "",
+        incident.device?.name ?? "",
         incident.assignedTo?.displayName ?? "",
         incident.region?.name ?? "",
         ...incident.customers.map(({ customer }) => `${customer.accountRef} ${customer.name}`),
@@ -207,6 +212,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
     setCustomers(data.customers);
     setRegions(data.regions);
     setPops(data.pops);
+    setDevices(data.devices ?? []);
     setSelectedId(nextSelectedId);
     if (nextSelectedId) {
       const communications = await loadCommunications(nextSelectedId);
@@ -227,6 +233,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
       setCustomers(data.customers);
       setRegions(data.regions);
       setPops(data.pops);
+      setDevices(data.devices ?? []);
       setSelectedId(initialIncidentId && data.incidents.some((incident: Incident) => incident.id === initialIncidentId)
         ? initialIncidentId
         : data.incidents[0]?.id ?? "");
@@ -301,8 +308,9 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          assetId,
-          regionId,
+          assetId: assetId || null,
+          deviceId: deviceId || null,
+          regionId: regionId || null,
           servingPopId: servingPopId || null,
           customerIds: affectedCustomerIds,
           title: newTitle,
@@ -317,6 +325,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
       await reload();
       setSelectedId(data.id);
       setAssetId(initialAssetId ?? "");
+      setDeviceId("");
       setRegionId("");
       setServingPopId("");
       setAffectedCustomerIds([]);
@@ -377,9 +386,10 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
     {canReport && <form className="incident-create-panel panel" onSubmit={reportIncident}>
       <div className="incident-panel-title"><AlertTriangle size={16} /><div><strong>Open a customer incident</strong><span>Support starts the ticket, selects its service region and records the affected customers.</span></div></div>
       <div className="incident-create-fields">
-        <label><span className="field-label">Network asset</span><select className="select-input" value={assetId} onChange={(event) => setAssetId(event.target.value)} required disabled={saving}><option value="">Select an asset</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.code} · {asset.name}</option>)}</select></label>
-        <label><span className="field-label">Service region</span><select className="select-input" value={regionId} onChange={(event) => { setRegionId(event.target.value); setServingPopId(""); }} required disabled={saving}><option value="">Select region</option>{regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</select></label>
-        <label><span className="field-label">Serving PoP (optional)</span><select className="select-input" value={servingPopId} onChange={(event) => setServingPopId(event.target.value)} disabled={saving || !regionId}><option value="">Not specified</option>{regionPops.map((pop) => <option key={pop.id} value={pop.id}>{pop.code} · {pop.name}</option>)}</select></label>
+        {assets.length > 0 && <label><span className="field-label">Network asset{devices.length || customers.length ? " (or a device / customers)" : ""}</span><select className="select-input" value={assetId} onChange={(event) => setAssetId(event.target.value)} disabled={saving}><option value="">{devices.length || customers.length ? "No map location" : "Select an asset"}</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.code} · {asset.name}</option>)}</select></label>}
+        {devices.length > 0 && <label><span className="field-label">Monitored device (optional)</span><select className="select-input" value={deviceId} onChange={(event) => setDeviceId(event.target.value)} disabled={saving}><option value="">None</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+        {regions.length > 0 && <label><span className="field-label">Service region</span><select className="select-input" value={regionId} onChange={(event) => { setRegionId(event.target.value); setServingPopId(""); }} required disabled={saving}><option value="">Select region</option>{regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</select></label>}
+        {regions.length > 0 && <label><span className="field-label">Serving PoP (optional)</span><select className="select-input" value={servingPopId} onChange={(event) => setServingPopId(event.target.value)} disabled={saving || !regionId}><option value="">Not specified</option>{regionPops.map((pop) => <option key={pop.id} value={pop.id}>{pop.code} · {pop.name}</option>)}</select></label>}
         <label><span className="field-label">Incident title</span><input className="text-input" value={newTitle} onChange={(event) => setNewTitle(event.target.value)} placeholder="e.g. Damaged feeder cable" minLength={3} maxLength={160} required disabled={saving} /></label>
         <label><span className="field-label">Category</span><select className="select-input" value={newCategory} onChange={(event) => setNewCategory(event.target.value as IncidentCategory)} disabled={saving}>{categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
         <label><span className="field-label">Severity</span><select className="select-input" value={newSeverity} onChange={(event) => setNewSeverity(event.target.value as IncidentSeverity)} disabled={saving}>{severities.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
@@ -391,7 +401,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
             <span><strong>{customer.accountRef} · {customer.name}</strong><small>{customer.phone || "No phone recorded"}</small></span>
           </label>)}</div> : <p className="incident-muted">No active customer records are available yet.</p>}
         </fieldset>
-        <button className="primary-button incident-create-submit" type="submit" disabled={saving || !assetId || !regionId}>{saving ? "Opening…" : "Open incident"}</button>
+        <button className="primary-button incident-create-submit" type="submit" disabled={saving || (!assetId && !deviceId && !affectedCustomerIds.length) || (regions.length > 0 && !regionId)} title={!assetId && !deviceId && !affectedCustomerIds.length ? "Choose an asset, a device or affected customers." : undefined}>{saving ? "Opening…" : "Open incident"}</button>
       </div>
     </form>}
 
@@ -406,8 +416,8 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
           {visibleIncidents.map((incident) => <li key={incident.id}>
             <button type="button" className={`incident-list-item ${incident.id === selectedId ? "selected" : ""}`} onClick={() => setSelectedId(incident.id)}>
               <span className={`incident-severity severity-${incident.severity.toLowerCase()}`}>{humanize(incident.severity)}</span>
-              <strong>{incident.asset.code} · {incident.title}</strong>
-              <span>{incident.asset.name} · {incident.region?.name ?? "Region not set"}</span>
+              <strong>{incidentRef(incident)} · {incident.title}</strong>
+              <span>{incidentPlace(incident)} · {incident.region?.name ?? "Region not set"}</span>
               <small><span className={`incident-status status-${incident.status.toLowerCase()}`}>{humanize(incident.status)}</span> · {humanize(incident.currentTeam)} · {formatDate(incident.updatedAt)}{incident.sla?.overdue && <span className="incident-sla-badge">SLA overdue</span>}</small>
             </button>
           </li>)}
@@ -417,7 +427,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
       <section className="incident-detail-panel panel">
         {!selectedIncident ? <div className="empty-state incident-empty"><Wrench size={22} />Select a ticket to review its current team, work history and customer confirmations.</div> : <>
           <div className="incident-detail-heading">
-            <div><span className="eyebrow">{selectedIncident.asset.type} · {selectedIncident.asset.code} · {humanize(selectedIncident.category)}</span><h2>{selectedIncident.title}</h2><p>{selectedIncident.asset.name} · {selectedIncident.region?.name ?? "Region not set"}{selectedIncident.servingPop ? ` · ${selectedIncident.servingPop.code}` : ""}</p></div>
+            <div><span className="eyebrow">{selectedIncident.asset ? `${selectedIncident.asset.type} · ${selectedIncident.asset.code}` : selectedIncident.device ? `DEVICE · ${selectedIncident.device.name}` : "CUSTOMER"} · {humanize(selectedIncident.category)}</span><h2>{selectedIncident.title}</h2><p>{incidentPlace(selectedIncident)} · {selectedIncident.region?.name ?? "Region not set"}{selectedIncident.servingPop ? ` · ${selectedIncident.servingPop.code}` : ""}</p></div>
             <div className="incident-detail-badges"><span className={`incident-severity severity-${selectedIncident.severity.toLowerCase()}`}>{humanize(selectedIncident.severity)}</span><span className={`incident-status status-${selectedIncident.status.toLowerCase()}`}>{humanize(selectedIncident.status)}</span></div>
           </div>
           <div className="incident-description"><span className="field-label">Incident description</span><p>{selectedIncident.description}</p></div>

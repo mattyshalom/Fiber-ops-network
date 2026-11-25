@@ -1,3 +1,4 @@
+import { hasModule } from "@/lib/modules";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { announceRequest, coverageFrom, createRequest, nearestFats, readRequestSettings, requestInputSchema, RequestError } from "@/lib/billing/requests";
@@ -29,6 +30,8 @@ export async function GET(request: Request, context: { params: Promise<{ orgId: 
   if (!o) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (checking) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return NextResponse.json({ error: "Invalid location." }, { status: 400 });
+    // Without network records there is nothing to measure: staff check the address.
+    if (!(await hasModule(orgId, "network"))) return NextResponse.json({ covered: null, meters: null });
     const c = coverageFrom(await nearestFats(orgId, lat, lng, 3), o.s.coverageMeters);
     // Only yes / no and a rounded distance: never FAT names or positions.
     return NextResponse.json({ covered: c.covered, meters: c.fat ? Math.ceil(c.fat.meters / 50) * 50 : null });

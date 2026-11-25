@@ -1,3 +1,4 @@
+import { hasModule } from "@/lib/modules";
 import { openSessions } from "@/lib/billing/api";
 import { prisma } from "@/lib/prisma";
 
@@ -44,11 +45,13 @@ export function diagnose(i: CheckInput): Check {
 
 /** Gather the inputs for one customer and diagnose. */
 export async function connectionCheck(organizationId: string, customerId: string) {
+  // The ONT part needs monitoring, the area-fault part incidents (docs/p11-modules.md §3).
+  const [monitoringOn, incidentsOn] = await Promise.all([hasModule(organizationId, "monitoring"), hasModule(organizationId, "incidents")]);
   const [subs, ont, incident] = await Promise.all([
     prisma.subscription.findMany({ where: { organizationId, customerId, status: { not: "TERMINATED" } }, select: { status: true, username: true } }),
-    prisma.nmsOnt.findFirst({ where: { organizationId, customerId, status: { not: "REMOVED" } }, orderBy: { updatedAt: "desc" },
+    !monitoringOn ? null : prisma.nmsOnt.findFirst({ where: { organizationId, customerId, status: { not: "REMOVED" } }, orderBy: { updatedAt: "desc" },
       select: { deviceId: true, ponIfIndex: true, status: true, lastDownCause: true, rxDbm: true, statusSince: true, seenAt: true } }),
-    prisma.incident.findFirst({ where: { organizationId, status: { notIn: ["RESOLVED", "CLOSED"] }, customers: { some: { customerId } } }, orderBy: { createdAt: "desc" }, select: { title: true, createdAt: true } }),
+    !incidentsOn ? null : prisma.incident.findFirst({ where: { organizationId, status: { notIn: ["RESOLVED", "CLOSED"] }, customers: { some: { customerId } } }, orderBy: { createdAt: "desc" }, select: { title: true, createdAt: true } }),
   ]);
   const usernames = subs.flatMap((s) => (s.username ? [s.username] : []));
   const sessions = usernames.length ? await openSessions(usernames) : new Map();

@@ -3,10 +3,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { canReportIncidents, canViewIncidentQueue, requireSession } from "@/lib/api";
 import { getIncidentSlaState } from "@/lib/incident-sla";
+import { incidentLabel } from "@/lib/incident-ref";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 const incidentInclude = {
   asset: { select: { id: true, code: true, name: true, type: true, status: true } },
+  device: { select: { id: true, name: true } },
   reportedBy: { select: { id: true, displayName: true, role: true } },
   assignedTo: { select: { id: true, displayName: true, role: true } },
   previousNoc: { select: { id: true, displayName: true, role: true } },
@@ -22,9 +25,11 @@ const incidentInclude = {
   },
 } satisfies Prisma.IncidentInclude;
 
+// An incident is about a map asset, a monitored device or customer(s): at least one (docs/p11-modules.md §6).
 const createSchema = z.object({
-  assetId: z.uuid(),
-  regionId: z.uuid(),
+  assetId: z.uuid().nullable().optional(),
+  deviceId: z.uuid().nullable().optional(),
+  regionId: z.uuid().nullable().optional(),
   servingPopId: z.uuid().nullable().optional(),
   customerIds: z.array(z.uuid()).max(100).default([]),
   title: z.string().trim().min(3).max(160),
@@ -34,6 +39,9 @@ const createSchema = z.object({
 }).refine((value) => new Set(value.customerIds).size === value.customerIds.length, {
   message: "Affected customers must be unique.",
   path: ["customerIds"],
+}).refine((value) => !!value.assetId || !!value.deviceId || value.customerIds.length > 0, {
+  message: "Choose a network asset, a monitored device or at least one affected customer.",
+  path: ["assetId"],
 });
 
 export async function GET() {
@@ -89,7 +97,13 @@ export async function GET() {
     ? { ...slaPolicy, timeZone: slaPolicy.timeZone, startTime: slaPolicy.startTime, endTime: slaPolicy.endTime }
     : null;
 
+  // Monitored devices an incident can point at, when the organization has monitoring (docs/p11-modules.md §6).
+  const devices = await hasModule(session.organizationId, "monitoring")
+    ? await prisma.nmsDevice.findMany({ where: { organizationId: session.organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } })
+    : [];
+
   return NextResponse.json({
+    devices,
     incidents: incidents.map((incident) => ({
       ...(supportCanContactCustomers ? incident : ({
         ...incident,
@@ -128,15 +142,19 @@ export async function POST(request: Request) {
   const input = parsed.data;
 
   const result = await prisma.$transaction(async (tx) => {
-    const [asset, region, servingPop, customers] = await Promise.all([
-      tx.asset.findFirst({
+    const [asset, device, region, servingPop, customers] = await Promise.all([
+      input.assetId ? tx.asset.findFirst({
         where: { id: input.assetId, organizationId: session.organizationId },
         select: { id: true, code: true, name: true },
-      }),
-      tx.region.findFirst({
+      }) : null,
+      input.deviceId ? tx.nmsDevice.findFirst({
+        where: { id: input.deviceId, organizationId: session.organizationId },
+        select: { id: true, name: true },
+      }) : null,
+      input.regionId ? tx.region.findFirst({
         where: { id: input.regionId, organizationId: session.organizationId },
         select: { id: true, name: true },
-      }),
+      }) : null,
       input.servingPopId ? tx.asset.findFirst({
         where: { id: input.servingPopId, organizationId: session.organizationId, type: "POP" },
         select: { id: true, code: true, name: true, project: { select: { regionId: true } } },
@@ -146,18 +164,20 @@ export async function POST(request: Request) {
         select: { id: true, accountRef: true, name: true },
       }) : [],
     ]);
-    if (!asset) return { kind: "ASSET_NOT_FOUND" as const };
-    if (!region) return { kind: "REGION_NOT_FOUND" as const };
+    if (input.assetId && !asset) return { kind: "ASSET_NOT_FOUND" as const };
+    if (input.deviceId && !device) return { kind: "DEVICE_NOT_FOUND" as const };
+    if (input.regionId && !region) return { kind: "REGION_NOT_FOUND" as const };
     if (input.servingPopId && !servingPop) return { kind: "POP_NOT_FOUND" as const };
-    if (servingPop?.project?.regionId && servingPop.project.regionId !== region.id) return { kind: "POP_REGION_MISMATCH" as const };
+    if (servingPop?.project?.regionId && region && servingPop.project.regionId !== region.id) return { kind: "POP_REGION_MISMATCH" as const };
     if (customers.length !== input.customerIds.length) return { kind: "CUSTOMERS_NOT_FOUND" as const };
 
     const incident = await tx.incident.create({
       data: {
         organizationId: session.organizationId,
-        assetId: asset.id,
+        assetId: asset?.id ?? null,
+        deviceId: device?.id ?? null,
         reportedById: session.id,
-        regionId: region.id,
+        regionId: region?.id ?? null,
         servingPopId: servingPop?.id ?? null,
         currentTeam: IncidentTeam.CUSTOMER_SUPPORT,
         title: input.title,
@@ -170,7 +190,7 @@ export async function POST(request: Request) {
       },
       include: incidentInclude,
     });
-    const label = `${asset.code} · ${incident.title}`;
+    const label = incidentLabel(incident);
     await tx.auditEvent.create({
       data: {
         organizationId: session.organizationId,
@@ -180,11 +200,11 @@ export async function POST(request: Request) {
         entityId: incident.id,
         details: {
           label,
-          searchText: `${label} ${asset.name} ${incident.description} ${incident.category} ${incident.severity} ${region.name} ${servingPop?.name ?? ""} ${customers.map(({ name }) => name).join(" ")}`,
+          searchText: `${label} ${asset?.name ?? ""} ${device?.name ?? ""} ${incident.description} ${incident.category} ${incident.severity} ${region?.name ?? ""} ${servingPop?.name ?? ""} ${customers.map(({ name }) => name).join(" ")}`,
           changes: {
             status: { from: "—", to: "OPEN" },
             team: { from: "—", to: IncidentTeam.CUSTOMER_SUPPORT },
-            region: { from: "—", to: region.name },
+            region: { from: "—", to: region?.name ?? null },
             servingPop: { from: "—", to: servingPop?.code ?? null },
             affectedCustomers: { from: [], to: customers.map(({ accountRef, name }) => `${accountRef} · ${name}`) },
           },
@@ -195,6 +215,7 @@ export async function POST(request: Request) {
   });
 
   if (result.kind === "ASSET_NOT_FOUND") return NextResponse.json({ error: "Asset not found in this organization." }, { status: 404 });
+  if (result.kind === "DEVICE_NOT_FOUND") return NextResponse.json({ error: "Monitored device not found in this organization." }, { status: 404 });
   if (result.kind === "REGION_NOT_FOUND") return NextResponse.json({ error: "Region not found in this organization." }, { status: 404 });
   if (result.kind === "POP_NOT_FOUND") return NextResponse.json({ error: "Serving PoP not found in this organization." }, { status: 404 });
   if (result.kind === "POP_REGION_MISMATCH") return NextResponse.json({ error: "The serving PoP does not belong to the selected region." }, { status: 400 });

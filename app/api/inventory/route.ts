@@ -229,7 +229,7 @@ export async function GET() {
     }),
     canViewIncidentQueue(session.role) ? prisma.incident.findMany({
       where: incidentWhere,
-      select: { id: true, title: true, status: true, asset: { select: { code: true } } },
+      select: { id: true, title: true, status: true, asset: { select: { code: true } }, device: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: 100,
     }) : Promise.resolve([]),

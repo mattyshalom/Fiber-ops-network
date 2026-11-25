@@ -2,6 +2,7 @@ import { IncidentStatus, IncidentTeam, Prisma, SurveyStatus } from "@prisma/clie
 import { NextResponse } from "next/server";
 import { canReviewSurveys, canViewIncidentQueue, isAdminRole, requireSession } from "@/lib/api";
 import { getIncidentSlaState } from "@/lib/incident-sla";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 function monthKey(date: Date) {
@@ -35,7 +36,9 @@ export async function GET() {
   const { session, response } = await requireSession();
   if (response || !session) return response;
 
-  const incidentAccess = canViewIncidentQueue(session.role);
+  // Only the organization's modules count (docs/p11-modules.md §6): incidents and fieldwork (network).
+  const [incidentsOn, networkOn] = await Promise.all([hasModule(session.organizationId, "incidents"), hasModule(session.organizationId, "network")]);
+  const incidentAccess = incidentsOn && canViewIncidentQueue(session.role);
   const incidentWhere: Prisma.IncidentWhereInput = { organizationId: session.organizationId };
   if (session.role === "NOC_ENGINEER") incidentWhere.currentTeam = IncidentTeam.NOC;
   if (session.role === "ENGINEER") incidentWhere.assignedToId = session.id;
@@ -43,6 +46,7 @@ export async function GET() {
 
   const surveyWhere: Prisma.AssetSurveyWhereInput = { organizationId: session.organizationId };
   if (!canReviewSurveys(session.role)) surveyWhere.assignedToId = session.id;
+  if (!networkOn) surveyWhere.id = { in: [] };
 
   const monthWindowStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5, 1));
   const [incidentGroups, oldestIncidents, surveyGroups, activeSurveys, slaPolicy, newCables, newInstallsRaw, recentIncidentsForDowntime] = await Promise.all([
@@ -66,6 +70,7 @@ export async function GET() {
         updatedAt: true,
         assignedTo: { select: { displayName: true } },
         asset: { select: { code: true, name: true } },
+        device: { select: { name: true } },
         region: { select: { name: true } },
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -134,6 +139,7 @@ export async function GET() {
       createdAt: true,
       closedAt: true,
       asset: { select: { code: true, name: true } },
+      device: { select: { name: true } },
       region: { select: { name: true } },
     },
   })).flatMap((incident) => {
@@ -179,6 +185,7 @@ export async function GET() {
 
   return NextResponse.json({
     incidentAccess,
+    surveyAccess: networkOn,
     incidentSummary: {
       active: countFor(({ status }) => isActiveStatus(status)),
       noc: countFor(({ currentTeam, status }) => currentTeam === IncidentTeam.NOC && isActiveStatus(status)),

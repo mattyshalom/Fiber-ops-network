@@ -77,13 +77,19 @@ export const METRICS: MetricDef[] = [
 ];
 
 export const METRIC_BY_KEY = new Map(METRICS.map((m) => [m.key, m]));
-export const metricsForRole = (r: KpiRole, nmsEnabled: boolean) => METRICS.filter((m) => m.roles[r] && (!m.needsNms || nmsEnabled));
+/** The module a measure's records come from (docs/p11-modules.md §6): measures of switched-off modules are not shown. */
+export const metricModule = (key: string): "incidents" | "network" | "monitoring" =>
+  key.startsWith("noc.alarm") ? "monitoring" : /survey|review|inspection|^pl\./.test(key) ? "network" : "incidents";
+/** Which modules are on: a set of module keys, or (older callers) just whether monitoring is on. */
+export type KpiModules = boolean | ReadonlySet<string>;
+const moduleOn = (on: KpiModules, module: string) => typeof on === "boolean" ? module !== "monitoring" || on : on.has(module);
+export const metricsForRole = (r: KpiRole, on: KpiModules) => METRICS.filter((m) => m.roles[r] && (!m.needsNms || moduleOn(on, "monitoring")) && moduleOn(on, metricModule(m.key)));
 
 export type TargetSetting = { target: number; weight: number; enabled: boolean };
 export type TargetOverride = { role: string; metric: string; target: number; weight: number; enabled: boolean };
 
 /** Defaults overlaid with the organization's own settings. */
-export function resolveTargets(r: KpiRole, nmsEnabled: boolean, overrides: TargetOverride[]): Map<string, TargetSetting> {
+export function resolveTargets(r: KpiRole, nmsEnabled: KpiModules, overrides: TargetOverride[]): Map<string, TargetSetting> {
   const map = new Map<string, TargetSetting>();
   for (const m of metricsForRole(r, nmsEnabled)) {
     const base = m.roles[r]!;
@@ -129,7 +135,7 @@ export type MetricResult = {
 
 export type Exclusion = { id: string; userId: string; entityType: string; entityId: string; reason: string };
 
-export function computeMetrics(userId: string, r: KpiRole, samples: Sample[], targets: Map<string, TargetSetting>, exclusions: Exclusion[], nmsEnabled: boolean): MetricResult[] {
+export function computeMetrics(userId: string, r: KpiRole, samples: Sample[], targets: Map<string, TargetSetting>, exclusions: Exclusion[], nmsEnabled: KpiModules): MetricResult[] {
   const mine = samples.filter((s) => s.userId === userId);
   return metricsForRole(r, nmsEnabled).map((def) => {
     const setting = targets.get(def.key)!;

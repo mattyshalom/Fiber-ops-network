@@ -159,6 +159,8 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const networkOn = modules.includes("network");
   const allowed = useCallback((w: Workspace) => {
     const key = WORKSPACE_MODULE[w];
+    // Forecasting works on network records, so it also needs the network module (docs/p11-modules.md §3).
+    if (key === "insights" && !modules.includes("network")) return false;
     return !key || modules.includes(key);
   }, [modules]);
   useEffect(() => { if (!allowed(workspace)) setWorkspace("overview"); }, [allowed, workspace]);

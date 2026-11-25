@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentPlace, incidentRef } from "@/lib/incident-ref";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Download, LoaderCircle, RefreshCw } from "lucide-react";
 
@@ -21,7 +22,7 @@ type ReportIncident = {
   resolvedAt: string | null;
   closedAt: string | null;
   assignedTo: { displayName: string } | null;
-  asset: { code: string; name: string };
+  asset: { code: string; name: string } | null;
   region: { name: string } | null;
   _count: { customers: number; communications: number };
 };
@@ -203,7 +204,7 @@ export function IncidentReportsWorkspace() {
         {data.incidents.length ? <div className="incident-report-table-wrap"><table className="data-table incident-report-table">
           <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Owner</th><th>Opened</th><th>Resolved</th><th>Customers</th><th>Contact events</th><th>Round</th></tr></thead>
           <tbody>{data.incidents.map((incident) => <tr key={incident.id}>
-            <td><strong>{incident.asset.code} · {incident.title}</strong><small>{incident.asset.name}{incident.region ? ` · ${incident.region.name}` : ""} · {humanize(incident.category)}</small></td>
+            <td><strong>{incidentRef(incident)} · {incident.title}</strong><small>{incidentPlace(incident)}{incident.region ? ` · ${incident.region.name}` : ""} · {humanize(incident.category)}</small></td>
             <td>{humanize(incident.severity)}</td>
             <td>{humanize(incident.status)}</td>
             <td>{incident.assignedTo?.displayName ?? humanize(incident.currentTeam)}</td>

@@ -97,7 +97,7 @@ export async function GET() {
         status: true,
         createdAt: true,
         lastSentAt: true,
-        incident: { select: { title: true, asset: { select: { code: true } } } },
+        incident: { select: { title: true, asset: { select: { code: true } }, device: { select: { name: true } } } },
         recipient: { select: { displayName: true } },
       },
     }),

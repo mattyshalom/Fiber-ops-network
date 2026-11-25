@@ -12,7 +12,7 @@ import { newPassword, recordEvent } from "@/lib/billing/subscriptions";
 import { normalizePhone } from "@/lib/billing/whatsapp";
 import { sendMail, smtpConfig } from "@/lib/mailer";
 import { escapeTelegram, sendTelegramMessage, telegramConfig } from "@/lib/nms/telegram";
-import { moduleWhere } from "@/lib/modules";
+import { hasModule, moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -112,7 +112,9 @@ export async function createRequest(organizationId: string, input: RequestInput,
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { settings: true } });
   const s = readRequestSettings(org.settings);
   const hasPoint = input.latitude != null && input.longitude != null;
-  const fats = hasPoint ? await nearestFats(organizationId, input.latitude!, input.longitude!) : [];
+  // Coverage needs the network records; without them staff check the address (docs/p11-modules.md §6).
+  const networkOn = await hasModule(organizationId, "network");
+  const fats = hasPoint && networkOn ? await nearestFats(organizationId, input.latitude!, input.longitude!) : [];
   const coverage = coverageFrom(fats, s.coverageMeters);
   const request = await prisma.$transaction(async (tx) => {
     const row = await tx.serviceRequest.create({ data: {
@@ -125,7 +127,7 @@ export async function createRequest(organizationId: string, input: RequestInput,
       note: options.source === "WEB" ? "Sent from the sign-up page" : "Entered by staff" } });
     return row;
   });
-  return { request, duplicate: false as const, covered: hasPoint ? coverage.covered : null };
+  return { request, duplicate: false as const, covered: hasPoint && networkOn ? coverage.covered : null };
 }
 
 /** Tell staff on Telegram, and thank the customer by e-mail (best effort). */

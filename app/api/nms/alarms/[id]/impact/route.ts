@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireNms, UUID } from "@/lib/nms/api";
 import { fibreImpact } from "@/lib/nms/fibre-impact";
 import { ontsBehindAlarm } from "@/lib/nms/ont-alarms";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { canReportIncidents } from "@/lib/roles";
 
@@ -44,6 +45,7 @@ export async function GET(_request: Request, { params }: Context) {
   const active = impact.customers.filter((c) => c.status === "ACTIVE");
   const attached = active.slice(0, MAX_INCIDENT_CUSTOMERS);
   const n = impact.customers.length;
+  const incidentsOn = await hasModule(session.organizationId, "incidents");
   const regions = await prisma.region.findMany({ where: { organizationId: session.organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const lines = [
     `${alarm.title} (network monitoring alarm, since ${alarm.openedAt.toISOString().slice(0, 16).replace("T", " ")} UTC).`,
@@ -58,11 +60,12 @@ export async function GET(_request: Request, { params }: Context) {
     scope: alarm.type === "DEVICE_DOWN" ? "DEVICE" : pon ? "PON" : "PORT",
     impact,
     incident: {
-      canOpen: canReportIncidents(session.role) && !!assetId && regions.length > 0,
-      reason: !canReportIncidents(session.role) ? "Only Customer Support or an administrator can open incidents." : !assetId ? "Set the device's site (Edit device) or link its ports to fibre first." : !regions.length ? "No regions are set up yet." : null,
+      // The incident points at the device itself, so no map asset or region is needed (docs/p11-modules.md §6).
+      canOpen: incidentsOn && canReportIncidents(session.role),
+      reason: !incidentsOn ? null : !canReportIncidents(session.role) ? "Only Customer Support or an administrator can open incidents." : null,
       regions,
       draft: {
-        assetId, servingPopId: site?.type === "POP" ? site.id : null, regionId: site?.project?.regionId ?? null,
+        assetId, deviceId: alarm.device.id, servingPopId: site?.type === "POP" ? site.id : null, regionId: site?.project?.regionId ?? null,
         title: `${alarm.title}${n ? ` — ${n} customer${n === 1 ? "" : "s"} affected` : ""}`.slice(0, 160),
         description: lines.join("\n").slice(0, 5000),
         category: alarm.type === "DEVICE_DOWN" ? "EQUIPMENT_FAILURE" : alarm.type === "PON_LOS" ? "CABLE_DAMAGE" : alarm.type === "PON_POWER" ? "POWER_FAILURE" : "SERVICE_OUTAGE",

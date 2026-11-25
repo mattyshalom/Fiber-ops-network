@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { CheckCircle2, LoaderCircle, LocateFixed, MapPin } from "lucide-react";
 
 type Plan = { id: string; name: string; downloadKbps: number; uploadKbps: number; priceKobo: number };
-type Coverage = { covered: boolean; meters: number | null } | null;
+type Coverage = { covered: boolean | null; meters: number | null } | null;
 
 const speed = (kbps: number) => (kbps >= 1000 ? `${+(kbps / 1000).toFixed(kbps % 1000 ? 1 : 0)} Mb/s` : `${kbps} kb/s`);
 const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
@@ -59,7 +59,8 @@ export function JoinForm({ orgId, plans }: { orgId: string; plans: Plan[] }) {
     <div className="join-locate">
       <button type="button" className="soft-button" onClick={locate} disabled={locating}>{locating ? <LoaderCircle size={14} className="spin" aria-hidden /> : <LocateFixed size={14} aria-hidden />} {point ? "Update my location" : "I am at the address: use my location"}</button>
       {point && <span className="my-sub"><MapPin size={12} aria-hidden /> Location added</span>}
-      {coverage && <p className={coverage.covered ? "join-covered yes" : "join-covered no"}>{coverage.covered ? `Good news: our fibre is about ${coverage.meters} m from you.` : "This location looks outside our current network. Send the request anyway and we will check."}</p>}
+      {coverage && coverage.covered === null && <p className="my-sub">Thank you: we will check your address and tell you whether we can connect you.</p>}
+      {coverage && coverage.covered !== null && <p className={coverage.covered ? "join-covered yes" : "join-covered no"}>{coverage.covered ? `Good news: our fibre is about ${coverage.meters} m from you.` : "This location looks outside our current network. Send the request anyway and we will check."}</p>}
     </div>
     {plans.length > 0 && <fieldset className="join-plans"><legend className="my-label">Plan you are interested in</legend>
       {plans.map((p) => <label key={p.id} className={form.planId === p.id ? "join-plan active" : "join-plan"}>

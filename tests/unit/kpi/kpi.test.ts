@@ -63,6 +63,15 @@ describe("scoring", () => {
     expect(resolveTargets("NOC_ENGINEER", true, []).has("noc.alarm_ack")).toBe(true);
   });
 
+  it("shows only the measures of the organization's modules (docs/p11-modules.md §6)", () => {
+    const nocOnly = resolveTargets("NOC_ENGINEER", new Set(["core", "monitoring", "incidents"]), []);
+    expect(nocOnly.has("noc.alarm_ack")).toBe(true);
+    expect(nocOnly.has("noc.dispatch")).toBe(true);
+    expect(nocOnly.has("review.time")).toBe(false); // surveys need the network module
+    const mapsOnly = resolveTargets("ENGINEER", new Set(["core", "network"]), []);
+    expect([...mapsOnly.keys()].sort()).toEqual(["eng.survey_quality", "eng.surveys", "inspections"]);
+  });
+
   it("formats values", () => {
     expect(formatMetricValue("time", 12.4)).toBe("12 min");
     expect(formatMetricValue("time", 150)).toBe("2.5 h");

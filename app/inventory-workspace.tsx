@@ -10,7 +10,7 @@ type InventoryItem = {
 };
 type Location = { id: string; code: string; name: string; type: string; isActive: boolean; popAsset: { id: string; code: string; name: string } | null };
 type Pop = { id: string; code: string; name: string };
-type Reference = { id: string; title?: string; name?: string; code?: string; status?: string; asset?: { code: string } | null };
+type Reference = { id: string; title?: string; name?: string; code?: string; status?: string; asset?: { code: string } | null; device?: { name: string } | null };
 type Movement = {
   id: string; type: string; quantity: string; serialNumber: string | null; lotCode: string | null; notes: string | null; createdAt: string;
   item: { sku: string; name: string; unit: string }; fromLocation: { code: string; name: string } | null;
@@ -254,7 +254,7 @@ export function InventoryWorkspace() {
             {selectedItem?.trackLot && <div><label className="field-label" htmlFor="stock-action-lot">Lot / batch code</label><input id="stock-action-lot" name="lotCode" className="text-input" required maxLength={100} /></div>}
           </div>}
           <div className="form-row inventory-reference-row">
-            <div><label className="field-label" htmlFor="stock-action-incident">Incident</label><select id="stock-action-incident" name="incidentId" className="select-input"><option value="">No incident link</option>{data?.incidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.asset?.code ? `${incident.asset.code} · ` : ""}{incident.title}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="stock-action-incident">Incident</label><select id="stock-action-incident" name="incidentId" className="select-input"><option value="">No incident link</option>{data?.incidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.asset?.code ? `${incident.asset.code} · ` : incident.device?.name ? `${incident.device.name} · ` : ""}{incident.title}</option>)}</select></div>
             <div><label className="field-label" htmlFor="stock-action-survey">Survey</label><select id="stock-action-survey" name="surveyId" className="select-input"><option value="">No survey link</option>{data?.surveys.map((survey) => <option key={survey.id} value={survey.id}>{survey.asset?.code ? `${survey.asset.code} · ` : ""}{survey.title}</option>)}</select></div>
             <div><label className="field-label" htmlFor="stock-action-project">Project</label><select id="stock-action-project" name="projectId" className="select-input"><option value="">No project link</option>{data?.projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></div>
           </div>

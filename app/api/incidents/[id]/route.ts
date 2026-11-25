@@ -17,10 +17,12 @@ import {
   requireSession,
 } from "@/lib/api";
 import { customerStatusCommunicationOutcome } from "@/lib/incident-communications";
+import { incidentLabel } from "@/lib/incident-ref";
 import { prisma } from "@/lib/prisma";
 
 const incidentInclude = {
   asset: { select: { id: true, code: true, name: true, type: true, status: true } },
+  device: { select: { id: true, name: true } },
   reportedBy: { select: { id: true, displayName: true, role: true } },
   assignedTo: { select: { id: true, displayName: true, role: true } },
   previousNoc: { select: { id: true, displayName: true, role: true } },
@@ -447,7 +449,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       include: incidentInclude,
     });
     if (!record) return { kind: "NOT_FOUND" as const };
-    const label = `${record.asset.code} · ${record.title}`;
+    const label = incidentLabel(record);
     await tx.auditEvent.create({
       data: {
         organizationId: session.organizationId,

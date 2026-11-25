@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1 and M2 built** (2026-11-25); M3 next.
+Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 next.
 
 ## 1. Why
 
@@ -182,3 +182,24 @@ Each slice is tested with organizations that have different module sets on the s
   the target organization's history with the operator as actor.
 - **Your plan**: organization administrators see their modules on Staff management (read-only, "ask your
   FiberOps provider"). Requesting and paying for a module comes later (§11.2).
+
+## 14. M3 as built (2026-11-25)
+
+- **Incidents without the map**: `Incident.assetId` is optional and a new optional `deviceId` points at a
+  monitored device (migration `20261128120000_incident_without_asset`). Opening an incident needs at
+  least one of asset, device or affected customer(s); the region is asked for only when regions exist.
+  Lists and labels use `lib/incident-ref.ts` (asset code, else device name, else customer account).
+  The incident form offers monitored devices when the organization has monitoring.
+- **From an alarm**: "Open incident" now attaches the device itself, so it works without a site or fibre
+  records; it is hidden when the organization has no incidents module.
+- **Overview**: incident cards need `incidents`; fieldwork cards and the map/survey shortcuts need
+  `network`.
+- **KPIs**: each measure belongs to a module (`metricModule`: alarms → monitoring; surveys, reviews,
+  inspections, project punch items and stages → network; the rest → incidents); only measures of the
+  organization's modules are shown and scored.
+- **Outage notices** (settings and sending) need `incidents` as well as `subscribers`.
+- **Connection check**: the ONT part needs `monitoring`, the "known fault in your area" part `incidents`;
+  otherwise it uses the PPPoE session only.
+- **Sign-up page without network records**: no coverage figure; the customer is told staff will check
+  the address, and the request is saved with coverage unknown.
+- **Forecasting screens** (health, OTDR faults, ROI) need `network` as well as `insights`.

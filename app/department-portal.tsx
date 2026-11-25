@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentRef } from "@/lib/incident-ref";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, HandHelping, LoaderCircle, RefreshCw } from "lucide-react";
 
@@ -16,7 +17,8 @@ type PortalItem = {
   customerCount: number;
   mine: boolean;
   claimable: boolean;
-  asset: { code: string; name: string };
+  asset: { code: string; name: string } | null;
+  device: { name: string } | null;
   region: { name: string } | null;
   servingPop: { code: string } | null;
   assignedTo: { displayName: string } | null;
@@ -78,7 +80,7 @@ export function DepartmentPortalWorkspace({ onOpenIncident }: { onOpenIncident: 
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Unable to pick up this ticket.");
-      setNotice(`You picked up ${item.asset.code} · ${item.title}.`);
+      setNotice(`You picked up ${incidentRef(item)} · ${item.title}.`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to pick up this ticket.");
@@ -119,7 +121,7 @@ function PortalSection({ title, hint, items, canClaim, busyId, onClaim, onOpen, 
     <div className="portal-section-heading"><strong>{title} · {items.length}</strong><span>{hint}</span></div>
     {items.length ? <ul className="portal-list">{items.map((item) => <li className="portal-item" key={item.id}>
       <div className="portal-item-main">
-        <strong>{item.asset.code} · {item.title}</strong>
+        <strong>{incidentRef(item)} · {item.title}</strong>
         <span>{[item.region?.name, item.servingPop?.code, `${item.customerCount} customer${item.customerCount === 1 ? "" : "s"}`, item.assignedTo ? `Held by ${item.assignedTo.displayName}` : "Unclaimed"].filter(Boolean).join(" · ")}</span>
       </div>
       <div className="portal-item-tags">

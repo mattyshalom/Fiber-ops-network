@@ -158,7 +158,7 @@ export async function GET(request: Request) {
       resolvedAt: i.resolvedAt,
       closedAt: i.closedAt,
       assignedTo: i.assignedToId ? { displayName: "Assigned" } : null,
-      asset: i.asset ? { code: i.asset.code, name: i.asset.name } : { code: "—", name: "—" },
+      asset: i.asset ? { code: i.asset.code, name: i.asset.name } : null,
       region: i.region ? { name: i.region.name } : null,
       _count: { customers: 0, communications: 0 },
     })),

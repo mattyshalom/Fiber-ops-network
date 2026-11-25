@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AUDIT } from "@/lib/audit-events";
 import { requireKpi } from "@/lib/kpi/access";
 import { KPI_ROLES, KPI_ROLE_LABEL, metricsForRole, resolveTargets } from "@/lib/kpi/catalog";
-import { hasModule } from "@/lib/modules";
+import { orgModules } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole } from "@/lib/roles";
 
@@ -17,7 +17,7 @@ export async function GET() {
   const { viewer, response } = await requireKpi();
   if (!viewer) return response;
   const overrides = await prisma.kpiTarget.findMany({ where: { organizationId: viewer.organizationId } });
-  const nms = await hasModule(viewer.organizationId, "monitoring");
+  const nms = new Set<string>(await orgModules(viewer.organizationId));
   return NextResponse.json(KPI_ROLES.map((role) => {
     const settings = resolveTargets(role, nms, overrides);
     return {

@@ -250,7 +250,7 @@ async function dispatchDueNotifications(now: Date) {
     }
 
     const templateVariables = slaAlertTemplateVariables({
-      assetCode: notification.incident.asset.code,
+      assetCode: notification.incident.asset?.code ?? "—",
       incidentTitle: notification.incident.title,
       severity: notification.incident.severity,
       overdueMinutes: sla.elapsedMinutes - sla.targetMinutes,

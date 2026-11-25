@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentRef } from "@/lib/incident-ref";
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Check, Clock3, LoaderCircle, Save } from "lucide-react";
 import type { IncidentSeverity, IncidentSlaTier } from "@prisma/client";
@@ -37,7 +38,7 @@ type DeliveryNotification = {
   status: string;
   createdAt: string;
   lastSentAt: string | null;
-  incident: { title: string; asset: { code: string } };
+  incident: { title: string; asset: { code: string } | null; device: { name: string } | null };
   recipient: { displayName: string };
 };
 type DeliveryState = {
@@ -201,7 +202,7 @@ export function IncidentSlaWorkspace() {
       <div className="incident-sla-notifications">
         <strong>Recent alert queue</strong>
         {delivery.recentNotifications.length ? <ul>{delivery.recentNotifications.map((notification) => <li key={notification.id}>
-          <span>{notification.incident.asset.code} · {notification.incident.title}</span>
+          <span>{incidentRef(notification.incident)} · {notification.incident.title}</span>
           <span>{notification.recipient.displayName} · {notification.channel} · {notification.status.replaceAll("_", " ").toLowerCase()}</span>
           <small>{notification.lastSentAt ? `Last sent ${new Date(notification.lastSentAt).toLocaleString()}` : `Queued ${new Date(notification.createdAt).toLocaleString()}`}</small>
         </li>)}</ul> : <p className="incident-sla-footnote">No SLA alert records yet.</p>}

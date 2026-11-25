@@ -24,6 +24,7 @@ const portalSelect = {
   closedAt: true,
   confirmationRound: true,
   asset: { select: { code: true, name: true } },
+  device: { select: { name: true } },
   region: { select: { name: true } },
   servingPop: { select: { code: true } },
   assignedTo: { select: { displayName: true } },
