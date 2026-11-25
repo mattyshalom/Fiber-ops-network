@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, CircleHelp, XCircle, type LucideIcon } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, CircleHelp, Clock3, Network, Server, XCircle, type LucideIcon } from "lucide-react";
 import type { ActiveAlarms } from "@/app/nms-alarms";
 import { formatRate, TotalChart } from "@/app/nms-bandwidth";
 import { ArcMeter } from "@/app/nms-dashboard";
@@ -41,9 +41,14 @@ function useThrottledFetch<T>(url: string, trigger: unknown) {
   return data;
 }
 
-export function NetworkOverview({ summary, deviceCount, loading, stateFilter, onStateFilter, alarms, busiest, refreshKey, onOpenPort, onShowBandwidth, onShowAvailability }: {
+/** Fleet totals for the second row of tiles (docs/p12-noc.md N2); null = not known yet. */
+export type FleetTotals = { devices: number; interfaces: number | null; interfacesUp: number | null; monitoredInterfaces: number | null; performance: number; stale: number; attention: number };
+type HealthFilter = "" | "attention" | "performance" | "stale";
+
+export function NetworkOverview({ summary, deviceCount, loading, stateFilter, onStateFilter, alarms, busiest, refreshKey, onOpenPort, onShowBandwidth, onShowAvailability, fleet, healthFilter = "", onHealthFilter }: {
   summary: Record<string, number>; deviceCount: number; loading: boolean;
   stateFilter: string; onStateFilter: (key: StateKey | "") => void;
+  fleet?: FleetTotals; healthFilter?: HealthFilter; onHealthFilter?: (f: HealthFilter) => void;
   alarms: ActiveAlarms | null; busiest: BusyPort[]; refreshKey: unknown;
   onOpenPort: (deviceId: string, interfaceId: string | null) => void; onShowBandwidth: () => void; onShowAvailability: () => void;
 }) {
@@ -79,6 +84,32 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
         <small>{availability ? `target ${availability.targetPct} % · ${availability.overall.outages} outage${availability.overall.outages === 1 ? "" : "s"}` : ""}</small>
       </button>
     </div>
+
+    {fleet && <div className="nms-ov-tiles nms-ov-fleet" aria-label="Fleet">
+      <div className="nms-widget nms-ov-state tone-info">
+        <span className="nms-ov-label"><Server size={13} aria-hidden /> Registered devices</span>
+        <strong>{loading ? "—" : fleet.devices}</strong>
+        <small>{(summary.UP ?? 0) + (summary.DEGRADED ?? 0)} answering · {summary.DOWN ?? 0} down</small>
+      </div>
+      <div className="nms-widget nms-ov-state tone-info">
+        <span className="nms-ov-label"><Network size={13} aria-hidden /> Interfaces up</span>
+        <strong>{fleet.interfacesUp === null ? "—" : fleet.interfacesUp}<small className="nms-ov-of"> / {fleet.interfaces ?? "—"}</small></strong>
+        <small>{fleet.monitoredInterfaces === null ? "" : `${fleet.monitoredInterfaces} monitored with traffic history`}</small>
+      </div>
+      {([
+        { key: "attention", label: "Needs attention", count: fleet.attention, Icon: AlertTriangle, hint: "down, alarming, stale or over a limit" },
+        { key: "performance", label: "Performance issues", count: fleet.performance, Icon: Activity, hint: "answering, but loss, latency, CPU, memory or heat over the limit" },
+        { key: "stale", label: "Stale data", count: fleet.stale, Icon: Clock3, hint: "not polled for three intervals" },
+      ] as const).map((t) => {
+        const active = healthFilter === t.key;
+        return <button type="button" key={t.key} className={`nms-widget nms-ov-state ${t.count ? (t.key === "attention" ? "tone-bad lit" : "tone-warn lit") : "tone-ok"} ${active ? "active" : ""}`} aria-pressed={active}
+          onClick={() => onHealthFilter?.(active ? "" : t.key)} title={t.hint}>
+          <span className="nms-ov-label"><t.Icon size={13} aria-hidden /> {t.label}</span>
+          <strong>{loading ? "—" : t.count}</strong>
+          <small>{active ? "Showing only these · click to clear" : t.hint}</small>
+        </button>;
+      })}
+    </div>}
 
     <div className="nms-ov-row">
       <section className="nms-widget nms-ov-traffic">

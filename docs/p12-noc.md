@@ -1,6 +1,6 @@
 # P12 — Network monitoring as a NOC platform
 
-Status: **audit done** (2026-11-25). **N1 built**; N2 next.
+Status: **audit done** (2026-11-25). **N1, N2 built**; N3 next.
 
 ## 1. What exists today (audit)
 
@@ -100,3 +100,19 @@ not reported by the device, stale), never as zero.
 - **Freshness**: devices and device details carry `stale` and `dataAgeSec`. Stale = enabled and not
   polled for three intervals plus a minute (or never). The device list shows STALE; the dashboard says
   how old the figures are and that they are the last known.
+
+## 6. N2 as built (2026-11-25): fleet overview and health table
+
+- **Overview, second row** (app/nms-overview.tsx): registered devices (answering / down), interfaces
+  up of present ones and how many keep traffic history (`totals` from `GET /api/nms/devices`), and three
+  clickable counts that filter the table: **needs attention** (down, alarming, stale or any figure over
+  its limit), **performance issues** (answering but loss, latency, CPU, memory or temperature over the
+  limit) and **stale data**. Every tile has a coloured top bar by status.
+- **Fleet health table** (app/nms-fleet.tsx, replaces the device list): state (with STALE), device
+  (type, vendor, model, address, alarm and maintenance badges, last error), site, response time, packet
+  loss, jitter, CPU and memory as bars, hottest temperature, ports up, uptime, last poll. Each figure is
+  coloured against the organization's alarm limits (green / amber near the limit / red over it); jitter
+  uses 30 and 100 ms as guides. Devices that do not answer show "—" for CPU, memory and temperature
+  instead of their last values. Every column sorts; figures that are missing always sort last.
+- **Filters**: search (also vendor), type, state, **vendor**, **site**, **health** (needs attention,
+  performance issues, stale), and "Clear filters". Rows open the device as before.

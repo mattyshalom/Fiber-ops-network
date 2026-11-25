@@ -17,6 +17,7 @@ import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
 import { DesktopAlertsToggle, LIVE_EVENT } from "@/app/nms-alert-watcher";
 import { TimeSeriesChart, UtilisationBar } from "@/app/nms-charts";
+import { DEFAULT_FLEET_LIMITS, FleetTable, needsAttention, performanceIssue, type FleetLimits } from "@/app/nms-fleet";
 
 /** Network monitoring (P7, docs/p7-nms.md): device states, busiest ports, interfaces by type, and graphs. */
 
@@ -26,7 +27,7 @@ type Device = {
   id: string; name: string; kind: Kind; vendor: string | null; model: string | null; managementIp: string; pingEnabled: boolean;
   snmpVersion: "V2C" | "V3" | null; snmpPort: number; snmpCredentialHint: string | null; pollIntervalSec: number; enabled: boolean;
   siteAssetId: string | null; parentId: string | null; state: DeviceState; stateSince: string; lastPolledAt: string | null;
-  lastSeenAt: string | null; lastRttMs: number | null; lastError: string | null; sysName: string | null; sysDescr: string | null;
+  lastSeenAt: string | null; lastRttMs: number | null; lastLossPct?: number | null; lastJitterMs?: number | null; lastError: string | null; sysName: string | null; sysDescr: string | null;
   uptimeSeconds: number | null; cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; sensors: Sensor[] | null; siteAsset: { id: string; code: string; name: string; type: string } | null;
   parent: { id: string; name: string; state: DeviceState } | null;
 };
@@ -87,7 +88,6 @@ function since(iso: string | null | undefined, now: number) {
   const seconds = Math.max(0, (now - new Date(iso).getTime()) / 1000);
   return seconds < 60 ? "just now" : `${formatDuration(seconds)} ago`;
 }
-const pct = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${Math.round(value)} %`);
 function speedLabel(mbps: number | null) {
   if (!mbps) return "—";
   return mbps >= 1000 ? `${mbps / 1000} Gb/s` : `${mbps} Mb/s`;
@@ -114,6 +114,11 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"" | Kind>("");
   const [stateFilter, setStateFilter] = useState<"" | DeviceState>("");
+  // Fleet filters (docs/p12-noc.md N2).
+  const [vendorFilter, setVendorFilter] = useState("");
+  const [siteFilter, setSiteFilter] = useState("");
+  const [healthFilter, setHealthFilter] = useState<"" | "attention" | "performance" | "stale">("");
+  const [totals, setTotals] = useState<{ interfaces: number; interfacesUp: number; monitoredInterfaces: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<null | "add" | "edit" | "import" | "settings">(null);
   const [detailKey, setDetailKey] = useState(0);
@@ -137,7 +142,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
 
   const load = useCallback(async () => {
     const [list, settings, active, maintenance] = await Promise.all([
-      api<{ summary: Record<DeviceState, number>; devices: ListedDevice[]; busiest: BusyPort[] }>("/api/nms/devices"),
+      api<{ summary: Record<DeviceState, number>; devices: ListedDevice[]; busiest: BusyPort[]; totals?: { interfaces: number; interfacesUp: number; monitoredInterfaces: number } }>("/api/nms/devices"),
       api<{ allowedNetworks: string[]; thresholds: Thresholds }>("/api/nms/settings"),
       api<ActiveAlarms>("/api/nms/alarms"),
       api<MaintenanceWindow[]>("/api/nms/maintenance"),
@@ -147,6 +152,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
     setThresholds(settings.thresholds);
     setDevices(list.devices);
     setSummary(list.summary);
+    setTotals(list.totals ?? null);
     setBusiest(list.busiest ?? []);
     setAllowedNetworks(settings.allowedNetworks);
     setUpdatedAt(Date.now());
@@ -191,11 +197,23 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
   }, [devices, windows]);
   const activeWindows = windows.filter((w) => w.status === "ACTIVE").length;
 
+  const fleetLimits: FleetLimits = thresholds ? { cpuAvgPct: thresholds.cpuAvgPct, memoryPct: thresholds.memoryPct, temperatureC: thresholds.temperatureC, lossPct: thresholds.lossPct ?? DEFAULT_FLEET_LIMITS.lossPct, latencyMs: thresholds.latencyMs ?? DEFAULT_FLEET_LIMITS.latencyMs } : DEFAULT_FLEET_LIMITS;
+  const vendors = useMemo(() => [...new Set(devices.map((d) => d.vendor).filter((v): v is string => !!v))].sort(), [devices]);
+  const siteNames = useMemo(() => [...new Map(devices.flatMap((d) => (d.siteAsset ? [[d.siteAsset.id, d.siteAsset.name] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1])), [devices]);
+  const fleet = useMemo(() => ({
+    performance: devices.filter((d) => performanceIssue(d, fleetLimits)).length,
+    stale: devices.filter((d) => d.stale).length,
+    attention: devices.filter((d) => needsAttention(d, fleetLimits, deviceAlarms.get(d.id)?.count ?? 0)).length,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [devices, thresholds, deviceAlarms]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return devices.filter((d) => (!kindFilter || d.kind === kindFilter) && (!stateFilter || d.state === stateFilter)
-      && (!q || d.name.toLowerCase().includes(q) || d.managementIp.includes(q) || (d.sysName ?? "").toLowerCase().includes(q) || (d.siteAsset?.name ?? "").toLowerCase().includes(q)));
-  }, [devices, query, kindFilter, stateFilter]);
+      && (!vendorFilter || d.vendor === vendorFilter) && (!siteFilter || d.siteAsset?.id === siteFilter)
+      && (!healthFilter || (healthFilter === "stale" ? !!d.stale : healthFilter === "performance" ? performanceIssue(d, fleetLimits) : needsAttention(d, fleetLimits, deviceAlarms.get(d.id)?.count ?? 0)))
+      && (!q || d.name.toLowerCase().includes(q) || d.managementIp.includes(q) || (d.sysName ?? "").toLowerCase().includes(q) || (d.siteAsset?.name ?? "").toLowerCase().includes(q) || (d.vendor ?? "").toLowerCase().includes(q)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [devices, query, kindFilter, stateFilter, vendorFilter, siteFilter, healthFilter, thresholds, deviceAlarms]);
   const selected = devices.find((d) => d.id === selectedId) ?? null;
   const refresh = () => { setLoading(true); load().catch((e) => setError(e instanceof Error ? e.message : "Unable to refresh.")).finally(() => setLoading(false)); setDetailKey((k) => k + 1); };
 
@@ -244,6 +262,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
     />}
 
     <NetworkOverview summary={summary} deviceCount={devices.length} loading={loading && !updatedAt} stateFilter={stateFilter} onStateFilter={setStateFilter}
+      fleet={{ devices: devices.length, interfaces: totals?.interfaces ?? null, interfacesUp: totals?.interfacesUp ?? null, monitoredInterfaces: totals?.monitoredInterfaces ?? null, ...fleet }}
+      healthFilter={healthFilter} onHealthFilter={(f) => { setHealthFilter(f); if (f) setStateFilter(""); }}
       alarms={alarms} busiest={busiest} refreshKey={updatedAt} onOpenPort={(deviceId, interfaceId) => openDevice(deviceId, interfaceId)}
       onShowBandwidth={() => setShowBandwidth(true)} onShowAvailability={() => setShowReport(true)} />
 
@@ -261,31 +281,29 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
           <option value="">All states</option>
           {STATES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
+        {vendors.length > 0 && <select className="select-input" value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)} aria-label="Vendor">
+          <option value="">All vendors</option>{vendors.map((v) => <option key={v} value={v}>{v}</option>)}</select>}
+        {siteNames.length > 0 && <select className="select-input" value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)} aria-label="Site">
+          <option value="">All sites</option>{siteNames.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
+        <select className="select-input" value={healthFilter} onChange={(e) => setHealthFilter(e.target.value as typeof healthFilter)} aria-label="Health">
+          <option value="">Any health</option><option value="attention">Needs attention</option><option value="performance">Performance issues</option><option value="stale">Stale data</option>
+        </select>
+        {(query || kindFilter || stateFilter || vendorFilter || siteFilter || healthFilter) && <button type="button" className="text-action" onClick={() => { setQuery(""); setKindFilter(""); setStateFilter(""); setVendorFilter(""); setSiteFilter(""); setHealthFilter(""); }}>Clear filters</button>}
         <span className="nms-count">{visible.length} of {devices.length}</span>
       </div>
       {loading && !updatedAt ? <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading devices…</div>
         : !devices.length ? <div className="ops-empty">No devices yet.{canManage ? " Add your routers, switches and OLTs, or import them from a CSV file." : ""}</div>
         : !visible.length ? <div className="ops-empty">No devices match these filters.</div>
-        : <div className="table-wrap"><table className="data-table nms-table">
-          <thead><tr><th>State</th><th>Device</th><th>Type</th><th>Address</th><th>Site</th><th className="num">Ports up</th><th className="num">Uptime</th><th className="num">CPU / RAM</th><th className="num">Response</th><th>Last checked</th></tr></thead>
-          <tbody>{visible.map((d) => <tr key={d.id} className={d.id === selectedId ? "selected" : ""} onClick={() => (d.id === selectedId ? setSelectedId(null) : openDevice(d.id))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (d.id === selectedId) setSelectedId(null); else openDevice(d.id); } }} aria-selected={d.id === selectedId}>
-            <td><StatePill state={d.state} detail={d.state !== "UNKNOWN" && d.state !== "PAUSED" ? since(d.stateSince, now).replace(" ago", "") : undefined} />{d.stale && <span className="nms-state-stale" title={d.lastPolledAt ? `Last polled ${since(d.lastPolledAt, now)}` : "Never polled"}>STALE</span>}</td>
-            <td><strong className="nms-name">{d.name}</strong>
+        : <FleetTable devices={visible} limits={fleetLimits} now={now} selectedId={selectedId}
+            onOpen={(id) => (id === selectedId ? setSelectedId(null) : openDevice(id))}
+            renderState={(d) => <StatePill state={d.state as DeviceState} detail={d.state !== "UNKNOWN" && d.state !== "PAUSED" ? since(d.stateSince, now).replace(" ago", "") : undefined} />}
+            renderBadges={(d) => <>
               {(deviceAlarms.get(d.id) || inMaintenance.has(d.id)) && <span className="nms-badges">
                 {deviceAlarms.get(d.id) && <span title={`${deviceAlarms.get(d.id)!.count} active alarm(s)`}><SeverityPill severity={deviceAlarms.get(d.id)!.severity} />{deviceAlarms.get(d.id)!.count > 1 ? <small> ×{deviceAlarms.get(d.id)!.count}</small> : null}</span>}
                 {inMaintenance.has(d.id) && <span className="nms-maint-badge"><Wrench size={10} aria-hidden /> Maintenance</span>}
               </span>}
-              {d.sysName && d.sysName !== d.name && <small className="nms-sub">{d.sysName}</small>}{d.lastError && d.state !== "UP" && <small className="nms-error">{d.lastError}</small>}</td>
-            <td>{KIND_LABEL[d.kind]}{d.vendor && <small className="nms-sub">{d.vendor}{d.model ? ` ${d.model}` : ""}</small>}</td>
-            <td className="nms-mono">{d.managementIp}</td>
-            <td>{d.siteAsset ? d.siteAsset.name : "—"}</td>
-            <td className="num">{d.interfaces.total ? `${d.interfaces.up} / ${d.interfaces.total}` : "—"}</td>
-            <td className="num">{d.state === "UP" || d.state === "DEGRADED" ? formatDuration(d.uptimeSeconds) : "—"}</td>
-            <td className="num">{(d.state === "UP" || d.state === "DEGRADED") && (d.cpuPct !== null || d.memoryPct !== null) ? `${pct(d.cpuPct)} / ${pct(d.memoryPct)}` : "—"}</td>
-            <td className="num">{d.lastRttMs !== null ? `${d.lastRttMs.toFixed(d.lastRttMs < 10 ? 1 : 0)} ms` : "—"}</td>
-            <td>{since(d.lastPolledAt, now)}</td>
-          </tr>)}</tbody>
-        </table></div>}
+              {(() => { const full = devices.find((x) => x.id === d.id); return full && full.lastError && full.state !== "UP" ? <small className="nms-error">{full.lastError}</small> : null; })()}
+            </>} />}
     </section>
 
     <div ref={detailRef} />

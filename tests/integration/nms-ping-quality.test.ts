@@ -56,4 +56,15 @@ describe("graphs and freshness", () => {
     expect(by.get(ids.idle)).toMatchObject({ stale: true });
     expect(by.get(ids.idle)!.dataAgeSec).toBeGreaterThanOrEqual(600);
   });
+
+  it("gives fleet totals: interfaces present, up and monitored (docs/p12-noc.md N2)", async () => {
+    await prisma.nmsInterface.createMany({ data: [
+      { organizationId: a.id, deviceId: ids.dev, ifIndex: 1, name: "ether1", adminStatus: "up", operStatus: "up", monitored: true },
+      { organizationId: a.id, deviceId: ids.dev, ifIndex: 2, name: "ether2", adminStatus: "up", operStatus: "down" },
+      { organizationId: a.id, deviceId: ids.dev, ifIndex: 3, name: "ether3", adminStatus: "up", operStatus: "notPresent" },
+    ] });
+    await signInAs(a.users.NOC_ENGINEER);
+    const r = await readJson<{ totals: { interfaces: number; interfacesUp: number; monitoredInterfaces: number } }>(await listDevices());
+    expect(r.body.totals).toEqual({ interfaces: 2, interfacesUp: 1, monitoredInterfaces: 1 });
+  });
 });

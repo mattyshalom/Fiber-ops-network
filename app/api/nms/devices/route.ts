@@ -15,9 +15,10 @@ import { prisma } from "@/lib/prisma";
 export async function GET() {
   const { session, response } = await requireNms("view");
   if (!session) return response;
-  const [devices, interfaceCounts, busiest] = await Promise.all([
+  const [devices, interfaceCounts, monitoredInterfaces, busiest] = await Promise.all([
     prisma.nmsDevice.findMany({ where: { organizationId: session.organizationId }, select: deviceSelect, orderBy: [{ kind: "asc" }, { name: "asc" }] }),
     prisma.nmsInterface.groupBy({ by: ["deviceId", "operStatus"], where: { organizationId: session.organizationId }, _count: { _all: true } }),
+    prisma.nmsInterface.count({ where: { organizationId: session.organizationId, monitored: true } }),
     // Physical ports carrying the most traffic relative to their speed, on devices that answer.
     prisma.$queryRaw<Array<{ id: string; deviceId: string; deviceName: string; name: string; alias: string | null; speedMbps: number; inBps: number | null; outBps: number | null; media: string; monitored: boolean; utilization: number }>>`
       SELECT i.id, i."deviceId", d.name AS "deviceName", i.name, i.alias, i."speedMbps", i."inBps", i."outBps",
@@ -40,8 +41,12 @@ export async function GET() {
   }
   const summary = { UP: 0, DEGRADED: 0, DOWN: 0, UNKNOWN: 0, PAUSED: 0 } as Record<string, number>;
   for (const device of devices) summary[device.state] += 1;
+  // Fleet totals for the overview (docs/p12-noc.md N2): physical ports present, up, and with traffic history.
+  let interfacesTotal = 0; let interfacesUp = 0;
+  for (const c of counts.values()) { interfacesTotal += c.total; interfacesUp += c.up; }
   return NextResponse.json({
     summary,
+    totals: { interfaces: interfacesTotal, interfacesUp, monitoredInterfaces },
     devices: devices.map((device) => ({ ...device, ...freshness(device), interfaces: counts.get(device.id) ?? { up: 0, total: 0 } })),
     busiest,
   });
