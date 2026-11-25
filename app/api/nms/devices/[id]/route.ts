@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
-import { checkDeviceReferences, deviceSelect, interfaceSelect, requireNms, uniqueViolationMessage, updateDeviceSchema, UUID } from "@/lib/nms/api";
+import { checkDeviceReferences, deviceSelect, interfaceSelect, requireNms, uniqueViolationMessage, updateDeviceSchema, UUID, freshness } from "@/lib/nms/api";
 import { credentialHint, encryptCredentials } from "@/lib/nms/credentials";
 import { loadNmsSettings, thresholdsFor } from "@/lib/nms/settings";
 import { prisma } from "@/lib/prisma";
@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: Context) {
   });
   if (!device) return notFound();
   const t = thresholdsFor(await loadNmsSettings(session.organizationId));
-  return NextResponse.json({ ...device, limits: { cpuAvgPct: t.cpuAvgPct, memoryPct: t.memoryPct, diskPct: t.diskPct, temperatureC: t.temperatureC, rxLowDbm: t.rxLowDbm, utilizationPct: t.utilizationPct } });
+  return NextResponse.json({ ...device, ...freshness(device), limits: { cpuAvgPct: t.cpuAvgPct, memoryPct: t.memoryPct, diskPct: t.diskPct, temperatureC: t.temperatureC, rxLowDbm: t.rxLowDbm, utilizationPct: t.utilizationPct, lossPct: t.lossPct, latencyMs: t.latencyMs } });
 }
 
 /** PATCH /api/nms/devices/:id — administrators. Omit `snmp` to keep the stored credentials; null removes SNMP. */

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, LoaderCircle, PauseCircle, XCircle } from "lucide-react";
-import { TimeSeriesChart } from "@/app/nms-charts";
+import { TimeSeriesChart, rangeLabel, rangeParam } from "@/app/nms-charts";
 import { ArcMeter, type DashboardLimits } from "@/app/nms-dashboard";
 import { formatRate } from "@/app/nms-bandwidth";
 import { PortCustomerPicker } from "@/app/nms-customers";
@@ -33,8 +33,7 @@ type Summary = {
   events: Array<{ at: string; kind: string; type: string; severity: string; title: string; detail: string | null }>;
 };
 
-const RANGES = [1, 6, 24, 168, 720, 8760];
-const rangeLabel = (h: number) => (h >= 8760 ? "1 year" : h >= 168 ? `${h / 24} days` : `${h} h`);
+const RANGES = [5 / 60, 15 / 60, 1, 6, 24, 168, 720, 8760];
 const MEDIA_LABEL: Record<string, string> = { OPTICAL: "Optical (fibre)", ELECTRICAL: "Electrical (copper)", VIRTUAL: "Virtual", UNKNOWN: "Not identified" };
 const SOURCE_LABEL: Record<string, string> = { TRANSCEIVER: "reported by the transceiver", IF_TYPE: "from the interface type", NAME: "from the port name" };
 const EVENT_LABEL: Record<string, string> = { INTERFACE_DOWN: "Port down", LOW_LIGHT: "Low light", HIGH_UTILIZATION: "High utilisation", INTERFACE_ERRORS: "Errors", HIGH_TEMPERATURE: "SFP hot", PON_LOS: "ONTs lost signal", PON_POWER: "ONTs lost power" };
@@ -77,7 +76,7 @@ export function InterfaceView({ device, item, hours, onHours, reloadKey, now, ca
     if (same && Date.now() - lastLoad.current.at < 60_000) return;
     lastLoad.current = { key, at: Date.now() };
     if (!same) setSummary(null);
-    fetch(`/api/nms/interfaces/${item.id}/summary?hours=${hours}`, { credentials: "include" })
+    fetch(`/api/nms/interfaces/${item.id}/summary?${rangeParam(hours)}`, { credentials: "include" })
       .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Unable to load the interface."); setSummary(d); setError(""); })
       .catch((e) => setError(e instanceof Error ? e.message : "Unable to load the interface."));
   }, [item.id, hours, item.monitored, reloadKey]);

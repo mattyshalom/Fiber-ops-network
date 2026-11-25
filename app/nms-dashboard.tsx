@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, CircleHelp, Minus, PauseCircle, XCircle } from "lucide-react";
-import { TimeSeriesChart } from "@/app/nms-charts";
+import { TimeSeriesChart, rangeLabel } from "@/app/nms-charts";
 
 /**
  * Device dashboard (Network monitoring → a device): arc meters for ratios
@@ -16,19 +16,22 @@ import { TimeSeriesChart } from "@/app/nms-charts";
  * text colours.
  */
 
-export type DashboardLimits = { cpuAvgPct: number; memoryPct: number; diskPct: number; temperatureC: number; rxLowDbm: number; utilizationPct: number };
+export type DashboardLimits = { cpuAvgPct: number; memoryPct: number; diskPct: number; temperatureC: number; rxLowDbm: number; utilizationPct: number; lossPct?: number; latencyMs?: number };
 type Sensor = { name: string; value: number; unit: string; verified: boolean };
 type Optics = { rxLoss: boolean; rxDbm: number | null };
 type Port = { id: string; name: string; alias: string | null; adminStatus: string; operStatus: string; media: string; mediaOverride: string | null; speedMbps: number | null; inBps: number | null; outBps: number | null; optics: Optics | null };
 export type DashboardDevice = {
   id: string; state: string; stateSince: string; pingEnabled: boolean; snmpVersion: string | null; lastRttMs: number | null; uptimeSeconds: number | null;
+  /** Last ping burst (docs/p12-noc.md N1); null when not measured. */
+  lastLossPct?: number | null; lastJitterMs?: number | null;
+  /** Not polled for three intervals: values below are the last known. */
+  stale?: boolean; dataAgeSec?: number | null; lastPolledAt?: string | null;
   cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; sensors: Sensor[] | null;
   interfaces: Port[]; limits?: DashboardLimits;
 };
 
 const DEFAULT_LIMITS: DashboardLimits = { cpuAvgPct: 85, memoryPct: 90, diskPct: 90, temperatureC: 75, rxLowDbm: -18, utilizationPct: 85 };
-const RANGES = [1, 6, 24, 48, 168, 720, 8760];
-const rangeLabel = (h: number) => (h >= 8760 ? "1 year" : h >= 168 ? `${h / 24} days` : `${h} h`);
+const RANGES = [5 / 60, 15 / 60, 1, 6, 24, 48, 168, 720, 8760];
 
 function duration(seconds: number | null) {
   if (seconds === null) return "—";
@@ -159,6 +162,9 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
     .map((i) => ({ i, u: (Math.max(i.inBps ?? 0, i.outBps ?? 0) / (i.speedMbps! * 1e6)) * 100 }))
     .sort((a, b) => b.u - a.u)[0] ?? null;
   const rtt = useSeries(device.id, device.pingEnabled ? "rttMs" : null, reloadKey);
+  const loss = useSeries(device.id, device.pingEnabled ? "lossPct" : null, reloadKey);
+  const jitter = useSeries(device.id, device.pingEnabled ? "jitterMs" : null, reloadKey);
+  const lossLimit = limits.lossPct ?? 10;
   const temp = useSeries(device.id, hottest ? "temperatureC" : null, reloadKey);
   const light = useSeries(device.id, lit[0] ? "rxDbm" : null, reloadKey, lit[0]?.id);
   const hasCpu = up && device.cpuPct !== null;
@@ -172,6 +178,9 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
         {RANGES.map((h) => <button type="button" key={h} className={`nms-chip ${hours === h ? "active" : ""}`} aria-pressed={hours === h} onClick={() => onHours(h)}>{rangeLabel(h)}</button>)}
       </div>
     </div>
+    {device.stale && <div className="nms-stale" role="status"><AlertTriangle size={14} aria-hidden /> {device.lastPolledAt
+      ? `No fresh data for ${duration(device.dataAgeSec ?? null)}: the poller has not reached this device since ${new Date(device.lastPolledAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}. Figures below are the last known.`
+      : "Not polled yet: there is no data for this device. Check that the poller is running."}</div>}
     <div className="nms-dash-grid">
       {hasCpu && <>
         <ArcMeter title="CPU utilisation" value={device.cpuPct!} limit={limits.cpuAvgPct} caption={device.cpuMaxPct !== null && device.cpuMaxPct - device.cpuPct! >= 15 ? `Busiest processor ${percent(device.cpuMaxPct)}` : undefined} />
@@ -194,6 +203,19 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
           status={busiest.u >= limits.utilizationPct ? { tone: "warn", label: `Over ${limits.utilizationPct} % full` } : null} />}
       </div>
 
+      {device.pingEnabled && <>
+        <div className="nms-dash-side nms-dash-tiles">
+          <StatTile label="Packet loss" value={device.lastLossPct === null || device.lastLossPct === undefined ? "—" : String(Math.round(device.lastLossPct))} unit="%" points={loss} format={(v) => `${v.toFixed(1)} %`}
+            note={device.lastLossPct === null || device.lastLossPct === undefined ? "Not measured yet" : "Share of pings lost, last poll"}
+            status={device.lastLossPct === null || device.lastLossPct === undefined ? null : device.lastLossPct >= lossLimit ? { tone: "bad", label: `At or over ${lossLimit} %` } : device.lastLossPct > 0 ? { tone: "warn", label: "Some loss" } : { tone: "ok", label: "No loss" }} />
+          <StatTile label="Jitter" value={device.lastJitterMs === null || device.lastJitterMs === undefined ? "—" : device.lastJitterMs.toFixed(device.lastJitterMs < 10 ? 1 : 0)} unit="ms" points={jitter} format={(v) => `${v.toFixed(1)} ms`}
+            note={device.lastJitterMs === null || device.lastJitterMs === undefined ? "Needs two replies in a burst" : "Variation between replies"} />
+        </div>
+        <section className="nms-widget nms-graph-widget"><TimeSeriesChart deviceId={device.id} title="Packet loss" eyebrow="PING" hours={hours} reloadKey={reloadKey} fixedMax={100} compact height={170}
+          limit={{ value: lossLimit, label: `Alarm at ${lossLimit} %` }} series={[{ key: "loss", label: "Packet loss", metric: "lossPct", tone: "a" }]} format={percent} /></section>
+        <section className="nms-widget nms-graph-widget"><TimeSeriesChart deviceId={device.id} title="Jitter" eyebrow="PING" hours={hours} reloadKey={reloadKey} compact height={170}
+          series={[{ key: "jitter", label: "Jitter", metric: "jitterMs", tone: "a" }]} format={(v) => `${v.toFixed(v < 10 ? 1 : 0)} ms`} /></section>
+      </>}
       {(hasDisk || device.pingEnabled || hottest || lit[0]) && <>
         {hasDisk ? <ArcMeter title="Storage" value={device.diskPct!} limit={limits.diskPct} caption="Flash / disk in use" /> : <div />}
         {device.pingEnabled ? <section className="nms-widget nms-graph-widget"><TimeSeriesChart deviceId={device.id} title="Response time" eyebrow="PING" hours={hours} reloadKey={reloadKey} compact height={170} percentileLine

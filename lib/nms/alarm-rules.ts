@@ -35,6 +35,11 @@ export const DEFAULT_THRESHOLDS = {
   /** Flash / disk in use. */
   diskPct: 90,
   diskClearPct: 85,
+  /** Ping bursts (docs/p12-noc.md N1): share of echoes lost, and average round-trip time. */
+  lossPct: 10,
+  lossClearPct: 2,
+  latencyMs: 150,
+  latencyClearMs: 100,
   /** Availability reports: devices and ports below this are highlighted (not an alarm). */
   availabilityTargetPct: 99.9,
   /** A reboot alarm clears itself after this long. */
@@ -53,6 +58,7 @@ export const thresholdsSchema = z.object({
   sfpTemperatureC: z.number().min(20).max(130), sfpTemperatureClearC: z.number().min(20).max(130),
   rxLowDbm: z.number().min(-40).max(5), rxLowClearDbm: z.number().min(-40).max(5),
   diskPct: pct, diskClearPct: pct,
+  lossPct: pct, lossClearPct: z.number().min(0).max(100), latencyMs: z.number().min(1).max(10_000), latencyClearMs: z.number().min(1).max(10_000),
   availabilityTargetPct: z.number().min(90).max(100),
   rebootClearMinutes: z.number().int().min(1).max(1440), flapWindowMinutes: z.number().int().min(0).max(1440),
 }).partial().strict();
@@ -62,7 +68,7 @@ export function resolveThresholds(overrides: unknown): Thresholds {
   return { ...DEFAULT_THRESHOLDS, ...(parsed.success ? parsed.data : {}) };
 }
 
-export type AlarmType = "DEVICE_DOWN" | "DEVICE_DEGRADED" | "DEVICE_REBOOTED" | "INTERFACE_DOWN" | "HIGH_UTILIZATION" | "INTERFACE_ERRORS" | "HIGH_CPU" | "HIGH_MEMORY" | "HIGH_TEMPERATURE" | "LOW_LIGHT" | "LOW_DISK" | "PON_LOS" | "PON_POWER";
+export type AlarmType = "DEVICE_DOWN" | "DEVICE_DEGRADED" | "DEVICE_REBOOTED" | "INTERFACE_DOWN" | "HIGH_UTILIZATION" | "INTERFACE_ERRORS" | "HIGH_CPU" | "HIGH_MEMORY" | "HIGH_TEMPERATURE" | "LOW_LIGHT" | "LOW_DISK" | "PON_LOS" | "PON_POWER" | "PACKET_LOSS" | "HIGH_LATENCY";
 export type Severity = "CRITICAL" | "MAJOR" | "MINOR" | "WARNING";
 export const SEVERITY_RANK: Record<Severity, number> = { CRITICAL: 0, MAJOR: 1, MINOR: 2, WARNING: 3 };
 
@@ -87,6 +93,8 @@ export type RuleInput = {
     temperature?: { name: string; value: number } | null;
     diskPct?: number | null;
     lastError: string | null;
+    /** This poll's ping burst, when ping ran (absent: not pinged). */
+    ping?: { received: number; lossPct: number; rttMs: number | null } | null;
   };
   interfaces: RuleInterface[];
   /** Keys of alarms open now (state not CLEARED). */
@@ -217,6 +225,22 @@ export function evaluateAlarms(input: RuleInput): RuleResult {
   } else {
     // No fresh SNMP data: keep sustained-condition timers as they were.
     for (const [key, since] of Object.entries(input.pending)) pending[key] = since;
+  }
+
+  // Packet loss and latency from the ping burst (docs/p12-noc.md N1). Only while some echoes come
+  // back: no replies at all is "device down" (or ICMP blocked), not loss on a working path.
+  const p = device.ping;
+  if (p && p.received > 0) {
+    evaluated.add("PACKET_LOSS"); evaluated.add("HIGH_LATENCY");
+    delete pending.PACKET_LOSS; delete pending.HIGH_LATENCY;
+    if (sustained("PACKET_LOSS", p.lossPct >= t.lossPct, p.lossPct > t.lossClearPct)) {
+      desired.push({ key: "PACKET_LOSS", type: "PACKET_LOSS", interfaceId: null, severity: p.lossPct >= 50 ? "MAJOR" : "MINOR", title: `Packet loss to ${device.name}`, detail: `${Math.round(p.lossPct)} % of pings lost (limit ${t.lossPct} %).` });
+    }
+    if (p.rttMs !== null && sustained("HIGH_LATENCY", p.rttMs >= t.latencyMs, p.rttMs >= t.latencyClearMs)) {
+      desired.push({ key: "HIGH_LATENCY", type: "HIGH_LATENCY", interfaceId: null, severity: "WARNING", title: `High latency to ${device.name}`, detail: `Response time ${Math.round(p.rttMs)} ms (limit ${t.latencyMs} ms).` });
+    }
+  } else {
+    for (const key of ["PACKET_LOSS", "HIGH_LATENCY"]) if (input.pending[key]) pending[key] = input.pending[key];
   }
 
   return { desired, evaluated, rebooted, pending };

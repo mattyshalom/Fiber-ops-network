@@ -1,0 +1,102 @@
+# P12 — Network monitoring as a NOC platform
+
+Status: **audit done** (2026-11-25). **N1 built**; N2 next.
+
+## 1. What exists today (audit)
+
+### Collection (scripts/nms-poller.ts → lib/nms/poller.ts)
+| Source | What is read | Stored as history (`NmsSample`, raw 48 h → `NmsSampleRollup` hourly 90 d, daily 2 y) |
+|---|---|---|
+| ICMP | **one** echo per poll: reachable yes/no, RTT | `rttMs` |
+| SNMP system / HOST-RESOURCES-MIB | sysName, sysDescr, uptime, CPU (average and busiest core), memory, disk | `cpuPct`, `memoryPct`, `diskPct` (cpuMax, uptime: latest only) |
+| Vendor sensors (MikroTik) | temperature, fan, voltage, PSU | `temperatureC` (hottest); others latest only |
+| IF-MIB | every interface: admin/oper status, speed, last change; traffic and error counters | monitored ports: `inBps`, `outBps`, `inErrorsPerMin`, `outErrorsPerMin` |
+| SFP DOM | rx/tx light, module temperature | `rxDbm`, `txDbm`, `sfpTemperatureC` |
+| OLT (Huawei, VSOL) | ONT status, light, last down cause | `NmsOnt`, `NmsOntEvent` |
+| Device state machine | UP / DEGRADED / DOWN (two failed polls) | `NmsAlarm` + `NmsAlarmEvent` (timeline), availability from outage intervals |
+
+Polling every device's own interval (default 60 s), 16 at once; live updates over server-sent events.
+
+### Screens (app/nms-*.tsx, about 3,400 lines)
+Overview tiles (state counts, alarms, availability this month), 24-hour network traffic, busiest-port
+meters; device list (search, type and state filters); device dashboard (CPU/memory/disk meters,
+sparklines, CPU, memory, response-time and temperature graphs, 1 h to 1 year); interface page
+(traffic, errors, light, 95th percentile); bandwidth (per port, network total, CSV); alarms
+(acknowledge, clear, notes, fibre impact, open incident); maintenance windows; alerts (e-mail,
+Telegram, rules); availability reports; customer usage; ONTs and matching; NOC wall. Light and dark
+theme throughout. Charts are the app's own SVG components (no chart library).
+
+## 2. Gaps against the request
+
+| Area | Gap | Kind |
+|---|---|---|
+| Performance | **No packet loss or jitter**: one echo per poll can only say up/down. | needs collection |
+| Performance | No device response-time comparison; no availability trend by day | new views on existing data |
+| Time ranges | Graphs start at 1 hour; **5 and 15 minutes** missing | API + UI |
+| Data integrity | No "stale" marking when a device has not been polled for several intervals; unavailable vs zero not always distinguished in lists | UI + API |
+| Overview | No monitored-interface count, no degraded-performance count, no fleet health table (CPU, memory, temperature, uptime, last poll across all devices) | new view |
+| Bandwidth | Top **devices** (not only ports), top inbound vs top outbound separately | new view on existing data |
+| Interfaces | No network-wide list of ports with errors or that changed state recently | new view |
+| Alerts | Events feed exists for the watcher only; no "recent events" history widget | new view |
+| Filters | Device list filters: name, type, state; **no vendor or location (site)** | UI |
+| Navigation | Device ↔ port ↔ alarm links exist; fleet widgets must link the same way | UI |
+| Scale | Overview recomputes bandwidth from samples; fine for tens of devices, needs care for hundreds | API |
+
+## 3. Grafana: assessment
+
+**Compatible with the data:** all history is in PostgreSQL (`NmsSample`, `NmsSampleRollup`), which
+Grafana reads natively. No change to the poller would be needed.
+
+**Against embedding it in FiberOps as the main dashboard:**
+1. **Multi-tenancy.** FiberOps is sold per organization (P11). Grafana would see every
+   organization's rows unless each query filters by organization and the filter cannot be changed by
+   the viewer; a dashboard variable is not a security boundary. Safe options (one Grafana org per
+   FiberOps organization, or row-level security in PostgreSQL) are sizeable work.
+2. **Sign-in.** Embedding needs anonymous access or an auth proxy tied to FiberOps sessions,
+   modules, roles and suspension. Anonymous embedding would expose the data to anyone with the URL.
+3. **Another service** to run, upgrade and secure at the PoP, with its own users.
+4. **Duplication.** Everything requested (time ranges, drill-down, comparisons, top-N, trends) can be
+   built on the existing APIs and charts, with FiberOps permissions, modules and live updates intact.
+
+**Where it does add value:** ad-hoc exploration by an engineer (custom queries, overlaying any
+metrics, very long ranges) for **one** organization — the operator's own network.
+
+**Decision (recommended):** build the NOC experience natively (N1–N4). Offer Grafana as an
+**optional operator add-on** (N5): a docker-compose profile, a read-only PostgreSQL role that can
+read only the monitoring tables through views filtered to one organization, provisioned dashboards
+(device health, interfaces, bandwidth, latency/loss, availability) with the requested time ranges,
+and an "Open in Grafana" link for the platform operator. Not embedded for customers' organizations.
+
+## 4. Plan (slices)
+
+| Slice | What | Data |
+|---|---|---|
+| **N1** | **Collection and integrity**: ping bursts (several echoes per poll) → packet loss and jitter stored as history; 5 and 15 minute ranges; freshness ("stale" after 3 missed polls) on devices and in APIs | new samples `lossPct`, `jitterMs` |
+| N2 | **NOC dashboard**: fleet overview (devices, online/offline/degraded, monitored interfaces, availability), fleet health table (CPU, memory, temperature, uptime, latency, loss, last poll; sortable, colour-coded, stale marked), filters by state, type, vendor, site; every row opens the device | existing |
+| N3 | **Performance and bandwidth analytics**: response-time and loss comparison across devices, availability trend by day, top devices and top ports by in / out, ports with errors, recent state changes, recent events feed | existing + N1 |
+| N4 | **Drill-down polish**: expand any graph full-screen, range picker shared across a page, alarm → device → port navigation everywhere, history links | — |
+| N5 | **Grafana add-on (optional)**: as in §3 | read-only views |
+
+Every number comes from collected data; missing values show as "—" with the reason (not polled yet,
+not reported by the device, stale), never as zero.
+
+## 5. N1 as built (2026-11-25)
+
+- **Ping bursts** (lib/nms/ping.ts): each poll sends `NMS_PING_COUNT` echoes (default 4, 1–10; 1 is the
+  old single echo), one second apart, using only count and timeout options so Windows, Linux and the
+  Alpine (busybox) image behave the same. From the replies: reachable, average round trip, **packet
+  loss** (echoes without a reply) and **jitter** (average change between consecutive replies).
+- Stored on the device (`lastLossPct`, `lastJitterMs`; migration `20261129090000_nms_ping_quality`) and
+  as history (`lossPct` every burst, including 100 %; `jitterMs` when two or more replies). Rolled up
+  hourly and daily like every other metric.
+- **Alarms** `PACKET_LOSS` (default 10 %, clears at 2 %; MAJOR from 50 %) and `HIGH_LATENCY` (default
+  150 ms, clears at 100 ms), after the usual hold time, only while some echoes come back (no replies is
+  "device down"). Limits under Monitoring → Settings; recoveries notified like the others.
+- **Device dashboard**: packet loss and jitter tiles with sparklines and status, and loss / jitter
+  graphs.
+- **5 and 15 minute ranges** on the device dashboard and interface page (`?minutes=` on the samples and
+  interface-summary APIs); raw samples in 10-second buckets for an hour or less, so each poll is its own
+  point.
+- **Freshness**: devices and device details carry `stale` and `dataAgeSec`. Stale = enabled and not
+  polled for three intervals plus a minute (or never). The device list shows STALE; the dashboard says
+  how old the figures are and that they are the last known.

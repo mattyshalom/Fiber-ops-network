@@ -102,6 +102,10 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
   if (pingResult?.ok && pingResult.rttMs !== null) {
     samples.push({ organizationId: device.organizationId, deviceId: device.id, metric: "rttMs", value: pingResult.rttMs, at: now });
   }
+  // Loss is recorded whenever a burst was sent, including 100 % (the history shows the outage);
+  // jitter only when at least two replies came back.
+  if (pingResult?.lossPct !== undefined) samples.push({ organizationId: device.organizationId, deviceId: device.id, metric: "lossPct", value: pingResult.lossPct, at: now });
+  if (pingResult?.jitterMs !== undefined && pingResult.jitterMs !== null) samples.push({ organizationId: device.organizationId, deviceId: device.id, metric: "jitterMs", value: pingResult.jitterMs, at: now });
   for (const metric of ["cpuPct", "memoryPct", "diskPct"] as const) {
     const value = reading?.[metric];
     if (value !== null && value !== undefined) samples.push({ organizationId: device.organizationId, deviceId: device.id, metric, value, at: now });
@@ -121,6 +125,8 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
         nextPollAt: new Date(now.getTime() + nextPollDelaySec(device.pollIntervalSec, decision.failureCount) * 1000),
         ...(answered ? { lastSeenAt: now } : {}),
         lastRttMs: pingResult?.ok ? pingResult.rttMs : null,
+        lastLossPct: pingResult?.lossPct ?? null,
+        lastJitterMs: pingResult?.jitterMs ?? null,
         lastError,
         ...(reading ? { sysName: reading.sysName, sysDescr: reading.sysDescr, sysObjectId: reading.sysObjectId, uptimeSeconds: reading.uptimeSeconds, cpuPct: reading.cpuPct, cpuMaxPct: reading.cpuMaxPct, memoryPct: reading.memoryPct, diskPct: reading.diskPct, sensors: (reading.sensors ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull } : {}),
       },
@@ -194,6 +200,7 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
       uptimeSeconds: reading?.uptimeSeconds ?? null, previousUptimeSeconds: device.uptimeSeconds,
       cpuPct: reading?.cpuPct ?? null, cpuMaxPct: reading?.cpuMaxPct ?? null, memoryPct: reading?.memoryPct ?? null,
       temperature: hot ? { name: hot.name, value: hot.value } : null, diskPct: reading?.diskPct ?? null, lastError,
+      ping: pingResult && pingResult.lossPct !== undefined ? { received: pingResult.received ?? (pingResult.ok ? 1 : 0), lossPct: pingResult.lossPct, rttMs: pingResult.rttMs } : null,
     },
     interfaces: fresh.map((i) => ({ ...i, media: i.mediaOverride ?? i.media, previousOperStatus: previousOper.get(i.id) ?? null, optics: reading ? (i.optics as { rxLoss: boolean; rxDbm: number | null; temperatureC: number | null } | null) : null })),
     openKeys: new Set(device.alarms.map((a) => alarmKey(a.type, a.interfaceId))),

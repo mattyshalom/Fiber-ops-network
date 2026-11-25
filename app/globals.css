@@ -2884,3 +2884,7 @@ div.bill-tile { cursor: default; }
 .acc-close.warn p { color: var(--status-warning-text); }
 .acc-h { margin: 10px 0 6px; color: var(--text-strong); font-size: 12px; }
 a.soft-button.disabled { pointer-events: none; opacity: .5; }
+
+/* P12 N1: stale data (docs/p12-noc.md) */
+.nms-stale { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--status-warning-text); border-radius: 8px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 10px; }
+.nms-state-stale { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 8.5px; font-weight: 700; }

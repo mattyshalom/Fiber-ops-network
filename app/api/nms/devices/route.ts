@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
-import { checkDeviceReferences, createDeviceSchema, deviceSelect, requireNms, uniqueViolationMessage } from "@/lib/nms/api";
+import { checkDeviceReferences, createDeviceSchema, deviceSelect, requireNms, uniqueViolationMessage, freshness } from "@/lib/nms/api";
 import { credentialHint, encryptCredentials } from "@/lib/nms/credentials";
 import { loadNmsSettings } from "@/lib/nms/settings";
 import { prisma } from "@/lib/prisma";
@@ -42,7 +42,7 @@ export async function GET() {
   for (const device of devices) summary[device.state] += 1;
   return NextResponse.json({
     summary,
-    devices: devices.map((device) => ({ ...device, interfaces: counts.get(device.id) ?? { up: 0, total: 0 } })),
+    devices: devices.map((device) => ({ ...device, ...freshness(device), interfaces: counts.get(device.id) ?? { up: 0, total: 0 } })),
     busiest,
   });
 }

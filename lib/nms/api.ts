@@ -28,11 +28,23 @@ export const deviceSelect = {
   id: true, name: true, kind: true, vendor: true, model: true, managementIp: true, pingEnabled: true,
   snmpVersion: true, snmpPort: true, snmpCredentialHint: true, pollIntervalSec: true, enabled: true,
   siteAssetId: true, parentId: true, state: true, stateSince: true, failureCount: true, lastPolledAt: true,
-  nextPollAt: true, lastSeenAt: true, lastRttMs: true, lastError: true, sysName: true, sysDescr: true,
+  nextPollAt: true, lastSeenAt: true, lastRttMs: true, lastLossPct: true, lastJitterMs: true, lastError: true, sysName: true, sysDescr: true,
   sysObjectId: true, uptimeSeconds: true, cpuPct: true, cpuMaxPct: true, memoryPct: true, diskPct: true, sensors: true, createdAt: true, updatedAt: true,
   siteAsset: { select: { id: true, code: true, name: true, type: true } },
   parent: { select: { id: true, name: true, state: true } },
 } as const;
+
+/**
+ * Is a device's data out of date (docs/p12-noc.md N1)? Enabled devices are stale when the poller has
+ * not polled them for three of their intervals (plus a minute's slack), or never. Paused (disabled)
+ * devices are not "stale": they are paused.
+ */
+export function freshness(d: { enabled: boolean; lastPolledAt: Date | null; pollIntervalSec: number }, now = Date.now()) {
+  if (!d.enabled) return { stale: false, dataAgeSec: d.lastPolledAt ? Math.round((now - d.lastPolledAt.getTime()) / 1000) : null };
+  if (!d.lastPolledAt) return { stale: true, dataAgeSec: null };
+  const age = (now - d.lastPolledAt.getTime()) / 1000;
+  return { stale: age > d.pollIntervalSec * 3 + 60, dataAgeSec: Math.round(age) };
+}
 
 export const interfaceSelect = {
   id: true, ifIndex: true, name: true, alias: true, ifType: true, media: true, mediaSource: true, mediaDetail: true, mediaOverride: true, speedMbps: true, adminStatus: true, operStatus: true,

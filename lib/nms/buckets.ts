@@ -12,7 +12,7 @@ export type TrafficSource = "RAW" | "HOUR" | "DAY";
 
 export function sourceFor(hours: number, from: Date, now = new Date()): { source: TrafficSource; bucketSeconds: number } {
   const ageHours = (now.getTime() - from.getTime()) / 3_600_000;
-  if (hours <= 48 && ageHours <= 48) return { source: "RAW", bucketSeconds: 300 };
+  if (hours <= 48 && ageHours <= 48) return { source: "RAW", bucketSeconds: hours <= 1 ? 60 : 300 };
   if (ageHours <= 90 * 24) return { source: "HOUR", bucketSeconds: 3600 };
   return { source: "DAY", bucketSeconds: 86_400 };
 }

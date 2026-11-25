@@ -30,7 +30,7 @@ type Device = {
   uptimeSeconds: number | null; cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; sensors: Sensor[] | null; siteAsset: { id: string; code: string; name: string; type: string } | null;
   parent: { id: string; name: string; state: DeviceState } | null;
 };
-type ListedDevice = Device & { interfaces: { up: number; total: number } };
+type ListedDevice = Device & { interfaces: { up: number; total: number }; stale?: boolean; dataAgeSec?: number | null };
 type Interface = {
   id: string; ifIndex: number; name: string; alias: string | null; speedMbps: number | null; adminStatus: string; operStatus: string;
   media: string; mediaSource: string | null; mediaDetail: string | null; mediaOverride: string | null;
@@ -269,7 +269,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
         : <div className="table-wrap"><table className="data-table nms-table">
           <thead><tr><th>State</th><th>Device</th><th>Type</th><th>Address</th><th>Site</th><th className="num">Ports up</th><th className="num">Uptime</th><th className="num">CPU / RAM</th><th className="num">Response</th><th>Last checked</th></tr></thead>
           <tbody>{visible.map((d) => <tr key={d.id} className={d.id === selectedId ? "selected" : ""} onClick={() => (d.id === selectedId ? setSelectedId(null) : openDevice(d.id))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (d.id === selectedId) setSelectedId(null); else openDevice(d.id); } }} aria-selected={d.id === selectedId}>
-            <td><StatePill state={d.state} detail={d.state !== "UNKNOWN" && d.state !== "PAUSED" ? since(d.stateSince, now).replace(" ago", "") : undefined} /></td>
+            <td><StatePill state={d.state} detail={d.state !== "UNKNOWN" && d.state !== "PAUSED" ? since(d.stateSince, now).replace(" ago", "") : undefined} />{d.stale && <span className="nms-state-stale" title={d.lastPolledAt ? `Last polled ${since(d.lastPolledAt, now)}` : "Never polled"}>STALE</span>}</td>
             <td><strong className="nms-name">{d.name}</strong>
               {(deviceAlarms.get(d.id) || inMaintenance.has(d.id)) && <span className="nms-badges">
                 {deviceAlarms.get(d.id) && <span title={`${deviceAlarms.get(d.id)!.count} active alarm(s)`}><SeverityPill severity={deviceAlarms.get(d.id)!.severity} />{deviceAlarms.get(d.id)!.count > 1 ? <small> ×{deviceAlarms.get(d.id)!.count}</small> : null}</span>}
@@ -700,7 +700,7 @@ function DiagnosisView({ diagnosis: d }: { diagnosis: Diagnosis }) {
   </div>;
 }
 
-type Thresholds = { holdSeconds: number; utilizationPct: number; errorsPerMin: number; cpuAvgPct: number; cpuCorePct: number; memoryPct: number; temperatureC: number; sfpTemperatureC: number; rxLowDbm: number; diskPct: number };
+type Thresholds = { holdSeconds: number; utilizationPct: number; errorsPerMin: number; cpuAvgPct: number; cpuCorePct: number; memoryPct: number; temperatureC: number; sfpTemperatureC: number; rxLowDbm: number; diskPct: number; lossPct: number; latencyMs: number };
 const LIMIT_FIELDS: Array<{ key: keyof Thresholds; label: string; unit: string; min: number; max: number }> = [
   { key: "utilizationPct", label: "Port utilisation", unit: "%", min: 1, max: 100 },
   { key: "cpuAvgPct", label: "CPU average", unit: "%", min: 1, max: 100 },
@@ -711,6 +711,8 @@ const LIMIT_FIELDS: Array<{ key: keyof Thresholds; label: string; unit: string; 
   { key: "sfpTemperatureC", label: "SFP temperature", unit: "°C", min: 20, max: 130 },
   { key: "rxLowDbm", label: "Low light on SFP, at or below", unit: "dBm", min: -40, max: 5 },
   { key: "diskPct", label: "Storage", unit: "%", min: 1, max: 100 },
+  { key: "lossPct", label: "Packet loss", unit: "%", min: 1, max: 100 },
+  { key: "latencyMs", label: "Response time", unit: "ms", min: 1, max: 10_000 },
 ];
 
 function SettingsForm({ initial, thresholds, onClose, onSaved }: { initial: string[]; thresholds: Thresholds | null; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -731,6 +733,8 @@ function SettingsForm({ initial, thresholds, onClose, onSaved }: { initial: stri
           sfpTemperatureC: limits.sfpTemperatureC, sfpTemperatureClearC: Math.max(20, limits.sfpTemperatureC - 5),
           rxLowDbm: limits.rxLowDbm, rxLowClearDbm: Math.min(5, limits.rxLowDbm + 1),
           diskPct: limits.diskPct, diskClearPct: Math.max(1, limits.diskPct - 5),
+          lossPct: limits.lossPct, lossClearPct: Math.max(0, Math.min(limits.lossPct - 1, limits.lossPct / 5)),
+          latencyMs: limits.latencyMs, latencyClearMs: Math.max(1, Math.round(limits.latencyMs * 0.66)),
         } } : {}),
       }) });
       await onSaved();

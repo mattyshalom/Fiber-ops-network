@@ -32,6 +32,11 @@ async function getJson<T>(path: string): Promise<T> {
   return data as T;
 }
 
+/** Query string for a range: 5 and 15 minutes go as minutes, the rest as whole hours (docs/p12-noc.md N1). */
+export const rangeParam = (hours: number) => (hours < 1 ? `minutes=${Math.round(hours * 60)}` : `hours=${hours}`);
+/** "5 min", "6 h", "7 days", "1 year". */
+export const rangeLabel = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : h >= 8760 ? "1 year" : h >= 168 ? `${h / 24} days` : `${h} h`);
+
 export function niceMax(value: number) {
   if (value <= 0) return 1;
   const exp = Math.pow(10, Math.floor(Math.log10(value)));
@@ -91,7 +96,7 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
   useEffect(() => {
     let cancelled = false;
     const metrics = metricsKey.split(",");
-    Promise.all(metrics.map((metric) => getJson<SeriesData>(`/api/nms/devices/${deviceId}/samples?metric=${metric}&hours=${hours}${interfaceId ? `&interfaceId=${interfaceId}` : ""}`)))
+    Promise.all(metrics.map((metric) => getJson<SeriesData>(`/api/nms/devices/${deviceId}/samples?metric=${metric}&${rangeParam(hours)}${interfaceId ? `&interfaceId=${interfaceId}` : ""}`)))
       .then((results) => { if (!cancelled) { setData(Object.fromEntries(metrics.map((m, i) => [m, results[i]]))); setError(""); } })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Unable to load the graph."); });
     return () => { cancelled = true; };

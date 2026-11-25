@@ -116,3 +116,27 @@ describe("thresholds", () => {
     expect(resolveThresholds(null)).toEqual(DEFAULT_THRESHOLDS);
   });
 });
+
+describe("packet loss and latency (docs/p12-noc.md N1)", () => {
+  const ping = (lossPct: number, rttMs: number | null = 5, received = 4 - Math.round(lossPct / 25)) => ({ received, lossPct, rttMs });
+  it("alarm after the hold time, only while some echoes come back", () => {
+    const first = evaluateAlarms(input({ device: { ping: ping(25) } }));
+    expect(types(first)).not.toContain("PACKET_LOSS");
+    expect(first.pending.PACKET_LOSS).toBe(now.toISOString());
+    const held = evaluateAlarms(input({ device: { ping: ping(25) }, pending: { PACKET_LOSS: minutesAgo(11) } }));
+    expect(held.desired.find((d) => d.type === "PACKET_LOSS")).toMatchObject({ severity: "MINOR", title: "Packet loss to core-1" });
+    expect(types(evaluateAlarms(input({ device: { ping: ping(75) }, pending: { PACKET_LOSS: minutesAgo(11) } })))).toContain("PACKET_LOSS");
+    // Nothing came back: that is "down", not loss; timers are kept, nothing new alarms.
+    const silent = evaluateAlarms(input({ device: { ping: ping(100, null, 0) }, pending: { PACKET_LOSS: minutesAgo(11) } }));
+    expect(types(silent)).not.toContain("PACKET_LOSS");
+    expect(silent.evaluated.has("PACKET_LOSS")).toBe(false);
+    expect(silent.pending.PACKET_LOSS).toBe(minutesAgo(11));
+  });
+
+  it("clears below the clear level, and latency alarms on the average round trip", () => {
+    expect(types(evaluateAlarms(input({ device: { ping: ping(0) }, openKeys: ["PACKET_LOSS"] })))).not.toContain("PACKET_LOSS");
+    expect(types(evaluateAlarms(input({ device: { ping: ping(5) }, openKeys: ["PACKET_LOSS"] })))).toContain("PACKET_LOSS"); // above 2 % clear level
+    expect(types(evaluateAlarms(input({ device: { ping: ping(0, 220) }, pending: { HIGH_LATENCY: minutesAgo(11) } })))).toContain("HIGH_LATENCY");
+    expect(types(evaluateAlarms(input({ device: { ping: ping(0, 90) }, openKeys: ["HIGH_LATENCY"] })))).not.toContain("HIGH_LATENCY");
+  });
+});

@@ -3,7 +3,7 @@ import { credentialHint, decryptCredentials, encryptCredentials, snmpCredentials
 import { parseDeviceCsv } from "@/lib/nms/import";
 import { classifyMedia } from "@/lib/nms/media";
 import { cidrContains, isAllowedAddress, parseCidr, parseIpv4 } from "@/lib/nms/net";
-import { parsePingOutput } from "@/lib/nms/ping";
+import { parsePingBurst, parsePingOutput } from "@/lib/nms/ping";
 import { nmsSettingsSchema, readNmsSettings } from "@/lib/nms/settings";
 import { asCounter, asText } from "@/lib/nms/snmp";
 import { counterRate, interfaceRates, nextDeviceState, nextPollDelaySec } from "@/lib/nms/state";
@@ -115,6 +115,17 @@ describe("ping output", () => {
     expect(parsePingOutput("64 bytes from 10.0.0.1: seq=0 ttl=64 time=1.205 ms")).toEqual({ ok: true, rttMs: 1.205 });
     expect(parsePingOutput("Reply from 10.0.0.1: bytes=32 time=3ms TTL=64")).toEqual({ ok: true, rttMs: 3 });
     expect(parsePingOutput("Reply from 10.0.0.1: bytes=32 time<1ms TTL=128")).toEqual({ ok: true, rttMs: 0.5 });
+  });
+
+  it("reads a burst: loss, average round trip and jitter (docs/p12-noc.md N1)", () => {
+    const linux = ["PING 10.0.0.1 (10.0.0.1) 56(84) bytes of data.",
+      "64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=10.0 ms", "64 bytes from 10.0.0.1: icmp_seq=2 ttl=64 time=14.0 ms",
+      "64 bytes from 10.0.0.1: icmp_seq=4 ttl=64 time=12.0 ms", "", "4 packets transmitted, 3 received, 25% packet loss, time 3004ms"].join("\n");
+    expect(parsePingBurst(linux, 4)).toEqual({ ok: true, rttMs: 12, sent: 4, received: 3, lossPct: 25, jitterMs: 3 });
+    const windows = ["Reply from 10.0.0.1: bytes=32 time<1ms TTL=64", "Request timed out.", "Reply from 10.0.0.254: Destination host unreachable.", "Reply from 10.0.0.1: bytes=32 time=2ms TTL=64"].join("\r\n");
+    expect(parsePingBurst(windows, 4)).toEqual({ ok: true, rttMs: 1.25, sent: 4, received: 2, lossPct: 50, jitterMs: 1.5 });
+    expect(parsePingBurst("Request timed out.", 4)).toEqual({ ok: false, rttMs: null, sent: 4, received: 0, lossPct: 100, jitterMs: null });
+    expect(parsePingBurst("64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=3 ms", 1)).toEqual({ ok: true, rttMs: 3, sent: 1, received: 1, lossPct: 0, jitterMs: null });
   });
 
   it("treats unreachable and timeouts as failures (Windows exits 0 for unreachable)", () => {

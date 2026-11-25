@@ -1280,6 +1280,9 @@ model NmsDevice {
   lastPolledAt       DateTime?
   lastSeenAt         DateTime?
   lastRttMs          Float?
+  /// From the last ping burst (docs/p12-noc.md N1): share of echoes lost, 0–100, and jitter in ms.
+  lastLossPct        Float?
+  lastJitterMs       Float?
   lastError          String?
   sysName            String?
   sysDescr           String?

@@ -7,12 +7,14 @@ import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
 
-const DEVICE_METRICS = ["rttMs", "cpuPct", "memoryPct", "diskPct", "temperatureC"] as const;
+const DEVICE_METRICS = ["rttMs", "lossPct", "jitterMs", "cpuPct", "memoryPct", "diskPct", "temperatureC"] as const;
 const PORT_METRICS = ["inBps", "outBps", "inErrorsPerMin", "outErrorsPerMin", "rxDbm", "txDbm", "sfpTemperatureC"] as const;
 const querySchema = z.object({
   metric: z.enum([...DEVICE_METRICS, ...PORT_METRICS]),
   interfaceId: z.string().regex(UUID).optional(),
   hours: z.coerce.number().int().min(1).max(24 * 366).default(24),
+  /** Short ranges (5 and 15 minutes, docs/p12-noc.md N1); wins over hours. */
+  minutes: z.coerce.number().int().min(5).max(1440).optional(),
 });
 
 /** At most this many points per series; samples are averaged into time buckets. */
@@ -38,7 +40,9 @@ export async function GET(request: Request, { params }: Context) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Device not found." }, { status: 404 });
   const parsed = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return NextResponse.json({ error: `Choose a metric (${[...DEVICE_METRICS, ...PORT_METRICS].join(", ")}) and 1 hour to 366 days.` }, { status: 400 });
-  const { metric, interfaceId, hours } = parsed.data;
+  const { metric, interfaceId, minutes } = parsed.data;
+  const rangeSeconds = minutes ? minutes * 60 : parsed.data.hours * 3600;
+  const hours = rangeSeconds / 3600;
   const deviceMetric = (DEVICE_METRICS as readonly string[]).includes(metric);
   if (!deviceMetric && !interfaceId) return NextResponse.json({ error: "Port graphs need an interfaceId." }, { status: 400 });
 
@@ -50,9 +54,10 @@ export async function GET(request: Request, { params }: Context) {
   }
 
   const source = rollupSource(hours);
-  const grainSeconds = source === "HOUR" ? 3600 : source === "DAY" ? 86_400 : 60;
-  const bucketSeconds = Math.max(grainSeconds, Math.ceil((hours * 3600) / MAX_POINTS / grainSeconds) * grainSeconds);
-  const since = new Date(Date.now() - hours * 3_600_000);
+  // Raw samples: 10-second buckets for an hour or less (each poll its own point), else minutes.
+  const grainSeconds = source === "HOUR" ? 3600 : source === "DAY" ? 86_400 : rangeSeconds <= 3600 ? 10 : 60;
+  const bucketSeconds = Math.max(grainSeconds, Math.ceil(rangeSeconds / MAX_POINTS / grainSeconds) * grainSeconds);
+  const since = new Date(Date.now() - rangeSeconds * 1000);
   const scope = interfaceId ? Prisma.sql`"interfaceId" = ${interfaceId}::uuid` : Prisma.sql`"interfaceId" IS NULL`;
 
   let points: Point[];
@@ -85,7 +90,7 @@ export async function GET(request: Request, { params }: Context) {
       WHERE "deviceId" = ${id}::uuid AND ${scope} AND "metric" = ${metric} AND "grain" = ${source} AND "at" >= ${since}`;
   }
   return NextResponse.json({
-    metric, interfaceId: interfaceId ?? null, hours, bucketSeconds, source,
+    metric, interfaceId: interfaceId ?? null, hours, minutes: minutes ?? null, bucketSeconds, source,
     stats: stats?.avg === null || stats?.avg === undefined ? null : stats,
     points: points.map((p) => ({ t: p.t, avg: p.avg, min: p.min, max: p.max })),
   });
