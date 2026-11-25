@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 next.
+Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a built).
 
 ## 1. Why
 
@@ -203,3 +203,19 @@ Each slice is tested with organizations that have different module sets on the s
 - **Sign-up page without network records**: no coverage figure; the customer is told staff will check
   the address, and the request is saved with coverage unknown.
 - **Forecasting screens** (health, OTDR faults, ROI) need `network` as well as `insights`.
+
+## 15. M4a as built (2026-11-25): role homes and the NOC wall
+
+- **Role homes** (`roleHome` in app/map-workspace.tsx): NOC engineer → NOC wall; Customer Support and
+  Accounts → Subscribers (Support falls back to Incidents); Engineer → Department portal (their jobs);
+  Planner, Field supervisor (and Engineer without incidents) → Network map; administrators → overview.
+  Each falls back to the overview when the module is off.
+- **Accounts menu**: overview, Subscribers, team chat, performance and audit history only.
+- **NOC wall** (menu "NOC wall", monitoring module; `GET /api/nms/wall`): counts (critical, major,
+  minor/warning, devices down, ONTs offline, weak light ≤ −27 dBm), alarm board (suppressed alarms left
+  out), devices not up, PON health per OLT port, busiest ports now (latest rate against port speed),
+  handover notes. Refreshes every 15 s; full-screen button; "Sound" beeps when a new critical alarm
+  appears (setting kept in the browser).
+- **Shift handover notes** (`NmsHandoverNote`, migration `20261128150000_nms_handover`;
+  `/api/nms/handover`): NOC engineers and administrators write, everyone with monitoring reads; audited.
+- **Still to do in M4**: display-only sign-in for a wall TV (M4b), support desk (M4c), accounts desk (M4d).

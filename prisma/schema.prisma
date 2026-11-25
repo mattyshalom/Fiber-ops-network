@@ -182,6 +182,7 @@ enum ConnectionSide {
 
 model Organization {
   nmsOnts                  NmsOnt[]
+  nmsHandoverNotes         NmsHandoverNote[]
   serviceRequests          ServiceRequest[]
   serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
@@ -303,6 +304,7 @@ model User {
   nmsAlarmsCleared          NmsAlarm[]                   @relation("NmsAlarmClearedBy")
   nmsAlarmEvents            NmsAlarmEvent[]
   nmsMaintenanceWindows     NmsMaintenanceWindow[]
+  nmsHandoverNotes          NmsHandoverNote[]            @relation("NmsHandoverAuthor")
 
   @@unique([email])
   @@unique([organizationId, email])
@@ -2326,4 +2328,17 @@ model NmsOntEvent {
 
   @@index([ontId, at])
   @@index([organizationId, at])
+}
+
+/// NOC shift handover notes, shown on the NOC wall (docs/p11-modules.md §8).
+model NmsHandoverNote {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  authorId       String?      @db.Uuid
+  body           String       @db.Text
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  author         User?        @relation("NmsHandoverAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
 }

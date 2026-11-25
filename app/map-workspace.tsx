@@ -7,7 +7,7 @@ import {
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
-import { Award, Building2, MessagesSquare, UserPlus, Wallet } from "lucide-react";
+import { Award, Building2, MessagesSquare, MonitorPlay, UserPlus, Wallet } from "lucide-react";
 import { BillingWorkspace } from "@/app/billing-workspace";
 import { RequestsWorkspace } from "@/app/requests-workspace";
 import { canViewRequests } from "@/lib/billing/request-roles";
@@ -36,6 +36,7 @@ import { FaultLocalizationWorkspace } from "@/app/fault-localization-panel";
 import { SalesForecastWorkspace } from "@/app/sales-forecast-panel";
 import { WebhooksWorkspace } from "@/app/webhooks-workspace";
 import { NmsWorkspace } from "@/app/nms-workspace";
+import { NocWall } from "@/app/noc-wall";
 import { NmsAlertWatcher } from "@/app/nms-alert-watcher";
 import { countAtRisk, HEALTH_LEVEL_LABELS, type PredictiveHealthFlags } from "@/lib/p5/map-overlay";
 import { ProjectCloseoutPanel } from "@/app/project-closeout-panel";
@@ -121,10 +122,23 @@ const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
   map: "network", projects: "network", connections: "network", records: "network", surveys: "network", pop: "network", closure: "network",
   inventory: "inventory",
   incidents: "incidents", sla: "incidents", reports: "incidents", portal: "incidents",
-  nms: "monitoring", billing: "subscribers", requests: "subscribers", chat: "chat", kpi: "kpi",
+  nms: "monitoring", wall: "monitoring", billing: "subscribers", requests: "subscribers", chat: "chat", kpi: "kpi",
   health: "insights", faults: "insights", roi: "insights", webhooks: "integrations",
 };
-type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform";
+/** Accounts staff see the money side only (docs/p11-modules.md §11). */
+const ACCOUNTS_WORKSPACES = new Set<string>(["overview", "billing", "chat", "kpi", "audit"]);
+
+/** Where each role lands after sign-in (docs/p11-modules.md §8), falling back to the overview. */
+function roleHome(role: string, modules: readonly string[]): Workspace {
+  const on = (m: string) => modules.includes(m);
+  if (role === "NOC_ENGINEER" && on("monitoring")) return "wall";
+  if ((role === "CUSTOMER_SUPPORT" || role === "ACCOUNTS") && on("subscribers")) return "billing";
+  if (role === "CUSTOMER_SUPPORT" && on("incidents")) return "incidents";
+  if (role === "ENGINEER" && on("incidents")) return "portal";
+  if ((role === "NETWORK_PLANNER" || role === "FIELD_SUPERVISOR" || role === "ENGINEER") && on("network")) return "map";
+  return "overview";
+}
+type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -154,15 +168,18 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const [showOtdrFaults, setShowOtdrFaults] = useState(true);
   const [mapFocus, setMapFocus] = useState<{ point: [number, number]; key: number } | null>(null);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
-  const [workspace, setWorkspace] = useState<Workspace>("overview");
+  // Each role lands on its own home (docs/p11-modules.md §8).
+  const [workspace, setWorkspace] = useState<Workspace>(() => roleHome(user.role, modules));
   // Modules switched on for this organization (docs/p11-modules.md): menus and screens follow them.
   const networkOn = modules.includes("network");
   const allowed = useCallback((w: Workspace) => {
     const key = WORKSPACE_MODULE[w];
+    // Accounts sees the money side only.
+    if (user.role === "ACCOUNTS" && !ACCOUNTS_WORKSPACES.has(w)) return false;
     // Forecasting works on network records, so it also needs the network module (docs/p11-modules.md §3).
     if (key === "insights" && !modules.includes("network")) return false;
     return !key || modules.includes(key);
-  }, [modules]);
+  }, [modules, user.role]);
   useEffect(() => { if (!allowed(workspace)) setWorkspace("overview"); }, [allowed, workspace]);
   const [assets, setAssets] = useState<NetworkAsset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -592,6 +609,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {allowed("chat") && chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
           {allowed("billing") && billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
           {allowed("requests") && requestsVisible && <button className={`nav-item ${workspace === "requests" ? "active" : ""}`} onClick={() => navigateWorkspace("requests")}><UserPlus size={17} /><span>Connection requests</span></button>}
+          {allowed("wall") && nmsEnabled && <button className={`nav-item ${workspace === "wall" ? "active" : ""}`} onClick={() => navigateWorkspace("wall")}><MonitorPlay size={17} /><span>NOC wall</span></button>}
           {allowed("nms") && nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
           {allowed("faults") && otdrEnabled && <button className={`nav-item ${workspace === "faults" ? "active" : ""}`} onClick={() => navigateWorkspace("faults")}><Zap size={17} /><span>Fault localization</span><span className="nav-shortcut">16</span></button>}
           {allowed("roi") && roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
@@ -618,6 +636,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
           workspace === "platform" && isPlatformAdmin(user.role) ? <PlatformConsole /> :
+          workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} /> :
           workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} /> :
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
