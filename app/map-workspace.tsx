@@ -46,7 +46,7 @@ import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
 import { CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
-import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole, isPlatformAdmin } from "@/lib/roles";
+import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
 
 type User = { id: string; name: string; email: string; role: string };
 type RegionOption = { id: string; name: string };
@@ -164,7 +164,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
+export function MapWorkspace({ user, organization = { name: "", sampleData: false }, platformOperator = false, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; organization?: { name: string; sampleData: boolean; logoUrl?: string | null }; platformOperator?: boolean; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -275,7 +275,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const canChangeAsset = (asset: NetworkAsset) => canManage || (canEditTopology(user.role) && asset.status === "PLANNED");
   const contextAsset = contextMenu ? assets.find((asset) => asset.id === contextMenu.id) ?? null : null;
   const legacyAssetCount = assets.filter((asset) => asset.properties.legacySource === "thinknet-tracker-backup-2026-10-21").length;
-  const dataLabel = legacyAssetCount === 0 ? "SYNTHETIC DATA" : legacyAssetCount === assets.length ? "LEGACY IMPORT" : "LEGACY + DEMO DATA";
+  const dataLabel = legacyAssetCount > 0 ? (legacyAssetCount === assets.length ? "LEGACY IMPORT" : "LEGACY + LIVE DATA") : organization.sampleData ? "INCLUDES SAMPLE DATA" : "LIVE DATA";
 
   const [nmsFocus, setNmsFocus] = useState<{ deviceId: string; interfaceId?: string | null; at: number } | null>(null);
   const openNmsDevice = useCallback((deviceId: string, interfaceId?: string | null) => {
@@ -581,8 +581,10 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           <button className="icon-button sidebar-toggle" aria-label="Toggle navigation" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={19} /></button>
           <a className="app-brand" href="#"><span className="app-brand-mark"><Cable size={18} /></span><strong>thinknet</strong><span>fiberops</span></a>
           <span className="topbar-divider" />
-          <span className="org-label">THINKNET LIMITED</span>
-          <span className="demo-tag" title="Synthetic demonstration data"><span /><b className="demo-tag-long">SYNTHETIC</b>DEMO</span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- private per-organization image */}
+          {organization.logoUrl && <img className="org-logo" src={organization.logoUrl} alt="" />}
+          <span className="org-label" title="Your organization">{organization.name.toUpperCase()}</span>
+          {organization.sampleData && <button type="button" className="demo-tag" title={isAdminRole(user.role) ? "This organization still holds the sample data it started with. Remove it under Staff management." : "This organization still holds sample data."} onClick={() => { if (isAdminRole(user.role)) setWorkspace("staff"); }}><span /><b className="demo-tag-long">SAMPLE</b>DATA</button>}
         </div>
         <div className="topbar-right">
           <span className="timezone-label">LAGOS · WGS84</span>
@@ -620,7 +622,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {allowed("roi") && roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
           {allowed("portal") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "portal" ? "active" : ""}`} onClick={() => navigateWorkspace("portal")}><HandHelping size={17} /><span>Department portal</span><span className="nav-shortcut">11</span></button>}
           {allowed("incidents") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "incidents" ? "active" : ""}`} onClick={() => navigateWorkspace("incidents")}><AlertTriangle size={17} /><span>Incidents & maintenance</span><span className="nav-shortcut">07</span></button>}
-          {isPlatformAdmin(user.role) && <button className={`nav-item ${workspace === "platform" ? "active" : ""}`} onClick={() => navigateWorkspace("platform")}><Building2 size={17} /><span>Platform console</span></button>}
+          {platformOperator && <button className={`nav-item ${workspace === "platform" ? "active" : ""}`} onClick={() => navigateWorkspace("platform")}><Building2 size={17} /><span>Platform console</span></button>}
           {allowed("staff") && isAdminRole(user.role) && <button className={`nav-item ${workspace === "staff" ? "active" : ""}`} onClick={() => navigateWorkspace("staff")}><Users size={17} /><span>Staff management</span></button>}
           {allowed("webhooks") && webhooksEnabled && isAdminRole(user.role) && <button className={`nav-item ${workspace === "webhooks" ? "active" : ""}`} onClick={() => navigateWorkspace("webhooks")}><Webhook size={17} /><span>Webhooks</span></button>}
           {allowed("sla") && canManage && <button className={`nav-item ${workspace === "sla" ? "active" : ""}`} onClick={() => navigateWorkspace("sla")}><Gauge size={17} /><span>Incident SLA targets</span><span className="nav-shortcut">09</span></button>}
@@ -640,11 +642,11 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {workspace === "overview" ? <OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /> :
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
-          workspace === "platform" && isPlatformAdmin(user.role) ? <PlatformConsole /> :
+          workspace === "platform" && platformOperator ? <PlatformConsole /> :
           workspace === "desk" && billingVisible && canOperateBilling(user.role) ? <SupportDesk canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canPay={canTakePayments(user.role)} canFinance={canManageFinance(user.role)} /> :
           workspace === "accounts" && billingVisible && canManageFinance(user.role) ? <AccountsDesk canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} /> :
           workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} canManage={canManageNms(user.role)} onOpenDevice={openNmsDevice} meId={user.id} /> :
-          workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} /> :
+          workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} sampleData={organization.sampleData} logoUrl={organization.logoUrl ?? null} /> :
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :

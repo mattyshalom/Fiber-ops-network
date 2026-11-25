@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Blocks, LoaderCircle, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, Blocks, Building2, ImageUp, LoaderCircle, ShieldCheck, Trash2, Users } from "lucide-react";
 import { MODULE_LABELS, MODULES } from "@/lib/module-keys";
 
 type StaffUser = {
@@ -41,7 +41,7 @@ function humanize(value: string) {
   return value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function StaffManagementWorkspace({ modules = MODULES }: { modules?: readonly string[] }) {
+export function StaffManagementWorkspace({ modules = MODULES, sampleData = false, logoUrl = null }: { modules?: readonly string[]; sampleData?: boolean; logoUrl?: string | null }) {
   const [data, setData] = useState<RoutingData | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [newStaff, setNewStaff] = useState(initialDraft);
@@ -185,6 +185,7 @@ export function StaffManagementWorkspace({ modules = MODULES }: { modules?: read
     </div>
     {error && <div className="error-banner incident-report-message" role="alert"><AlertTriangle size={15} />{error}</div>}
     {notice && <div className="incident-notice" role="status">{notice}</div>}
+    <OrganizationPanel sampleData={sampleData} logoUrl={logoUrl} onError={setError} />
     <section className="incident-routing-admin panel">
       <div className="incident-panel-title"><Blocks size={16} /><div><strong>Your plan</strong><span>Modules switched on for your organization. To add one, ask your FiberOps provider.</span></div></div>
       <ul className="plan-modules">{MODULES.filter((m) => m !== "core").map((m) => <li key={m} className={modules.includes(m) ? "on" : "off"}>{modules.includes(m) ? "✓" : "—"} {MODULE_LABELS[m]}</li>)}</ul>
@@ -234,4 +235,43 @@ export function StaffManagementWorkspace({ modules = MODULES }: { modules?: read
       })}</div>}
     </section>
   </div>;
+}
+
+/** Logo shown in the top bar, and removal of the sample data a new organization may start with. Changes reload the page so the top bar follows. */
+function OrganizationPanel({ sampleData, logoUrl, onError }: { sampleData: boolean; logoUrl: string | null; onError: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const send = async (url: string, init: RequestInit) => {
+    setBusy(true); onError("");
+    try {
+      const response = await fetch(url, init);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "That did not work.");
+      window.location.reload();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "That did not work.");
+      setBusy(false);
+    }
+  };
+  const upload = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 512 * 1024) { onError("The logo must be 512 KB or smaller."); return; }
+    const form = new FormData();
+    form.set("logo", file);
+    void send("/api/organization/logo", { method: "POST", body: form });
+  };
+  return <section className="incident-routing-admin panel">
+    <div className="incident-panel-title"><Building2 size={16} /><div><strong>Your organization</strong><span>Your logo appears in the top bar for everyone in your organization.</span></div></div>
+    <div className="org-logo-row">
+      {/* eslint-disable-next-line @next/next/no-img-element -- private per-organization image */}
+      <div className="org-logo-preview">{logoUrl ? <img src={logoUrl} alt="Organization logo" /> : <span>No logo</span>}</div>
+      <label className={`soft-button ${busy ? "disabled" : ""}`}><ImageUp size={14} /> {logoUrl ? "Replace logo" : "Upload logo"}
+        <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => upload(e.target.files?.[0])} /></label>
+      {logoUrl && <button type="button" className="text-action" disabled={busy} onClick={() => { if (window.confirm("Remove the logo?")) void send("/api/organization/logo", { method: "DELETE" }); }}>Remove</button>}
+      <span className="table-secondary">PNG, JPEG or WebP, up to 512 KB. A wide logo on a transparent background looks best.</span>
+    </div>
+    {sampleData && <div className="org-sample-row">
+      <p><strong>Sample data is loaded.</strong> Your organization started with a small labelled sample (SAMPLE-POP-01, its FDT and FATs, a sample store and three stock items) to show how the app works. Remove it once you start entering your own network.</p>
+      <button type="button" className="soft-button danger" disabled={busy} onClick={() => { if (window.confirm("Remove all sample data? Your own records are not touched.")) void send("/api/organization/sample-data", { method: "DELETE" }); }}><Trash2 size={14} /> Remove sample data</button>
+    </div>}
+  </section>;
 }

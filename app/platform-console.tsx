@@ -10,7 +10,7 @@ import { Building2, KeyRound, LoaderCircle, Pause, Play, Plus, X } from "lucide-
 
 type ModuleInfo = { key: string; label: string; serverOn: boolean };
 type Org = {
-  id: string; name: string; modules: string[]; modulesChangedAt: string | null; suspendedAt: string | null; suspendedReason: string | null; createdAt: string;
+  id: string; name: string; modules: string[]; modulesChangedAt: string | null; suspendedAt: string | null; suspendedReason: string | null; createdAt: string; sampleData?: boolean;
   admins: Array<{ email: string; name: string }>;
   counts: { users: number; devices: number; onts: number; subscribers: number; customers: number };
 };
@@ -49,7 +49,7 @@ export function PlatformConsole() {
     <div className="table-wrap"><table className="data-table">
       <thead><tr><th>Organization</th><th>Modules</th><th className="num">Staff</th><th className="num">Devices</th><th className="num">ONTs</th><th className="num">Subscribers</th><th className="num">Customers</th><th /></tr></thead>
       <tbody>{v.organizations.map((o) => <tr key={o.id} className={o.suspendedAt ? "muted" : ""}>
-        <td><strong>{o.name}</strong>{o.id === v.me && <small className="nms-sub">your organization</small>}
+        <td><strong>{o.name}</strong>{o.id === v.me && <small className="nms-sub">your organization</small>}{o.sampleData && <small className="nms-sub">sample data loaded</small>}
           {o.suspendedAt && <small className="nms-sub tone-bad-ink">Suspended {day(o.suspendedAt)}{o.suspendedReason ? ` · ${o.suspendedReason}` : ""}</small>}
           <small className="nms-sub">{o.admins.map((a) => a.email).join(", ") || "no administrator"} · since {day(o.createdAt)}</small></td>
         <td>{o.modules.filter((m) => m !== "core").map((m) => label(m)).join(" · ") || "Core only"}</td>
@@ -77,7 +77,7 @@ function ModulePicker({ modules, value, onChange }: { modules: ModuleInfo[]; val
 }
 
 function AddOrganization({ modules, onClose, onCreated }: { modules: ModuleInfo[]; onClose: () => void; onCreated: (c: { name: string; email: string; password: string }) => Promise<void> }) {
-  const [f, setF] = useState({ name: "", adminName: "", adminEmail: "", modules: ["core", "network", "inventory", "incidents"] });
+  const [f, setF] = useState({ name: "", adminName: "", adminEmail: "", modules: ["core", "network", "inventory", "incidents"], sampleData: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
@@ -96,6 +96,8 @@ function AddOrganization({ modules, onClose, onCreated }: { modules: ModuleInfo[
       <label><span className="field-label">Administrator&apos;s e-mail</span><input className="text-input" type="email" required value={f.adminEmail} onChange={(e) => setF({ ...f, adminEmail: e.target.value })} /></label>
     </div>
     <ModulePicker modules={modules} value={f.modules} onChange={(m) => setF({ ...f, modules: m })} />
+    <label className="platform-sample-option"><input type="checkbox" checked={f.sampleData} onChange={(e) => setF({ ...f, sampleData: e.target.checked })} />
+      <span><strong>Start with sample data</strong> A small labelled sample (a PoP with equipment, an FDT, three FATs, a store with three stock items) so they can see how the app works. Their administrator removes it in one click when they start on their own network. Leave unticked to start empty.</span></label>
     {error && <div className="form-error" role="alert">{error}</div>}
     <div className="bill-row"><button type="submit" className="primary-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" /> : <Plus size={13} aria-hidden />} Add organization</button></div>
   </form>;

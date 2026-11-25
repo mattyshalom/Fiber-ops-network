@@ -16,6 +16,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeAll(async () => {
   home = await createOrg("Platform home");
+  await prisma.organization.update({ where: { id: home.id }, data: { isPlatform: true } });
   const u = await prisma.user.create({ data: { organizationId: home.id, email: `operator-${home.tag}@it.invalid`, displayName: "Operator", role: "PLATFORM_ADMIN", passwordHash: "x" } });
   operator = { id: u.id, email: u.email, name: u.displayName, organizationId: home.id, role: "PLATFORM_ADMIN" as Role };
 });

@@ -200,6 +200,13 @@ model Organization {
   id                       String                    @id @default(uuid()) @db.Uuid
   name                     String
   settings                 Json                      @default("{}")
+  /// The platform's home organization. Only its PLATFORM_ADMIN users reach the platform console; organizations added later never do.
+  /// Set from the server only (npm run platform-admin -- --setup); never by the app, never for an ISP.
+  isPlatform               Boolean                   @default(false)
+  /// Organization logo (PNG, JPEG or WebP, max 512 KB), shown in the top bar. SVG is not accepted.
+  logo                     Bytes?
+  logoType                 String?
+  logoUpdatedAt            DateTime?
   /// Modules switched on for this organization (docs/p11-modules.md); the server's .env switches still apply.
   modules                  String[]                  @default(["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"])
   modulesChangedAt         DateTime?

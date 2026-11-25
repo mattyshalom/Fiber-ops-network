@@ -1,6 +1,9 @@
 import { getSession } from "@/lib/session";
 import { flags } from "@/lib/feature-flags";
 import { orgModules } from "@/lib/modules";
+import { prisma } from "@/lib/prisma";
+import { sampleDataOf } from "@/lib/sample-data";
+import { isPlatformOperator } from "@/lib/platform";
 import { MapWorkspace } from "@/app/map-workspace";
 import { Login } from "@/app/login";
 
@@ -9,13 +12,17 @@ export default async function Home() {
   if (!session) return <Login />;
   // Server switches AND this organization's modules (docs/p11-modules.md).
   const on = new Set(await orgModules(session.organizationId));
+  const org = await prisma.organization.findUnique({ where: { id: session.organizationId }, select: { name: true, settings: true, logoUpdatedAt: true } });
   const insights = on.has("insights");
   // Optional Grafana add-on (docs/p12-noc.md N5): a link for the platform operator only.
   const grafana = process.env.GRAFANA_URL?.trim() ?? "";
-  const grafanaUrl = session.role === "PLATFORM_ADMIN" && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
+  const platformOperator = await isPlatformOperator(session);
+  const grafanaUrl = platformOperator && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
   return <MapWorkspace
     user={{ id: session.id, name: session.name, email: session.email, role: session.role }}
     passwordSetByAdmin={session.passwordSetByAdmin}
+    platformOperator={platformOperator}
+    organization={{ name: org?.name ?? "", sampleData: !!sampleDataOf(org?.settings), logoUrl: org?.logoUpdatedAt ? `/api/organization/logo?v=${org.logoUpdatedAt.getTime()}` : null }}
     predictiveHealth={{ closures: insights && flags.p5DegradationJob, customers: insights && flags.p5SlaForecastJob }}
     otdrEnabled={insights && flags.p5OtdrParser}
     roiEnabled={insights && flags.p5RoiReports}

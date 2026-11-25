@@ -6,6 +6,7 @@ import { generatePassword } from "@/lib/billing/nt-hash";
 import { clearModuleCache, MODULE_LABELS, MODULES, type ModuleKey } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { isPlatformAdmin } from "@/lib/roles";
+import { loadSampleData, sampleDataOf } from "@/lib/sample-data";
 
 /**
  * Platform console (docs/p11-modules.md §7): the platform operator adds organizations, switches
@@ -15,8 +16,19 @@ import { isPlatformAdmin } from "@/lib/roles";
 export async function requirePlatform() {
   const { session, response } = await requireSession();
   if (response || !session) return { response: response! };
-  if (!isPlatformAdmin(session.role)) return { response: NextResponse.json({ error: "Only the platform operator can do this." }, { status: 403 }) };
+  if (!(await isPlatformOperator(session))) return { response: NextResponse.json({ error: "Only the platform operator can do this." }, { status: 403 }) };
   return { session };
+}
+
+/**
+ * The platform operator is a PLATFORM_ADMIN *in the platform owner's organization* (isPlatform).
+ * The role alone is not enough: an ISP's organization never reaches the console, even if one of
+ * its accounts somehow carried the role.
+ */
+export async function isPlatformOperator(session: { role: string; organizationId: string }) {
+  if (!isPlatformAdmin(session.role)) return false;
+  const org = await prisma.organization.findUnique({ where: { id: session.organizationId }, select: { isPlatform: true, suspendedAt: true } });
+  return !!org?.isPlatform && !org.suspendedAt;
 }
 
 export class PlatformError extends Error {
@@ -31,6 +43,8 @@ export const createOrgSchema = z.object({
   adminName: z.string().trim().min(2).max(120),
   adminEmail: z.email().trim().toLowerCase().max(200),
   modules: moduleList,
+  /** Start with a small, labelled sample network and stock the organization can remove later. */
+  sampleData: z.boolean().default(false),
 }).strict();
 
 export const updateOrgSchema = z.object({
@@ -45,7 +59,7 @@ const label = (keys: readonly string[]) => keys.filter((k) => k !== "core").map(
 /** Every organization with what any pricing would need to count. */
 export async function listOrganizations() {
   const [orgs, users, devices, onts, subs, customers] = await Promise.all([
-    prisma.organization.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, modules: true, modulesChangedAt: true, suspendedAt: true, suspendedReason: true, createdAt: true } }),
+    prisma.organization.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, modules: true, modulesChangedAt: true, suspendedAt: true, suspendedReason: true, createdAt: true, settings: true } }),
     prisma.user.groupBy({ by: ["organizationId"], where: { isActive: true }, _count: { _all: true } }),
     prisma.nmsDevice.groupBy({ by: ["organizationId"], _count: { _all: true } }),
     prisma.nmsOnt.groupBy({ by: ["organizationId"], _count: { _all: true } }),
@@ -55,8 +69,9 @@ export async function listOrganizations() {
   const count = (rows: Array<{ organizationId: string; _count: { _all: number } }>) => new Map(rows.map((r) => [r.organizationId, r._count._all]));
   const [u, d, o, s, c] = [count(users), count(devices), count(onts), count(subs), count(customers)];
   const admins = await prisma.user.findMany({ where: { role: { in: ["ORG_ADMIN", "PLATFORM_ADMIN"] }, isActive: true }, select: { organizationId: true, email: true, displayName: true }, orderBy: { createdAt: "asc" } });
-  return orgs.map((org) => ({
+  return orgs.map(({ settings, ...org }) => ({
     ...org,
+    sampleData: !!sampleDataOf(settings),
     modules: MODULES.filter((m) => m === "core" || org.modules.includes(m)),
     admins: admins.filter((a) => a.organizationId === org.id).map((a) => ({ email: a.email, name: a.displayName })),
     counts: { users: u.get(org.id) ?? 0, devices: d.get(org.id) ?? 0, onts: o.get(org.id) ?? 0, subscribers: s.get(org.id) ?? 0, customers: c.get(org.id) ?? 0 },
@@ -84,8 +99,12 @@ export async function createOrganization(actor: { id: string; organizationId: st
   const result = await prisma.$transaction(async (tx) => {
     const org = await tx.organization.create({ data: { name: input.name, modules: input.modules, modulesChangedAt: now } });
     const admin = await tx.user.create({ data: { organizationId: org.id, email: input.adminEmail, displayName: input.adminName, role: "ORG_ADMIN", passwordHash, passwordSetByAdmin: true, passwordChangedAt: now } });
+    if (input.sampleData) {
+      const sampleData = await loadSampleData(tx, org.id, admin.id);
+      await tx.organization.update({ where: { id: org.id }, data: { settings: { sampleData } } });
+    }
     await tx.auditEvent.create({ data: { organizationId: org.id, actorId: actor.id, action: "PLATFORM_ORGANIZATION_CREATED", entityType: "Organization", entityId: org.id,
-      details: { label: `Organization "${org.name}" added with ${label(input.modules)}; administrator ${input.adminEmail}`, modules: input.modules } } });
+      details: { label: `Organization "${org.name}" added with ${label(input.modules)}; administrator ${input.adminEmail}${input.sampleData ? "; with sample data" : "; empty"}`, modules: input.modules, sampleData: input.sampleData } } });
     return { org, admin };
   });
   return { id: result.org.id, name: result.org.name, admin: { id: result.admin.id, email: result.admin.email }, password };
@@ -96,6 +115,7 @@ export async function updateOrganization(actor: { id: string; organizationId: st
   const org = await prisma.organization.findUnique({ where: { id }, select: { id: true, name: true, modules: true, suspendedAt: true } });
   if (!org) throw new PlatformError("Organization not found.", 404);
   if (input.suspended && id === actor.organizationId) throw new PlatformError("You cannot suspend your own organization.", 409);
+  if (input.suspended && (await prisma.organization.findUnique({ where: { id }, select: { isPlatform: true } }))?.isPlatform) throw new PlatformError("The platform organization cannot be suspended.", 409);
   const now = new Date();
   const changes: Array<{ action: string; label: string; details: Record<string, unknown> }> = [];
   const data: Record<string, unknown> = {};

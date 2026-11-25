@@ -18,9 +18,11 @@ const adminRoles = ["PLATFORM_ADMIN", "ORG_ADMIN"] as const;
 const managedRoles = [...configurableRoles, ...adminRoles] as const;
 const e164Pattern = /^\+[1-9]\d{7,14}$/;
 
+// PLATFORM_ADMIN is never assignable from an organization: it is given on the server only (scripts/platform-admin.ts).
+const assignableRoles = [...configurableRoles, "ORG_ADMIN"] as const;
 const updateSchema = z.object({
   userId: z.uuid(),
-  role: z.enum(managedRoles),
+  role: z.enum(assignableRoles, { message: "That role cannot be given from staff management." }),
   regionIds: z.array(z.uuid()).max(500).optional(),
   popIds: z.array(z.uuid()).max(500).optional(),
   phoneNumber: z.union([z.literal(""), z.string().regex(e164Pattern, "Enter an E.164 phone number, for example +2348012345678.")]).optional(),
