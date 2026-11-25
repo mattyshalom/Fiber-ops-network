@@ -1,6 +1,6 @@
 # P12 — Network monitoring as a NOC platform
 
-Status: **audit done** (2026-11-25). **N1, N2 built**; N3 next.
+Status: **audit done** (2026-11-25). **N1–N3 built**; N4 next.
 
 ## 1. What exists today (audit)
 
@@ -116,3 +116,24 @@ not reported by the device, stale), never as zero.
   instead of their last values. Every column sorts; figures that are missing always sort last.
 - **Filters**: search (also vendor), type, state, **vendor**, **site**, **health** (needs attention,
   performance issues, stale), and "Clear filters". Rows open the device as before.
+
+## 7. N3 as built (2026-11-25): analytics
+
+"Analytics" in the Network monitoring header opens a panel (app/nms-analytics.tsx) fed by
+`GET /api/nms/analytics?hours=1|6|24|168|720` (lib/nms/analytics.ts). Raw samples up to 6 hours, hourly
+summaries up to 90 days, daily beyond; all grouping is done in the database. Refreshes every minute.
+- **Response time by device**: average round trip as a bar coloured against the latency limit, a tick
+  at the 95th percentile and a dashed line at the limit; average and 95th figures, loss and jitter.
+  Worst first; devices without replies in the range say so.
+- **Network availability, last 30 days**: one column per local day, devices weighted by monitored time,
+  planned maintenance excluded, target line; hover for outages, minutes down and the worst device;
+  click a day to open that device.
+- **Top inbound ports** and **top outbound ports** separately (average with peak, share of port speed),
+  and **top devices** by traffic over their monitored ports (inbound and outbound split).
+- **Ports with errors** (average and peak per minute, and now), **port state changes** (came up, went
+  down, disabled) and **recent events** (alarm timeline with who acknowledged or noted).
+- Every row opens the device, and port rows open the port.
+
+Also fixed: after reading an OLT, ONTs not seen were marked REMOVED by comparing their database-stamped
+`seenAt` with the app's clock; with the database clock slightly behind (Docker on Windows) ONTs just
+seen could be removed and "went offline" missed. The cut-off now comes from the database clock.

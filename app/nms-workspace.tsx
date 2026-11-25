@@ -17,6 +17,7 @@ import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
 import { DesktopAlertsToggle, LIVE_EVENT } from "@/app/nms-alert-watcher";
 import { TimeSeriesChart, UtilisationBar } from "@/app/nms-charts";
+import { AnalyticsPanel } from "@/app/nms-analytics";
 import { DEFAULT_FLEET_LIMITS, FleetTable, needsAttention, performanceIssue, type FleetLimits } from "@/app/nms-fleet";
 
 /** Network monitoring (P7, docs/p7-nms.md): device states, busiest ports, interfaces by type, and graphs. */
@@ -130,6 +131,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
   const [showAlerts, setShowAlerts] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showBandwidth, setShowBandwidth] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
   const [showCustomers, setShowCustomers] = useState(false);
   const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -228,6 +230,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
         <DesktopAlertsToggle />
         <button type="button" className="soft-button" onClick={() => setShowAlerts((v) => !v)} aria-expanded={showAlerts}><BellRing size={14} /> Alerts</button>
         <button type="button" className="soft-button" onClick={() => setShowReport((v) => !v)} aria-expanded={showReport}><BarChart3 size={14} /> Availability</button>
+        <button type="button" className="soft-button" onClick={() => setShowAnalytics((v) => !v)} aria-expanded={showAnalytics}><Activity size={14} /> Analytics</button>
         <button type="button" className="soft-button" onClick={() => setShowBandwidth((v) => !v)} aria-expanded={showBandwidth}><Gauge size={14} /> Bandwidth</button>
         <button type="button" className="soft-button" onClick={() => setShowCustomers((v) => !v)} aria-expanded={showCustomers}><UserRound size={14} /> Customers</button>
         <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>
@@ -248,6 +251,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus }: {
     {panel === "settings" && allowedNetworks && <SettingsForm initial={allowedNetworks} thresholds={thresholds} onClose={() => setPanel(null)} onSaved={async () => { setPanel(null); await load(); }} />}
     {showAlerts && <AlertsPanel canManage={canManage} onClose={() => setShowAlerts(false)} />}
     {showCustomers && <CustomersPanel canOperate={canOperate} onClose={() => setShowCustomers(false)} />}
+    {showAnalytics && <AnalyticsPanel limits={{ latencyMs: fleetLimits.latencyMs, lossPct: fleetLimits.lossPct }} onClose={() => setShowAnalytics(false)} onOpenDevice={(deviceId, interfaceId) => openDevice(deviceId, interfaceId ?? null)} />}
     {showBandwidth && <BandwidthPanel canOperate={canOperate} onClose={() => setShowBandwidth(false)} onOpenPort={(deviceId, interfaceId) => openDevice(deviceId, interfaceId)} />}
     {showReport && <AvailabilityPanel onClose={() => setShowReport(false)} onOpenDevice={(id) => { setSelectedId(id); setDetailKey((k) => k + 1); }} />}
     {showMaintenance && <MaintenancePanel windows={windows} devices={devices} sites={sites} canOperate={canOperate} onChanged={load} onClose={() => setShowMaintenance(false)} />}

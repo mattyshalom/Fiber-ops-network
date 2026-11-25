@@ -106,7 +106,9 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
     if (was === "ONLINE" && r.status === "OFFLINE") { wentOffline++; changes.push({ pon: r.pon, ont: r.ont, kind: "OFFLINE" }); }
     if (was === "OFFLINE" && r.status === "ONLINE") { cameOnline++; changes.push({ pon: r.pon, ont: r.ont, kind: "ONLINE" }); }
   }
-  const started = new Date();
+  // The database's clock, not the app's: seenAt below is stamped with the database's now(), and a
+  // database clock behind the app's (Docker on Windows) would mark ONTs just seen as REMOVED.
+  const [{ now: started }] = await prisma.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`;
   if (rows.length) {
     await prisma.$executeRaw`
       INSERT INTO "NmsOnt" (id, "organizationId", "deviceId", "ponIfIndex", "ontId", status, "statusSince", "lastDownCode", "lastDownCause", "seenAt", "createdAt", "updatedAt")
