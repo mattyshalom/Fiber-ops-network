@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a–M4c built).
+Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); **M4 built** (M4a–M4d, 2026-11-25).
 
 ## 1. Why
 
@@ -244,3 +244,23 @@ Display-only access for a TV is a **link**, not an account (`NmsWallDisplay`, mi
   with record payment / adjust / Paystack / contact / view as customer (same rights as Subscribers);
   their requests, opening the reply thread in place.
 - Nothing new is stored; it reads what Subscribers, tickets, monitoring and incidents already keep.
+
+## 18. M4d as built (2026-11-25): accounts desk
+
+Menu "Accounts desk" (subscribers module; Accounts and administrators) and the Accounts role's home.
+- **Takings** for a local day (default today; `GET /api/billing/accounts?day=`): total and by method, each
+  payment with customer, reference and who recorded it ("Paystack / automatic" when nobody did); the
+  day's refunds.
+- **Daily close** (`BillingDayClose`, migration `20261128210000_billing_day_close`;
+  `POST /api/billing/accounts/close`): confirms a day's totals by method, with a note (e.g. where the cash
+  was banked). Today or earlier; closing again replaces the earlier close. If payments for a closed day
+  change afterwards, the desk says so. Audited.
+- **Paystack**: the existing panel (status, unmatched payments to assign to a customer).
+- **Debtors by age**: customers whose service is in grace or suspended and who owe for it after their
+  wallet (same rule as the monthly report), by days since their paid period ended: 0–30, 31–60, 61–90,
+  90+.
+- **Export** (`GET /api/billing/accounts/export?from=&to=`, at most a year): every ledger entry as CSV
+  (entry, local date and time, account, customer, type, method, reference, amount in naira,
+  description) for Excel, QuickBooks, Sage and the like. Cells cannot start a spreadsheet formula.
+- **Customer wallet**: find a customer and record a payment, adjustment or **refund** (new "Refund…" on
+  every wallet for Accounts and administrators: money paid back leaves the wallet, kind REFUND).

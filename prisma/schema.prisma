@@ -184,6 +184,7 @@ model Organization {
   nmsOnts                  NmsOnt[]
   nmsHandoverNotes         NmsHandoverNote[]
   nmsWallDisplays          NmsWallDisplay[]
+  billingDayCloses         BillingDayClose[]
   serviceRequests          ServiceRequest[]
   serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
@@ -307,6 +308,7 @@ model User {
   nmsMaintenanceWindows     NmsMaintenanceWindow[]
   nmsHandoverNotes          NmsHandoverNote[]            @relation("NmsHandoverAuthor")
   nmsWallDisplays           NmsWallDisplay[]             @relation("NmsWallDisplayCreator")
+  billingDayCloses          BillingDayClose[]            @relation("BillingDayCloser")
 
   @@unique([email])
   @@unique([organizationId, email])
@@ -2360,4 +2362,22 @@ model NmsWallDisplay {
   createdBy      User?        @relation("NmsWallDisplayCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
+}
+
+/// Accounts desk daily close (docs/p11-modules.md §18): a day's takings checked and confirmed.
+model BillingDayClose {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  /// Local calendar day, YYYY-MM-DD.
+  day            String
+  /// Payments by method at the close: { METHOD: { count, kobo } } and the total.
+  totals         Json
+  totalKobo      Int
+  note           String?
+  closedById     String?      @db.Uuid
+  closedAt       DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  closedBy       User?        @relation("BillingDayCloser", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, day])
 }

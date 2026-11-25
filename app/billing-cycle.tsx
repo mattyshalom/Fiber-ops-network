@@ -120,7 +120,7 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
   const canPay = canOperate || money.pay;
   const canAdjust = canManage || money.finance;
   const [w, setW] = useState<Wallet | null>(null);
-  const [form, setForm] = useState<{ type: "payment" | "adjust"; amount: string; method: string; reference: string; note: string } | null>(null);
+  const [form, setForm] = useState<{ type: "payment" | "adjust" | "refund"; amount: string; method: string; reference: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -132,7 +132,9 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
     try {
       const r = form.type === "payment"
         ? await api<{ duplicate: boolean; balanceKobo: number; run: { mode: string; items: Item[] } | null }>(`/api/billing/customers/${customerId}/payments`, { method: "POST", body: JSON.stringify({ amountKobo, method: form.method, ...(form.reference.trim() ? { reference: form.reference.trim() } : {}), ...(form.note.trim() ? { note: form.note.trim() } : {}) }) })
-        : await api<{ balanceKobo: number; run: { mode: string; items: Item[] } | null; duplicate?: boolean }>(`/api/billing/customers/${customerId}/adjustments`, { method: "POST", body: JSON.stringify({ amountKobo, reason: form.note.trim() }) });
+        : await api<{ balanceKobo: number; run: { mode: string; items: Item[] } | null; duplicate?: boolean }>(`/api/billing/customers/${customerId}/adjustments`, { method: "POST", body: JSON.stringify(form.type === "refund"
+          ? { amountKobo: -Math.abs(amountKobo), reason: form.note.trim(), kind: "REFUND" } // money paid back to the customer leaves the wallet
+          : { amountKobo, reason: form.note.trim() }) });
       const done = r.run?.items.filter((i) => i.applied).map((i) => `${STEP[i.step] ?? i.step}: ${i.plan}`) ?? [];
       setNotice(r.duplicate ? "That reference was already recorded; nothing changed." : `Recorded. Balance ${naira(r.balanceKobo)}.${r.run?.mode === "DRY_RUN" ? " Billing is in dry run, so nothing was renewed." : done.length ? ` ${done.join("; ")}.` : ""}`);
       setForm(null); await Promise.all([load(), onChanged()]);
@@ -143,19 +145,20 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
     <div className="bill-wallet-head"><div><span className="field-label">Wallet</span><strong className={w.balanceKobo < 0 ? "tone-bad-ink" : ""}>{naira(w.balanceKobo)}</strong></div>
       {canPay && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
       {canAdjust && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
+      {canAdjust && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "refund", amount: "", method: "", reference: "", note: "" })}>Refund…</button>}
       <button type="button" className="text-action" onClick={() => { void api<{ url: string }>(`/api/billing/customers/${customerId}/preview`, { method: "POST" }).then((r) => window.open(r.url, "_blank", "noopener")).catch((e) => setError(e instanceof Error ? e.message : "Unable to open the preview.")); }} title="Open this customer's page as they see it (read-only, 1 hour)">View as customer</button>
       {!w.customer.email && <small className="nms-sub">No e-mail address: reminders and Paystack need one.</small>}
     </div>
     <PaystackForCustomer customerId={customerId} wallet={w} canOperate={canPay} onChanged={load} />
     <ContactForCustomer wallet={w} canOperate={canOperate} onChanged={load} />
     {form && <form className="bill-change" onSubmit={(e) => void submit(e)}>
-      <strong>{form.type === "payment" ? "Payment received" : "Credit (+) or debit (−)"}</strong>
-      <input className="text-input" type="number" step="0.01" placeholder="Amount (₦)" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} aria-label="Amount in naira" />
+      <strong>{form.type === "payment" ? "Payment received" : form.type === "refund" ? "Money paid back to the customer" : "Credit (+) or debit (−)"}</strong>
+      <input className="text-input" type="number" step="0.01" min={form.type === "refund" ? "0.01" : undefined} placeholder="Amount (₦)" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} aria-label="Amount in naira" />
       {form.type === "payment" && <>
         <select className="select-input" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })} aria-label="How it was paid"><option value="TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="POS">POS</option><option value="OTHER">Other</option></select>
         <input className="text-input" placeholder="Reference (teller, receipt no.)" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
       </>}
-      <input className="text-input" placeholder={form.type === "payment" ? "Note (optional)" : "Reason (kept on the statement)"} required={form.type === "adjust"} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+      <input className="text-input" placeholder={form.type === "payment" ? "Note (optional)" : "Reason (kept on the statement)"} required={form.type !== "payment"} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
       <button type="submit" className="primary-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
       <button type="button" className="text-action" onClick={() => setForm(null)}>Cancel</button>
     </form>}
@@ -176,7 +179,7 @@ type PaystackView = { configured: boolean; mode: "TEST" | "LIVE" | null; keyHint
 type PaystackPayment = { reference: string; amountKobo: number; status: string; channel: string | null; source: string; paidAt: string | null; detail: string | null; payerEmail: string | null; createdAt: string; customer: { id: string; accountRef: string; name: string } | null };
 
 /** Paystack set-up (administrators) and payments needing attention (Billing cycle tab). */
-function PaystackPanel({ canManage }: { canManage: boolean }) {
+export function PaystackPanel({ canManage }: { canManage: boolean }) {
   const [s, setS] = useState<PaystackView | null>(null);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
