@@ -50,7 +50,7 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
     where: { id: deviceId },
     include: {
       organization: { select: { settings: true } },
-      interfaces: { select: { id: true, ifIndex: true, monitored: true, counters: true, operStatus: true } },
+      interfaces: { select: { id: true, ifIndex: true, name: true, alias: true, monitored: true, counters: true, operStatus: true } },
       alarms: { where: { state: { not: "CLEARED" } }, select: { type: true, interfaceId: true } },
     },
   });
@@ -144,14 +144,17 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
       const lastChangeAt = item.lastChange !== null && reading.uptimeTicks !== null && item.lastChange <= reading.uptimeTicks
         ? new Date(now.getTime() - (reading.uptimeTicks - item.lastChange) * 10)
         : null;
-      const medium = classifyMedia({ ifType: item.ifType, name: item.name, mauTypeOid: item.mauTypeOid });
+      // Without this poll's ifXTable answer keep the known name and alias (no flip to ifDescr, no wiped descriptions).
+      const keep = !!existing && item.fromIfX === false;
+      const portName = keep ? existing!.name : item.name;
+      const medium = classifyMedia({ ifType: item.ifType, name: portName, mauTypeOid: item.mauTypeOid });
       const optics = opticsByIfIndex.get(item.ifIndex) ?? null;
       const data = {
         media: medium.media,
         mediaSource: medium.source,
         mediaDetail: medium.detail,
-        name: item.name,
-        alias: item.alias,
+        name: portName,
+        alias: keep ? existing!.alias : item.alias,
         ifType: item.ifType,
         speedMbps: item.speedMbps,
         adminStatus: ifStatusName(item.adminStatus),

@@ -192,3 +192,17 @@ in `.env`, then `docker compose --profile grafana up -d`. Open Grafana through a
 Verified on the test database with Grafana 11.3.0: data source connects as the restricted role, the three
 dashboards load, unauthenticated requests are refused, and all 44 dashboard queries run (also through
 Grafana's own query API).
+
+## 10. Fixes after first use (2026-11-25)
+
+- **NOC wall layout**: fixed regions instead of a free 3-column flow — alarm board (two thirds, left);
+  devices not up and shift handover (right); PON health and busiest ports along the bottom. Rows share a
+  height, long lists scroll inside their panel, panel headings carry counts, and in full screen and on TV
+  links the wall fits exactly one screen. "Wall displays" moved into a closed "Manage wall displays"
+  section. Checked by screenshots at 1920×1080 and 1366×768.
+- **Implausible port speeds**: some OLTs report port speeds of a few bits per second (VSOL GPON0/1 as
+  5 b/s), which made utilisation billions of percent and raised a false HIGH_UTILIZATION alarm. Speeds
+  under 1 Mb/s are now treated as unknown (`plausibleSpeed` in lib/nms/snmp.ts).
+- **Port names flipping**: when a busy OLT did not answer the ifXTable walk, every port was renamed to its
+  long ifDescr ("Huawei-MA5800-…-GPON_UNI 0/3/2") and port descriptions were wiped for that poll. The
+  poller now keeps the known name and description when ifXTable did not answer.

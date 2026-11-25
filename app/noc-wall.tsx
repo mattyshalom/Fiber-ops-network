@@ -126,9 +126,12 @@ export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", 
         <div className={`noc-tile ${w.onts.offline ? "warn" : "ok"}`}><span>ONTs offline</span><strong>{w.onts.offline}<small> / {w.onts.online + w.onts.offline}</small></strong></div>
         <div className={`noc-tile ${w.onts.weak ? "warn" : "ok"}`}><span>Weak light</span><strong>{w.onts.weak}</strong></div>
       </section>
+      {/* Fixed NOC layout: alarm board large on the left; devices not up and handover on the right;
+          PON health and busiest ports along the bottom. Rows share a height; long lists scroll inside. */}
       <div className="noc-wall-grid">
-        <section className="noc-panel noc-alarms" aria-label="Alarm board">
-          <h2><BellRing size={15} aria-hidden /> Alarms</h2>
+        <section className="noc-panel noc-a-alarms" aria-label="Alarm board">
+          <h2><BellRing size={15} aria-hidden /> Alarms <span className={`noc-count ${w.alarms.length ? "bad" : "ok"}`}>{w.alarms.length}</span></h2>
+          <div className="noc-panel-body">
           {!w.alarms.length ? <p className="noc-wall-empty ok">No active alarms.</p> : <ul>
             {w.alarms.map((a) => <li key={a.id} className={`sev-${a.severity.toLowerCase()} ${clickable(a.deviceId) ?? ""}`} onClick={open(a.deviceId, a.interfaceId)}>
               <span className="noc-sev">{a.severity}</span>
@@ -136,34 +139,43 @@ export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", 
               <span className="noc-age">{age(a.openedAt, now)}</span>
             </li>)}
           </ul>}
+          </div>
         </section>
-        <section className="noc-panel" aria-label="Devices not up">
-          <h2>Devices not up</h2>
+        <section className="noc-panel noc-a-notup" aria-label="Devices not up">
+          <h2>Devices not up <span className={`noc-count ${w.notUp.length ? "bad" : "ok"}`}>{w.notUp.length}</span></h2>
+          <div className="noc-panel-body">
           {!w.notUp.length ? <p className="noc-wall-empty ok">All {total} devices are up.</p> : <ul>
             {w.notUp.map((d) => <li key={d.id} className={`${d.state === "DOWN" ? "sev-critical" : "sev-minor"} ${clickable(d.id) ?? ""}`} onClick={open(d.id)}>
               <span className="noc-sev">{d.state}</span><div><strong>{d.name}</strong><small>{d.kind}{d.error ? ` · ${d.error}` : ""}</small></div><span className="noc-age">{age(d.since, now)}</span>
             </li>)}
           </ul>}
+          </div>
         </section>
-        <section className="noc-panel" aria-label="PON health">
-          <h2>PON health</h2>
+        <section className="noc-panel noc-a-pon" aria-label="PON health">
+          <h2>PON health <span className={`noc-count ${w.onts.offline ? "warn" : "ok"}`}>{w.pons.length} port{w.pons.length === 1 ? "" : "s"}</span></h2>
+          <div className="noc-panel-body">
           {!w.pons.length ? <p className="noc-wall-empty">No ONTs read yet.</p> : <table className="noc-table"><thead><tr><th>OLT · PON</th><th className="num">Online</th><th className="num">Offline</th><th className="num">Weak</th></tr></thead>
             <tbody>{w.pons.map((p) => <tr key={`${p.olt}-${p.pon}`} className={p.offline ? "bad" : p.weak ? "warn" : ""}><td>{p.olt} · {p.pon}</td><td className="num">{p.online}</td><td className="num">{p.offline}</td><td className="num">{p.weak}</td></tr>)}</tbody></table>}
+          </div>
         </section>
-        <section className="noc-panel" aria-label="Busiest ports">
+        <section className="noc-panel noc-a-busy" aria-label="Busiest ports">
           <h2>Busiest ports now</h2>
+          <div className="noc-panel-body">
           {!w.busiest.length ? <p className="noc-wall-empty">No monitored ports with traffic yet.</p> : <ul className="noc-bars">
             {w.busiest.map((p) => <li key={p.id} className={clickable(p.deviceId)} onClick={open(p.deviceId, p.id)}><div><strong>{p.device} · {p.name}</strong><small>↓ {mbps(p.inBps)} · ↑ {mbps(p.outBps)} of {p.speedMbps >= 1000 ? `${p.speedMbps / 1000} G` : `${p.speedMbps} M`}</small></div>
               <span className="noc-bar" aria-hidden><span style={{ width: `${Math.min(100, p.pct)}%` }} className={p.pct >= 80 ? "bad" : p.pct >= 60 ? "warn" : ""} /></span><span className="noc-age">{p.pct}%</span></li>)}
           </ul>}
+          </div>
         </section>
-        <section className="noc-panel noc-notes" aria-label="Shift handover">
+        <section className="noc-panel noc-notes noc-a-notes" aria-label="Shift handover">
           <h2><NotebookPen size={15} aria-hidden /> Shift handover</h2>
           {canNote && <form onSubmit={(e) => void addNote(e)} className="noc-note-form"><input className="text-input" placeholder="Note for the next shift…" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} /><button type="submit" className="primary-button" disabled={saving || note.trim().length < 3}>Add</button></form>}
+          <div className="noc-panel-body">
           {!w.notes.length ? <p className="noc-wall-empty">No notes yet.</p> : <ul>{w.notes.map((n) => <li key={n.id}><div><strong>{n.body}</strong><small>{n.by ?? "—"} · {new Date(n.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div></li>)}</ul>}
+          </div>
         </section>
       </div>
-      {canManage && !display && !full && <WallDisplays />}
+      {canManage && !display && !full && <details className="noc-manage"><summary>Manage wall displays (TV links)</summary><WallDisplays /></details>}
     </>}
   </div>;
 }

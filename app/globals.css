@@ -2803,14 +2803,29 @@ div.bill-tile { cursor: default; }
 .noc-tile.ok { border-left-color: var(--status-success-text); }
 .noc-tile.warn { border-left-color: var(--status-warning-text); }
 .noc-tile.bad { border-left-color: var(--status-danger-text); background: var(--status-danger-bg); }
-.noc-wall-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
-.noc-panel { min-width: 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+/* Fixed regions: alarms (2/3) | devices not up over handover (1/3); PON health | busiest ports below. */
+.noc-wall-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: minmax(150px, auto) minmax(150px, auto) minmax(180px, auto);
+  grid-template-areas: "alarms notup" "alarms notes" "pon busy"; gap: 10px; align-items: stretch; }
+.noc-a-alarms { grid-area: alarms; }
+.noc-a-notup { grid-area: notup; }
+.noc-a-notes { grid-area: notes; }
+.noc-a-pon { grid-area: pon; }
+.noc-a-busy { grid-area: busy; }
+.noc-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.noc-panel-body { flex: 1; min-height: 0; overflow-y: auto; }
+.noc-a-alarms .noc-panel-body { max-height: 420px; }
+.noc-a-notup .noc-panel-body, .noc-a-notes .noc-panel-body { max-height: 170px; }
+.noc-a-pon .noc-panel-body, .noc-a-busy .noc-panel-body { max-height: 240px; }
+.noc-count { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--status-neutral-bg); color: var(--status-neutral-text); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.noc-count.ok { background: var(--status-success-bg); color: var(--status-success-text); }
+.noc-count.warn { background: var(--status-warning-bg); color: var(--status-warning-text); }
+.noc-count.bad { background: var(--status-danger-bg); color: var(--status-danger-text); }
+.noc-table thead th { position: sticky; top: 0; background: var(--panel); }
 .noc-panel h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--text-strong); font-size: 13px; }
 .noc-panel ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .noc-panel li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 7px; background: var(--panel-soft); }
 .noc-panel li strong { display: block; overflow: hidden; color: var(--text-strong); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .noc-panel li small { display: block; color: var(--text-soft); font-size: 9px; }
-.noc-alarms { grid-row: span 2; }
 .noc-sev { padding: 2px 6px; border-radius: 4px; background: var(--status-neutral-bg); color: var(--status-neutral-text); font-size: 8.5px; font-weight: 700; }
 .sev-critical .noc-sev { background: var(--status-danger-text); color: #fff; }
 .sev-major .noc-sev { background: var(--status-warning-text); color: #fff; }
@@ -2832,10 +2847,21 @@ div.bill-tile { cursor: default; }
 .noc-notes li strong { white-space: normal; }
 .noc-note-form { display: flex; gap: 6px; margin-bottom: 8px; }
 .noc-note-form input { flex: 1; }
-@media (max-width: 1100px) { .noc-wall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .noc-wall-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .noc-wall-grid, .noc-wall-tiles { grid-template-columns: minmax(0, 1fr); } .noc-alarms { grid-row: auto; } }
+@media (max-width: 1100px) { .noc-wall-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 800px) {
+  .noc-wall-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "alarms" "notup" "pon" "busy" "notes"; }
+  .noc-wall-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Full screen and TV links: exactly one screen; the grid takes the height left under the tiles and
+   panels scroll inside instead of the page. */
 .noc-wall.display { height: 100vh; }
-.noc-displays { max-width: 720px; }
+.noc-wall.full, .noc-wall.display { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+.noc-wall.full .noc-wall-grid, .noc-wall.display .noc-wall-grid { min-height: 0; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); }
+.noc-wall.full .noc-panel-body, .noc-wall.display .noc-panel-body { max-height: none; }
+.noc-manage { border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.noc-manage > summary { padding: 8px 12px; color: var(--text-soft); font-size: 10.5px; font-weight: 600; cursor: pointer; }
+.noc-manage[open] > summary { border-bottom: 1px solid var(--edge-soft); }
+.noc-manage .noc-displays { border: 0; }
 
 /* Support desk (docs/p11-modules.md §8) */
 .desk { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: calc(100vh - 58px); }
@@ -2978,3 +3004,4 @@ a.soft-button.disabled { pointer-events: none; opacity: .5; }
 .nms-dash-outages li { padding-left: 8px; border-left: 3px solid var(--status-warning-text); }
 .nms-dash-outages li.open { border-left-color: var(--status-danger-text); }
 .nms-dash-outages small { color: var(--text-soft); }
+.noc-table { width: 100%; table-layout: fixed; } .noc-table th.num, .noc-table td.num { width: 84px; } .noc-table td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

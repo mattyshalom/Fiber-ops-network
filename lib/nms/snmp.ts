@@ -60,6 +60,11 @@ export function asText(value: Raw): string | null {
   return String(value).trim() || null;
 }
 
+/** Port speed in Mb/s, or null when missing or implausible (under 1 Mb/s). */
+export function plausibleSpeed(mbps: number | null | undefined): number | null {
+  return mbps !== null && mbps !== undefined && Number.isFinite(mbps) && mbps >= 1 ? mbps : null;
+}
+
 export function asNumber(value: Raw): number | null {
   if (typeof value === "number") return value;
   if (typeof value === "bigint") return Number(value);
@@ -113,6 +118,9 @@ export type SnmpInterface = {
   ifIndex: number;
   name: string;
   alias: string | null;
+  /** Name and alias came from ifXTable this poll. When false (the table did not answer, e.g. a busy
+   *  OLT), `name` is the long ifDescr and `alias` is unknown, so the poller keeps what it had. */
+  fromIfX?: boolean;
   ifType: number | null;
   speedMbps: number | null;
   adminStatus: number | null;
@@ -173,9 +181,12 @@ export async function readDevice(target: SnmpTarget): Promise<SnmpReading> {
         ifIndex,
         name: asText(x?.get(IFX.name)) ?? asText(row.get(IF.descr)) ?? `if${ifIndex}`,
         alias: asText(x?.get(IFX.alias)),
+        fromIfX: x !== undefined,
         ifType: asNumber(row.get(IF.type)),
-        // ifSpeed tops out at 4.29 Gb/s; ifHighSpeed (Mb/s) is used when present.
-        speedMbps: highSpeed ? highSpeed : speed !== null ? speed / 1_000_000 : null,
+        // ifSpeed tops out at 4.29 Gb/s; ifHighSpeed (Mb/s) is used when present. A speed under
+        // 1 Mb/s is a vendor bug (some OLTs report GPON / GE ports as a few bits per second), not a real
+        // port: treat it as unknown so utilisation and its alarm are not computed against it.
+        speedMbps: plausibleSpeed(highSpeed ? highSpeed : speed !== null ? speed / 1_000_000 : null),
         adminStatus: asNumber(row.get(IF.admin)),
         operStatus: asNumber(row.get(IF.oper)),
         lastChange: asNumber(row.get(IF.lastChange)),

@@ -226,3 +226,14 @@ describe("port type detection", () => {
     for (const name of ["GigabitEthernet0/0/1", "XGigabitEthernet0/0/2", "xe-0/0/0", "uplink-0/9/0", "eth0"]) expect(c(name).media).toBe("UNKNOWN");
   });
 });
+
+describe("port speed (implausible speeds are unknown)", () => {
+  it("keeps real speeds and drops vendor nonsense under 1 Mb/s", async () => {
+    const { plausibleSpeed } = await import("@/lib/nms/snmp");
+    expect(plausibleSpeed(1000)).toBe(1000);
+    expect(plausibleSpeed(2)).toBe(2);
+    expect(plausibleSpeed(0.000005)).toBeNull(); // VSOL GPON port reported as 5 b/s
+    expect(plausibleSpeed(0)).toBeNull();
+    expect(plausibleSpeed(null)).toBeNull();
+  });
+});
