@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity, AlertTriangle, ArrowDownToLine, ArrowUpRight, Cable, Check, ChevronDown,
-  CircleHelp, ClipboardList, Cloud, Compass, Download, Filter, FolderKanban, Gauge, GitBranch, Gavel, HandHelping, HeartPulse, History, KeyRound,
-  Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Plus, RadioTower, Search, Settings2, ShieldCheck,
+  CircleHelp, ClipboardList, Cloud, Compass, Copy, Download, Filter, FolderKanban, Gauge, GitBranch, Gavel, HandHelping, HeartPulse, History, KeyRound,
+  Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Navigation, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
 import { Award, Building2, Calculator, Headset, MessagesSquare, MonitorPlay, UserPlus, Wallet } from "lucide-react";
@@ -170,6 +170,7 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
   const [showOtdrFaults, setShowOtdrFaults] = useState(true);
   const [mapFocus, setMapFocus] = useState<{ point: [number, number]; key: number } | null>(null);
+  const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   // Each role lands on its own home (docs/p11-modules.md §8).
   const [workspace, setWorkspace] = useState<Workspace>(() => roleHome(user.role, modules));
@@ -246,6 +247,15 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
       .catch(() => { if (active) setOtdrFaults([]); });
     return () => { active = false; };
   }, [otdrEnabled, workspace]);
+
+  /** From the layer list: show the asset's layer, fly to it and open its details. */
+  function goToAsset(asset: NetworkAsset) {
+    const point = assetFocusPoint(asset.geometry);
+    if (!visibleAssetTypes.has(asset.type)) toggleAssetType(asset.type);
+    if (point) setMapFocus({ point, key: Date.now() });
+    setEditOnOpenId("");
+    setSelectedId(asset.id);
+  }
 
   function showFaultOnMap(point: [number, number]) {
     setShowOtdrFaults(true);
@@ -697,12 +707,17 @@ workspace === "closure" ? <ClosureWorkspace /> :
                       {/* Customers are not assets; they have their own toggle below. */}
                       {assetKinds.filter(({ type }) => type !== "CUSTOMER").map(({ type, layerLabel, color }) => {
                         const visible = visibleAssetTypes.has(type);
-                        return <button key={type} type="button" className={`layer-row ${visible ? "active" : "hidden"}`} aria-pressed={visible} aria-label={`${visible ? "Hide" : "Show"} ${layerLabel}`} title={`${visible ? "Hide" : "Show"} ${layerLabel}`} onClick={() => toggleAssetType(type)}>
+                        const layerAssets = assets.filter((asset) => asset.type === type);
+                        const open = expandedLayer === type;
+                        return <div key={type} className={`layer-group ${open ? "open" : ""}`}><div className="layer-row-wrap"><button type="button" className={`layer-row ${visible ? "active" : "hidden"}`} aria-pressed={visible} aria-label={`${visible ? "Hide" : "Show"} ${layerLabel}`} title={`${visible ? "Hide" : "Show"} ${layerLabel}`} onClick={() => toggleAssetType(type)}>
                           <span className={`layer-check ${visible ? "checked" : ""}`}>{visible && <Check size={11} />}</span>
                           <span className={`layer-swatch ${color}`} />
                           <span>{layerLabel}</span>
-                          <small>{assets.filter((asset) => asset.type === type).length}</small>
-                        </button>;
+                          <small>{layerAssets.length}</small>
+                        </button>
+                        <button type="button" className="layer-expand" disabled={!layerAssets.length} aria-expanded={open} aria-label={`${open ? "Hide" : "List"} ${layerLabel}`} title={layerAssets.length ? `${open ? "Hide" : "List"} ${layerLabel} and go to one` : "None yet"} onClick={() => setExpandedLayer(open ? null : type)}><ChevronDown size={12} /></button></div>
+                        {open && <LayerAssetList label={layerLabel} assets={layerAssets} statusFilter={statusFilter} selectedId={selectedId} onGo={goToAsset} onToast={setToast} />}
+                        </div>;
                       })}
                     </div>
                     <button type="button" className={`layer-row customer-layer ${showCustomers ? "active" : "hidden"}`} aria-pressed={showCustomers} aria-label={`${showCustomers ? "Hide" : "Show"} customers`} title="Customer locations and their path to the PoP" onClick={() => setShowCustomers((value) => !value)}>
@@ -1269,4 +1284,116 @@ function initials(name: string) {
 }
 function statusColor(status: string) {
   return `var(--map-status-${status.toLowerCase()}, #9ba8b7)`;
+}
+
+/** A point to fly to: the point itself, or the middle vertex of a line (cables), or a polygon's first ring vertex. */
+function assetFocusPoint(geometry: GeoJSON.Geometry): [number, number] | null {
+  const pick = (coords: number[][]) => (coords.length ? coords[Math.floor(coords.length / 2)] : null);
+  const c = geometry.type === "Point" ? geometry.coordinates
+    : geometry.type === "LineString" ? pick(geometry.coordinates)
+    : geometry.type === "MultiLineString" ? pick(geometry.coordinates.flat())
+    : geometry.type === "Polygon" ? pick(geometry.coordinates[0] ?? [])
+    : null;
+  return c && Number.isFinite(c[0]) && Number.isFinite(c[1]) ? [c[0], c[1]] : null;
+}
+
+/** "lat, lng" (the order people type into phones and Google Maps). */
+const fmtLatLng = (p: [number, number] | number[] | null | undefined) => (p && p.length >= 2 ? `${Number(p[1]).toFixed(6)}, ${Number(p[0]).toFixed(6)}` : "—");
+
+/** Length of a line in metres (haversine), for the cable summary. */
+function lineLengthM(coords: number[][]) {
+  let m = 0;
+  for (let i = 1; i < coords.length; i += 1) {
+    const [lng1, lat1] = coords[i - 1], [lng2, lat2] = coords[i];
+    const r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLng = (lng2 - lng1) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLng / 2) ** 2;
+    m += 2 * 6371000 * Math.asin(Math.sqrt(h));
+  }
+  return m;
+}
+
+const LAYER_LIST_LIMIT = 200;
+
+function csvCell(v: string) { return /[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; }
+
+/** The assets of one layer with their coordinates: click to go to one, hover for a summary, copy coordinates, get directions, export. */
+function LayerAssetList({ label, assets, statusFilter, selectedId, onGo, onToast }: {
+  label: string; assets: NetworkAsset[]; statusFilter: string; selectedId: string; onGo: (asset: NetworkAsset) => void; onToast: (message: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [hover, setHover] = useState<{ asset: NetworkAsset; top: number; right: number } | null>(null);
+  const q = query.trim().toLowerCase();
+  const shown = assets
+    .filter((a) => (statusFilter === "ALL" || a.status === statusFilter) && (!q || a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)))
+    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  const otherStatus = assets.filter((a) => statusFilter !== "ALL" && a.status !== statusFilter).length;
+  const showCard = (asset: NetworkAsset, el: HTMLElement) => { const r = el.getBoundingClientRect(); setHover({ asset, top: r.top, right: window.innerWidth - r.left + 10 }); };
+  const copy = async (a: NetworkAsset) => {
+    const text = fmtLatLng(assetFocusPoint(a.geometry));
+    try { await navigator.clipboard.writeText(text); onToast(`Copied ${a.code}: ${text}`); } catch { onToast(`${a.code}: ${text}`); }
+  };
+  const exportCsv = () => {
+    const rows = [["Code", "Name", "Type", "Status", "Latitude", "Longitude", "Length (m)"]];
+    for (const a of shown) {
+      const p = assetFocusPoint(a.geometry);
+      const len = a.geometry.type === "LineString" ? String(Math.round(lineLengthM(a.geometry.coordinates))) : "";
+      rows.push([a.code, a.name, String(a.properties?.equipmentType ?? a.type), a.status, p ? p[1].toFixed(6) : "", p ? p[0].toFixed(6) : "", len]);
+    }
+    const blob = new Blob(["﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement("a"), { href: url, download: `${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-coordinates.csv` });
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  return <div className="layer-assets">
+    <div className="layer-assets-tools">
+      {assets.length > 6 && <input className="text-input layer-assets-search" placeholder="Find code or name" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={`Find in ${label}`} />}
+      <button type="button" className="icon-button small" title={`Download ${label} with coordinates (CSV)`} aria-label={`Download ${label} as CSV`} disabled={!shown.length} onClick={exportCsv}><ArrowDownToLine size={12} /></button>
+    </div>
+    <ul onMouseLeave={() => setHover(null)}>
+      {shown.slice(0, LAYER_LIST_LIMIT).map((a) => {
+        const point = assetFocusPoint(a.geometry);
+        return <li key={a.id} className={a.id === selectedId ? "selected" : ""} onMouseEnter={(e) => showCard(a, e.currentTarget)}>
+          <button type="button" className="layer-asset" onClick={() => onGo(a)} onFocus={(e) => showCard(a, e.currentTarget)} onBlur={() => setHover(null)}>
+            <i style={{ background: statusColor(a.status) }} aria-hidden />
+            <span className="layer-asset-code">{a.code}</span>
+            <span className="layer-asset-coord">{fmtLatLng(point)}</span>
+          </button>
+          {point && <span className="layer-asset-actions">
+            <button type="button" title="Copy coordinates" aria-label={`Copy coordinates of ${a.code}`} onClick={() => void copy(a)}><Copy size={11} /></button>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${point[1]},${point[0]}`} target="_blank" rel="noreferrer" title="Directions (Google Maps)" aria-label={`Directions to ${a.code}`}><Navigation size={11} /></a>
+          </span>}
+        </li>;
+      })}
+    </ul>
+    {shown.length > LAYER_LIST_LIMIT && <p className="layer-assets-note">Showing {LAYER_LIST_LIMIT} of {shown.length}: type to narrow.</p>}
+    {!shown.length && <p className="layer-assets-note">{q ? "Nothing matches." : "None with this status."}</p>}
+    {otherStatus > 0 && !q && <p className="layer-assets-note">{otherStatus} more with other statuses (see Deployment status).</p>}
+    {hover && <AssetHoverCard asset={hover.asset} top={hover.top} right={hover.right} />}
+  </div>;
+}
+
+function AssetHoverCard({ asset, top, right }: { asset: NetworkAsset; top: number; right: number }) {
+  const g = asset.geometry;
+  const line = g.type === "LineString" ? g.coordinates : null;
+  const p = asset.properties ?? {};
+  const pop = (p.pop && typeof p.pop === "object" ? p.pop : {}) as Record<string, unknown>;
+  const rows: Array<[string, string]> = [["Type", String(p.equipmentType ?? asset.type).replaceAll("_", " ")]];
+  rows.push(["Status", asset.status.charAt(0) + asset.status.slice(1).toLowerCase()]);
+  if (line) {
+    rows.push(["From", fmtLatLng(line[0])], ["To", fmtLatLng(line[line.length - 1])], ["Length", `${Math.round(lineLengthM(line)).toLocaleString("en-GB")} m`]);
+  } else {
+    rows.push(["Location", fmtLatLng(assetFocusPoint(g))]);
+  }
+  if (asset.strandCount) rows.push(["Strands", String(asset.strandCount)]);
+  if (typeof pop.siteType === "string") rows.push(["Site", pop.siteType.replaceAll("_", " ").toLowerCase()]);
+  if (typeof pop.readiness === "string") rows.push(["Readiness", pop.readiness.replaceAll("_", " ").toLowerCase()]);
+  if (asset.project) rows.push(["Project", `${asset.project.code} · ${asset.project.name}`]);
+  if (asset.ownership && asset.ownership !== "OWNED") rows.push(["Ownership", asset.ownership.replaceAll("_", " ").toLowerCase()]);
+  return <div className="asset-hover-card" role="tooltip" style={{ top: Math.max(8, Math.min(top - 6, window.innerHeight - 240)), right }}>
+    <strong><i style={{ background: statusColor(asset.status) }} aria-hidden />{asset.code}</strong>
+    {asset.name !== asset.code && <span className="asset-hover-name">{asset.name}</span>}
+    <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <span className="asset-hover-hint">Click to go to it on the map</span>
+  </div>;
 }
