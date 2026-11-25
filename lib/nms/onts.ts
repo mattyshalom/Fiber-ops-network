@@ -4,6 +4,7 @@ import { downCause, HUAWEI_ONT, isHuaweiOlt, lightDbm, normalizeSerial, ontIndex
 import { isVsolOlt, VSOL_ONT, vsolDownCause, vsolName, vsolNumber, vsolPonIfIndex, vsolSerial, vsolStatus } from "@/lib/nms/olt-vsol";
 import { openSession } from "@/lib/nms/snmp";
 import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -226,7 +227,7 @@ export async function matchOnts(organizationId: string, deviceId?: string) {
  * SNMP and a known make: Huawei, VSOL). Returns what was done, for the poller's log.
  */
 export async function runOntCycle(now = new Date()) {
-  const olts = (await prisma.nmsDevice.findMany({ where: { kind: "OLT", state: "UP", snmpCredentials: { not: null }, organization: { modules: { has: "monitoring" } } }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, kind: true, vendor: true, sysObjectId: true } }))
+  const olts = (await prisma.nmsDevice.findMany({ where: { kind: "OLT", state: "UP", snmpCredentials: { not: null }, organization: moduleWhere("monitoring") }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, kind: true, vendor: true, sysObjectId: true } }))
     .flatMap((o) => { const profile = profileFor(o); return profile ? [{ ...o, profile }] : []; });
   const results: OntTaskResult[] = [];
   for (const o of olts) {

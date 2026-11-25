@@ -199,6 +199,9 @@ model Organization {
   /// Modules switched on for this organization (docs/p11-modules.md); the server's .env switches still apply.
   modules                  String[]                  @default(["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"])
   modulesChangedAt         DateTime?
+  /// Suspended by the platform operator: sign-in blocked, modules and workers off, data kept (docs/p11-modules.md §7).
+  suspendedAt              DateTime?
+  suspendedReason          String?
   createdAt                DateTime                  @default(now())
   users                    User[]
   regions                  Region[]

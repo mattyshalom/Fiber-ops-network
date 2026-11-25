@@ -1,6 +1,7 @@
 import type { Prisma, RadiusActionKind, SubscriptionStatus } from "@prisma/client";
 import { sendDynamicAuth, type CoaOutcome, type CoaSession, type CoaTarget } from "@/lib/billing/coa";
 import { restoreAddress, suspendAddress, type RouterApi } from "@/lib/billing/routeros";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/webhooks/crypto";
 
@@ -144,7 +145,7 @@ export async function runForSubscription(subscriptionId: string, deps: EnforceDe
 
 /** billing-worker: every due action, a few at a time. */
 export async function runDue(limit = 50, deps: EnforceDeps = defaultDeps) {
-  const due = await prisma.radiusAction.findMany({ where: { status: "PENDING", nextAttemptAt: { lte: deps.now() }, organization: { modules: { has: "subscribers" } } }, select: { id: true }, orderBy: { nextAttemptAt: "asc" }, take: limit });
+  const due = await prisma.radiusAction.findMany({ where: { status: "PENDING", nextAttemptAt: { lte: deps.now() }, organization: moduleWhere("subscribers") }, select: { id: true }, orderBy: { nextAttemptAt: "asc" }, take: limit });
   let done = 0;
   for (let i = 0; i < due.length; i += 8) {
     const batch = await Promise.all(due.slice(i, i + 8).map((a) => processAction(a.id, deps)));

@@ -7,7 +7,7 @@ import {
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
-import { Award, MessagesSquare, UserPlus, Wallet } from "lucide-react";
+import { Award, Building2, MessagesSquare, UserPlus, Wallet } from "lucide-react";
 import { BillingWorkspace } from "@/app/billing-workspace";
 import { RequestsWorkspace } from "@/app/requests-workspace";
 import { canViewRequests } from "@/lib/billing/request-roles";
@@ -30,6 +30,8 @@ import { InventoryWorkspace } from "@/app/inventory-workspace";
 import { PopWorkspace } from "@/app/pop-workspace";
 import { ClosureWorkspace } from "@/app/closure-workspace";
 import { NetworkHealthWorkspace } from "@/app/network-health";
+import { PlatformConsole } from "@/app/platform-console";
+import { MODULES } from "@/lib/module-keys";
 import { FaultLocalizationWorkspace } from "@/app/fault-localization-panel";
 import { SalesForecastWorkspace } from "@/app/sales-forecast-panel";
 import { WebhooksWorkspace } from "@/app/webhooks-workspace";
@@ -41,7 +43,7 @@ import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
 import { CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
-import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
+import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole, isPlatformAdmin } from "@/lib/roles";
 
 type User = { id: string; name: string; email: string; role: string };
 type RegionOption = { id: string; name: string };
@@ -113,7 +115,7 @@ type ProjectDetail = ProjectSummary & {
   projectBoqs: ProjectBOQ[];
 };
 type Project = ProjectSummary;
-const ALL_MODULES = ["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"] as const;
+const ALL_MODULES = MODULES;
 /** The module each screen belongs to; screens not listed are core. */
 const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
   map: "network", projects: "network", connections: "network", records: "network", surveys: "network", pop: "network", closure: "network",
@@ -122,7 +124,7 @@ const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
   nms: "monitoring", billing: "subscribers", requests: "subscribers", chat: "chat", kpi: "kpi",
   health: "insights", faults: "insights", roi: "insights", webhooks: "integrations",
 };
-type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests";
+type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -593,6 +595,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {allowed("roi") && roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
           {allowed("portal") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "portal" ? "active" : ""}`} onClick={() => navigateWorkspace("portal")}><HandHelping size={17} /><span>Department portal</span><span className="nav-shortcut">11</span></button>}
           {allowed("incidents") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "incidents" ? "active" : ""}`} onClick={() => navigateWorkspace("incidents")}><AlertTriangle size={17} /><span>Incidents & maintenance</span><span className="nav-shortcut">07</span></button>}
+          {isPlatformAdmin(user.role) && <button className={`nav-item ${workspace === "platform" ? "active" : ""}`} onClick={() => navigateWorkspace("platform")}><Building2 size={17} /><span>Platform console</span></button>}
           {allowed("staff") && isAdminRole(user.role) && <button className={`nav-item ${workspace === "staff" ? "active" : ""}`} onClick={() => navigateWorkspace("staff")}><Users size={17} /><span>Staff management</span></button>}
           {allowed("webhooks") && webhooksEnabled && isAdminRole(user.role) && <button className={`nav-item ${workspace === "webhooks" ? "active" : ""}`} onClick={() => navigateWorkspace("webhooks")}><Webhook size={17} /><span>Webhooks</span></button>}
           {allowed("sla") && canManage && <button className={`nav-item ${workspace === "sla" ? "active" : ""}`} onClick={() => navigateWorkspace("sla")}><Gauge size={17} /><span>Incident SLA targets</span><span className="nav-shortcut">09</span></button>}
@@ -612,7 +615,8 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           {workspace === "overview" ? <OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /> :
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
-          workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace /> :
+          workspace === "platform" && isPlatformAdmin(user.role) ? <PlatformConsole /> :
+          workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} /> :
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :

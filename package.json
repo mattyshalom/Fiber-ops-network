@@ -21,6 +21,7 @@
     "nms-notifier": "tsx scripts/nms-notifier.ts",
     "db:seed": "tsx prisma/seed.ts",
     "bootstrap": "tsx scripts/bootstrap-admin.ts",
+    "platform-admin": "tsx scripts/platform-admin.ts",
     "db:import-legacy": "tsx prisma/import-legacy-backup.ts",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",

@@ -24,12 +24,14 @@ export async function POST(request: Request) {
       { status: 429, headers: { "Retry-After": String(retryAfter) } },
     );
   }
-  const user = await prisma.user.findFirst({ where: { email }, select: { id: true, email: true, displayName: true, passwordHash: true, organizationId: true, role: true, isActive: true } });
+  const user = await prisma.user.findFirst({ where: { email }, select: { id: true, email: true, displayName: true, passwordHash: true, organizationId: true, role: true, isActive: true, organization: { select: { suspendedAt: true } } } });
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash)) || !user.isActive) {
     recordLoginFailure(throttleKey);
     return NextResponse.json({ error: "Email or password is incorrect." }, { status: 401 });
   }
   clearLoginFailures(throttleKey);
+  // Only after the password matched, so a suspension does not reveal which e-mails exist.
+  if (user.organization.suspendedAt) return NextResponse.json({ error: "Your organization's access is paused. Contact your FiberOps provider." }, { status: 403 });
 
   await createSession({
     id: user.id,

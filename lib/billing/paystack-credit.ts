@@ -1,6 +1,7 @@
 import { recordPayment } from "@/lib/billing/ledger";
 import { loadPaystack, successfulSince, verify, type PaystackTxn } from "@/lib/billing/paystack";
 import { runBilling } from "@/lib/billing/run";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -62,7 +63,7 @@ export async function assignPaystack(organizationId: string, reference: string, 
 
 /** Reconciliation (billing-worker, every 15 min): successful payments of the last 2 days not yet credited. */
 export async function reconcilePaystack(now = new Date()) {
-  const orgs = await prisma.organization.findMany({ where: { modules: { has: "subscribers" } }, select: { id: true } }); // few organizations; those without a key are skipped below
+  const orgs = await prisma.organization.findMany({ where: moduleWhere("subscribers"), select: { id: true } }); // few organizations; those without a key are skipped below
   const results: Array<{ organizationId: string; seen: number; credited: number; unmatched: number; error?: string }> = [];
   for (const { id } of orgs) {
     const { secretKey } = await loadPaystack(id);

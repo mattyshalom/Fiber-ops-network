@@ -5,6 +5,7 @@ import { createServiceTracer, indexCustomerDropEnds, type ServiceTrace, type Tra
 import { calculateOpticalBudget, parseOpticalBudgetConfig } from "@/lib/optical-budget";
 import { closureInstalledAt, computeDegradation, type DegradationBand } from "@/lib/p5/degradation";
 import { forecastSlaRisk, worstForecast, type SlaForecast, type SlaHorizonDays } from "@/lib/p5/sla-risk";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { mergeTopLevelProperties } from "@/lib/properties-merge";
 import { buildBudgetPath, routeCableIds } from "@/lib/service-trace";
@@ -22,7 +23,7 @@ import { degradationCrossed, riskElevated } from "@/lib/webhooks/events";
 // ---------------------------------------------------------------------------
 
 export async function runDegradationForAllOrganizations(log: (line: string) => void = console.info) {
-  const organizations = await prisma.organization.findMany({ where: { modules: { hasEvery: ["insights", "network"] } }, select: { id: true, name: true } });
+  const organizations = await prisma.organization.findMany({ where: moduleWhere("insights", "network"), select: { id: true, name: true } });
   const summaries: DegradationJobSummary[] = [];
   for (const organization of organizations) {
     const s = await runDegradationJob(organization.id);
@@ -36,7 +37,7 @@ export async function runDegradationForAllOrganizations(log: (line: string) => v
 }
 
 export async function runSlaForecastForAllOrganizations(horizonDays: SlaHorizonDays, log: (line: string) => void = console.info) {
-  const organizations = await prisma.organization.findMany({ where: { modules: { hasEvery: ["insights", "network"] } }, select: { id: true, name: true } });
+  const organizations = await prisma.organization.findMany({ where: moduleWhere("insights", "network"), select: { id: true, name: true } });
   const summaries: SlaForecastJobSummary[] = [];
   for (const organization of organizations) {
     const s = await runSlaForecastJob(organization.id, horizonDays);

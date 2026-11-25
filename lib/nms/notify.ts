@@ -4,6 +4,7 @@ import { metaWhatsAppConfig, sendWhatsApp, twilioWhatsAppConfig, type WhatsAppPr
 import { SEVERITY_RANK, type Severity } from "@/lib/nms/alarm-rules";
 import { inQuietHours, renderAlarmMessage, renderBatchMessage, type MessageAlarm, type NoticeKind, type RenderedMessage } from "@/lib/nms/messages";
 import { sendTelegramMessage, telegramConfig, type InlineButton } from "@/lib/nms/telegram";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -90,7 +91,7 @@ function addressesFor(recipient: Recipient, severity: Severity, now: Date): Arra
 
 export async function planNotifications(now = new Date(), organizationId?: string) {
   const rules = await prisma.nmsAlertRule.findMany({
-    where: { enabled: true, organization: { modules: { has: "monitoring" } }, ...(organizationId ? { organizationId } : {}) },
+    where: { enabled: true, organization: moduleWhere("monitoring"), ...(organizationId ? { organizationId } : {}) },
     include: { recipients: { include: { telegramChat: true, user: { select: { id: true, email: true, phoneNumber: true, whatsappOptIn: true, isActive: true, nmsAlertPreference: true } } } } },
   });
   const byOrg = new Map<string, RuleWithRecipients[]>();

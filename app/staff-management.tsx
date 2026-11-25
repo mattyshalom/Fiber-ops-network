@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, LoaderCircle, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, Blocks, LoaderCircle, ShieldCheck, Users } from "lucide-react";
+import { MODULE_LABELS, MODULES } from "@/lib/module-keys";
 
 type StaffUser = {
   id: string;
@@ -40,7 +41,7 @@ function humanize(value: string) {
   return value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function StaffManagementWorkspace() {
+export function StaffManagementWorkspace({ modules = MODULES }: { modules?: readonly string[] }) {
   const [data, setData] = useState<RoutingData | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [newStaff, setNewStaff] = useState(initialDraft);
@@ -184,6 +185,10 @@ export function StaffManagementWorkspace() {
     </div>
     {error && <div className="error-banner incident-report-message" role="alert"><AlertTriangle size={15} />{error}</div>}
     {notice && <div className="incident-notice" role="status">{notice}</div>}
+    <section className="incident-routing-admin panel">
+      <div className="incident-panel-title"><Blocks size={16} /><div><strong>Your plan</strong><span>Modules switched on for your organization. To add one, ask your FiberOps provider.</span></div></div>
+      <ul className="plan-modules">{MODULES.filter((m) => m !== "core").map((m) => <li key={m} className={modules.includes(m) ? "on" : "off"}>{modules.includes(m) ? "✓" : "—"} {MODULE_LABELS[m]}</li>)}</ul>
+    </section>
     <section className="incident-routing-admin panel">
       <div className="incident-panel-title"><ShieldCheck size={16} /><div><strong>Create staff account</strong><span>New accounts can pick up tickets from their department dashboard.</span></div></div>
       {data && <form className="incident-routing-user incident-staff-create" onSubmit={createStaff}>

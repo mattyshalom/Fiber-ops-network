@@ -76,9 +76,10 @@ export async function getSession(): Promise<(SessionUser & { passwordSetByAdmin:
 
   const user = await prisma.user.findFirst({
     where: { id: tokenUser.id, organizationId: tokenUser.organizationId },
-    select: { email: true, displayName: true, role: true, passwordChangedAt: true, passwordSetByAdmin: true, isActive: true, sessionVersion: true },
+    select: { email: true, displayName: true, role: true, passwordChangedAt: true, passwordSetByAdmin: true, isActive: true, sessionVersion: true, organization: { select: { suspendedAt: true } } },
   });
   if (!user?.isActive) return null;
+  if (user.organization.suspendedAt) return null; // suspended by the platform operator (docs/p11-modules.md §7)
   if (user.sessionVersion !== tokenSessionVersion) return null;
   // Sessions issued before the latest password change or reset are no longer valid.
   if (user.passwordChangedAt && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000)) return null;

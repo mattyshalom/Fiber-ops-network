@@ -2780,3 +2780,9 @@ div.bill-tile { cursor: default; }
 .my-check-card ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
 .my-check-card p { margin: 0; }
 .my-check-card .primary-button { display: inline-block; text-decoration: none; }
+
+/* P11: "Your plan" on Staff management (docs/p11-modules.md §7) */
+.plan-modules { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.plan-modules li { padding: 4px 10px; border: 1px solid var(--edge); border-radius: 999px; font-size: 9.5px; }
+.plan-modules li.on { border-color: var(--accent-text); color: var(--accent-text); background: var(--accent-bg); }
+.plan-modules li.off { color: var(--text-faint); }

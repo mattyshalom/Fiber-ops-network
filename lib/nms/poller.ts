@@ -10,6 +10,7 @@ import { ping as systemPing, type PingResult } from "@/lib/nms/ping";
 import { readNmsSettings, thresholdsFor } from "@/lib/nms/settings";
 import { readDevice as snmpReadDevice, type SnmpReading, type SnmpTarget } from "@/lib/nms/snmp";
 import { ifStatusName, interfaceRates, nextDeviceState, nextPollDelaySec, type CounterSnapshot, type DeviceState } from "@/lib/nms/state";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -226,7 +227,7 @@ export async function runPollCycle(options: { deps?: PollDeps; concurrency?: num
   const deps = options.deps ?? defaultPollDeps;
   const now = deps.now();
   const due = await prisma.nmsDevice.findMany({
-    where: { enabled: true, nextPollAt: { lte: now }, organization: { modules: { has: "monitoring" } }, ...(options.organizationId ? { organizationId: options.organizationId } : {}) },
+    where: { enabled: true, nextPollAt: { lte: now }, organization: moduleWhere("monitoring"), ...(options.organizationId ? { organizationId: options.organizationId } : {}) },
     select: { id: true, nextPollAt: true },
     orderBy: { nextPollAt: "asc" },
     take: options.batch ?? 500,

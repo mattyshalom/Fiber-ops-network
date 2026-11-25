@@ -14,6 +14,11 @@ const INVENTORY_MANAGER_ROLES = new Set([...ADMIN_ROLES, "NETWORK_PLANNER", "NOC
 // (CUSTOMER_SUPPORT) may hold and release ports, but cannot edit the network.
 const PORT_RESERVATION_ROLES = new Set([...TOPOLOGY_EDITOR_ROLES, "CUSTOMER_SUPPORT"]);
 
+/** The platform operator: runs the server, adds organizations and switches their modules (docs/p11-modules.md §7). */
+export function isPlatformAdmin(role: string) {
+  return role === "PLATFORM_ADMIN";
+}
+
 export function isAdminRole(role: string) {
   return ADMIN_ROLES.has(role);
 }

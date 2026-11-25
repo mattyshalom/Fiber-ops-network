@@ -16,6 +16,7 @@ import {
   slaAlertTemplateVariables,
   whatsappProviderConfig,
 } from "@/lib/incident-sla-notifications";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { expirePortReservations } from "@/lib/reservations";
 
@@ -52,7 +53,7 @@ function usablePolicy(policy: DatabasePolicy | null): IncidentSlaPolicy | null {
 
 async function queueOverdueAlerts(now: Date) {
   const policies = await prisma.incidentSlaPolicy.findMany({
-    where: { organization: { modules: { has: "incidents" } } },
+    where: { organization: moduleWhere("incidents") },
     include: { targets: true },
   });
   const twilioConfig = whatsappProviderConfig();

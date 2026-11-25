@@ -2,6 +2,7 @@ import http from "http";
 import https from "https";
 import type { Prisma } from "@prisma/client";
 import { AUDIT } from "@/lib/audit-events";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, SIGNATURE_HEADER, signPayload } from "@/lib/webhooks/crypto";
 import { nextRetryDelayMs } from "@/lib/webhooks/events";
@@ -26,7 +27,7 @@ export async function deliverDueWebhooks(now = new Date(), limit = 25) {
     data: { status: "PENDING" },
   });
   const due = await prisma.webhookDelivery.findMany({
-    where: { status: "PENDING", nextAttemptAt: { lte: now }, organization: { modules: { has: "integrations" } } },
+    where: { status: "PENDING", nextAttemptAt: { lte: now }, organization: moduleWhere("integrations") },
     orderBy: { nextAttemptAt: "asc" },
     take: limit,
     select: { id: true },

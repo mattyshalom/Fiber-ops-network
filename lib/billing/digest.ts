@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { localDay, localMonth, localTime, localYearMonth, readBillingSettings } from "@/lib/billing/cycle";
 import { monthlyReport, type MonthlyReport } from "@/lib/billing/reports";
@@ -189,7 +190,7 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
   const tz = rollupTimeZone();
   const today = localDay(now, tz).date;
   const time = localTime(now, tz);
-  const orgs = await prisma.organization.findMany({ where: { modules: { has: "subscribers" } }, select: { id: true, settings: true } });
+  const orgs = await prisma.organization.findMany({ where: moduleWhere("subscribers"), select: { id: true, settings: true } });
   const results: Array<{ organizationId: string; sent: number; error: string | null; monthly?: boolean }> = [];
   for (const org of orgs) {
     const s = readDigestSettings(org.settings);

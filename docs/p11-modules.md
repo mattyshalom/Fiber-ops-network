@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1 built** (2026-11-25); M2 next.
+Status: **design agreed** (2026-11-24). **M1 and M2 built** (2026-11-25); M3 next.
 
 ## 1. Why
 
@@ -161,3 +161,24 @@ Each slice is tested with organizations that have different module sets on the s
   gives a customer a Paystack account or link; wallet adjustments and refunds; revenue reports. Cannot add
   or change subscribers, plans, RADIUS routers or billing settings. Customer Support keeps payments but not
   adjustments or reports (unchanged).
+
+## 13. M2 as built (2026-11-25)
+
+- **Platform operator**: role `PLATFORM_ADMIN`, given only from the server: `npm run platform-admin -- <email>`
+  (no argument lists them). The account stays in its own organization and keeps administrator rights there.
+- **Platform console** (menu "Platform console", operator only; `/api/platform/organizations`):
+  organizations with modules, administrators and counts (active staff, monitored devices, ONTs,
+  subscribers not terminated, customers); recent platform changes.
+- **Add organization**: name, first administrator's name and e-mail, modules. The administrator gets a
+  16-character one-time password, shown once to the operator (no e-mail needed); they choose their own at
+  first sign-in. E-mails are unique across the server.
+- **Edit**: rename, switch modules (confirmation when switching off).
+- **Suspend / resume** (`Organization.suspendedAt`, `suspendedReason`): sign-in refused after the password
+  check ("access is paused"), open sessions end, every module is off (APIs, public pages, Paystack
+  webhook, Telegram) and workers skip it (`moduleWhere()` adds `suspendedAt: null`). Data is kept. The
+  operator cannot suspend their own organization.
+- **Audit**: `PLATFORM_ORGANIZATION_CREATED`, `PLATFORM_MODULES_CHANGED`, `PLATFORM_ORGANIZATION_RENAMED`,
+  `PLATFORM_ORGANIZATION_SUSPENDED`, `PLATFORM_ORGANIZATION_RESUMED`, `PLATFORM_OPERATOR_PROMOTED`, recorded in
+  the target organization's history with the operator as actor.
+- **Your plan**: organization administrators see their modules on Staff management (read-only, "ask your
+  FiberOps provider"). Requesting and paying for a module comes later (§11.2).

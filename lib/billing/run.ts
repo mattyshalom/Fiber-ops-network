@@ -3,6 +3,7 @@ import { breakerTrips, planCustomer, readBillingSettings, remindersFor, type Cyc
 import { actionsFor, enqueue, runForSubscription } from "@/lib/billing/enforce";
 import { balances, lockCustomer, naira } from "@/lib/billing/ledger";
 import { rollupTimeZone } from "@/lib/nms/rollups";
+import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -133,7 +134,7 @@ async function notice(tx: Prisma.TransactionClient, organizationId: string, cust
 
 /** Scheduled runs for every organization with services; skipped while one is still running. */
 export async function runAllDue(now = new Date()) {
-  const orgs = await prisma.subscription.findMany({ where: { status: { not: "TERMINATED" }, organization: { modules: { has: "subscribers" } } }, select: { organizationId: true }, distinct: ["organizationId"] });
+  const orgs = await prisma.subscription.findMany({ where: { status: { not: "TERMINATED" }, organization: moduleWhere("subscribers") }, select: { organizationId: true }, distinct: ["organizationId"] });
   const results = [];
   for (const { organizationId } of orgs) {
     const running = await prisma.billingRun.findFirst({ where: { organizationId, finishedAt: null, startedAt: { gt: new Date(now.getTime() - 10 * 60_000) } } });
