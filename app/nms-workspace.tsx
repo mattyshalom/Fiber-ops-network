@@ -351,7 +351,11 @@ function DevicePanel({ deviceId, focusInterfaceId, alarms, onAlarmsChanged, relo
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [graphInterfaceId, setGraphInterfaceId] = useState<string | null>(focusInterfaceId ?? null);
-  const [hours, setHours] = useState(1);
+  // One time range for the device and its ports, remembered in this browser across devices (docs/p12-noc.md N4).
+  const [hours, setHoursState] = useState(() => {
+    try { const v = Number(localStorage.getItem("fo-nms-range")); return v > 0 && v <= 8760 ? v : 1; } catch { return 1; }
+  });
+  const setHours = (h: number) => { setHoursState(h); try { localStorage.setItem("fo-nms-range", String(h)); } catch { /* storage blocked */ } };
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("PHYSICAL");
   const [showDisabled, setShowDisabled] = useState(false);
   const [editingMedia, setEditingMedia] = useState<string | null>(null);

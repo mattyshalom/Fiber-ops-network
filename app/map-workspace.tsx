@@ -277,9 +277,9 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const legacyAssetCount = assets.filter((asset) => asset.properties.legacySource === "thinknet-tracker-backup-2026-10-21").length;
   const dataLabel = legacyAssetCount === 0 ? "SYNTHETIC DATA" : legacyAssetCount === assets.length ? "LEGACY IMPORT" : "LEGACY + DEMO DATA";
 
-  const [nmsFocus, setNmsFocus] = useState<{ deviceId: string; at: number } | null>(null);
-  const openNmsDevice = useCallback((deviceId: string) => {
-    setNmsFocus({ deviceId, at: Date.now() });
+  const [nmsFocus, setNmsFocus] = useState<{ deviceId: string; interfaceId?: string | null; at: number } | null>(null);
+  const openNmsDevice = useCallback((deviceId: string, interfaceId?: string | null) => {
+    setNmsFocus({ deviceId, interfaceId: interfaceId ?? null, at: Date.now() });
     setWorkspace("nms");
   }, []);
 
@@ -643,7 +643,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "platform" && isPlatformAdmin(user.role) ? <PlatformConsole /> :
           workspace === "desk" && billingVisible && canOperateBilling(user.role) ? <SupportDesk canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canPay={canTakePayments(user.role)} canFinance={canManageFinance(user.role)} /> :
           workspace === "accounts" && billingVisible && canManageFinance(user.role) ? <AccountsDesk canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} /> :
-          workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} canManage={canManageNms(user.role)} /> :
+          workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} canManage={canManageNms(user.role)} onOpenDevice={openNmsDevice} /> :
           workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} /> :
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :

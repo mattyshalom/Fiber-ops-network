@@ -14,10 +14,10 @@ type Wall = {
   deviceCounts: Record<string, number>;
   alarmCounts: { CRITICAL: number; MAJOR: number; MINOR: number; WARNING: number };
   onts: { online: number; offline: number; weak: number };
-  alarms: Array<{ id: string; severity: "CRITICAL" | "MAJOR" | "MINOR" | "WARNING"; state: string; title: string; openedAt: string; device: string; port: string | null; acknowledgedBy: string | null; children: number }>;
+  alarms: Array<{ id: string; deviceId?: string; interfaceId?: string | null; severity: "CRITICAL" | "MAJOR" | "MINOR" | "WARNING"; state: string; title: string; openedAt: string; device: string; port: string | null; acknowledgedBy: string | null; children: number }>;
   notUp: Array<{ id: string; name: string; kind: string; state: string; since: string; error: string | null }>;
   pons: Array<{ olt: string; pon: string; online: number; offline: number; weak: number }>;
-  busiest: Array<{ id: string; device: string; name: string; speedMbps: number; inBps: number; outBps: number; pct: number }>;
+  busiest: Array<{ id: string; deviceId?: string; device: string; name: string; speedMbps: number; inBps: number; outBps: number; pct: number }>;
   notes: Array<{ id: string; body: string; at: string; by: string | null }>;
   organization?: string;
 };
@@ -44,7 +44,13 @@ function beep() {
 }
 
 /** `source`: where the wall's data comes from (a wall TV link uses /api/wall-display/:token). */
-export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", display = false }: { canNote: boolean; canManage?: boolean; source?: string; display?: boolean }) {
+export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", display = false, onOpenDevice }: {
+  canNote: boolean; canManage?: boolean; source?: string; display?: boolean;
+  /** In the app: alarms, devices and ports open the device in Network monitoring (docs/p12-noc.md N4). Not on a TV link. */
+  onOpenDevice?: (deviceId: string, interfaceId?: string | null) => void;
+}) {
+  const open = (deviceId?: string, interfaceId?: string | null) => (onOpenDevice && deviceId && !display ? () => onOpenDevice(deviceId, interfaceId) : undefined);
+  const clickable = (deviceId?: string) => (onOpenDevice && deviceId && !display ? "noc-click" : undefined);
   const [w, setW] = useState<Wall | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -124,7 +130,7 @@ export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", 
         <section className="noc-panel noc-alarms" aria-label="Alarm board">
           <h2><BellRing size={15} aria-hidden /> Alarms</h2>
           {!w.alarms.length ? <p className="noc-wall-empty ok">No active alarms.</p> : <ul>
-            {w.alarms.map((a) => <li key={a.id} className={`sev-${a.severity.toLowerCase()}`}>
+            {w.alarms.map((a) => <li key={a.id} className={`sev-${a.severity.toLowerCase()} ${clickable(a.deviceId) ?? ""}`} onClick={open(a.deviceId, a.interfaceId)}>
               <span className="noc-sev">{a.severity}</span>
               <div><strong>{a.title}</strong><small>{a.device}{a.port ? ` · ${a.port}` : ""}{a.children ? ` · ${a.children} more behind it` : ""}{a.acknowledgedBy ? ` · ack ${a.acknowledgedBy}` : a.state === "OPEN" ? " · not acknowledged" : ""}</small></div>
               <span className="noc-age">{age(a.openedAt, now)}</span>
@@ -134,7 +140,7 @@ export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", 
         <section className="noc-panel" aria-label="Devices not up">
           <h2>Devices not up</h2>
           {!w.notUp.length ? <p className="noc-wall-empty ok">All {total} devices are up.</p> : <ul>
-            {w.notUp.map((d) => <li key={d.id} className={d.state === "DOWN" ? "sev-critical" : "sev-minor"}>
+            {w.notUp.map((d) => <li key={d.id} className={`${d.state === "DOWN" ? "sev-critical" : "sev-minor"} ${clickable(d.id) ?? ""}`} onClick={open(d.id)}>
               <span className="noc-sev">{d.state}</span><div><strong>{d.name}</strong><small>{d.kind}{d.error ? ` · ${d.error}` : ""}</small></div><span className="noc-age">{age(d.since, now)}</span>
             </li>)}
           </ul>}
@@ -147,7 +153,7 @@ export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", 
         <section className="noc-panel" aria-label="Busiest ports">
           <h2>Busiest ports now</h2>
           {!w.busiest.length ? <p className="noc-wall-empty">No monitored ports with traffic yet.</p> : <ul className="noc-bars">
-            {w.busiest.map((p) => <li key={p.id}><div><strong>{p.device} · {p.name}</strong><small>↓ {mbps(p.inBps)} · ↑ {mbps(p.outBps)} of {p.speedMbps >= 1000 ? `${p.speedMbps / 1000} G` : `${p.speedMbps} M`}</small></div>
+            {w.busiest.map((p) => <li key={p.id} className={clickable(p.deviceId)} onClick={open(p.deviceId, p.id)}><div><strong>{p.device} · {p.name}</strong><small>↓ {mbps(p.inBps)} · ↑ {mbps(p.outBps)} of {p.speedMbps >= 1000 ? `${p.speedMbps / 1000} G` : `${p.speedMbps} M`}</small></div>
               <span className="noc-bar" aria-hidden><span style={{ width: `${Math.min(100, p.pct)}%` }} className={p.pct >= 80 ? "bad" : p.pct >= 60 ? "warn" : ""} /></span><span className="noc-age">{p.pct}%</span></li>)}
           </ul>}
         </section>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { LoaderCircle, Table2, ZoomOut } from "lucide-react";
+import { LoaderCircle, Maximize2, Table2, X, ZoomOut } from "lucide-react";
 
 /**
  * Time-series charts for network monitoring (app/nms-workspace.tsx).
@@ -44,7 +44,7 @@ export function niceMax(value: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * exp;
 }
 
-export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series, format, hours, reloadKey, mode = "overlay", capacity = null, fixedMax, statsLabel, autoRange = false, lowIsBad = false, limit = null, percentileLine = false, compact = false, height = DEFAULT_H }: {
+export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series, format, hours, reloadKey, mode = "overlay", capacity = null, fixedMax, statsLabel, autoRange = false, lowIsBad = false, limit = null, percentileLine = false, compact = false, height = DEFAULT_H, expandable = true }: {
   deviceId: string;
   interfaceId?: string;
   title: string;
@@ -70,8 +70,11 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
   /** Dashboard widget: no statistics panel; min / average / max in a footer under the graph. */
   compact?: boolean;
   height?: number;
+  /** Offer "Expand": the same graph large, with statistics and its own time range (docs/p12-noc.md N4). */
+  expandable?: boolean;
 }) {
   const H = height;
+  const [expanded, setExpanded] = useState(false);
   const [data, setData] = useState<Record<string, SeriesData> | null>(null);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
@@ -222,8 +225,12 @@ export function TimeSeriesChart({ deviceId, interfaceId, title, eyebrow, series,
         <span className="nms-legend">{series.map((s) => <span key={s.key}><i className={`nms-key nms-key-${s.tone}`} />{s.label}{mode === "mirror" ? (s === series[0] ? " ↑" : " ↓") : ""}</span>)}</span>
         {zoom && <button type="button" className="text-action ops-panel-link" onClick={() => setZoom(null)}><ZoomOut size={13} /> Reset zoom</button>}
         <button type="button" className="text-action ops-panel-link" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}><Table2 size={13} /> {showTable ? "Chart" : "Table"}</button>
+        {expandable && <button type="button" className="text-action ops-panel-link" onClick={() => setExpanded(true)} title="Open this graph large, with its own time range"><Maximize2 size={13} /> Expand</button>}
       </div>
     </div>
+    {expanded && <ExpandedChart onClose={() => setExpanded(false)} initialHours={hours} render={(h) => <TimeSeriesChart deviceId={deviceId} interfaceId={interfaceId} title={title} eyebrow={`${eyebrow} · ${rangeLabel(h)}`} series={series} format={format}
+      hours={h} reloadKey={reloadKey} mode={mode} capacity={capacity} fixedMax={fixedMax} statsLabel={statsLabel} autoRange={autoRange} lowIsBad={lowIsBad} limit={limit} percentileLine={percentileLine}
+      height={420} expandable={false} />} />}
 
     {!compact && data && series.some((s) => data[s.metric]?.stats) && <div className="nms-stats" aria-label={`${title} statistics`}>
       {series.map((s) => {
@@ -318,4 +325,27 @@ export function UtilisationBar({ value, label }: { value: number | null; label?:
     <span className="nms-util-track"><span className="nms-util-fill" style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} /></span>
     <span className="nms-util-value">{high ? "⚠ " : ""}{pct < 10 ? pct.toFixed(1) : Math.round(pct)} %</span>
   </span>;
+}
+
+const EXPANDED_RANGES = [5 / 60, 15 / 60, 1, 6, 24, 48, 168, 720, 8760];
+
+/** A graph on its own, large, with a time range of its own; Escape or the backdrop closes it. */
+function ExpandedChart({ initialHours, render, onClose }: { initialHours: number; render: (hours: number) => React.ReactNode; onClose: () => void }) {
+  const [hours, setHours] = useState(initialHours);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return <div className="nms-chart-modal" role="dialog" aria-modal="true" aria-label="Expanded graph" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="nms-chart-modal-box">
+      <div className="nms-chart-modal-bar">
+        <div className="nms-range" role="group" aria-label="Time range">{EXPANDED_RANGES.map((h) => <button key={h} type="button" className={`nms-chip ${hours === h ? "active" : ""}`} aria-pressed={hours === h} onClick={() => setHours(h)}>{rangeLabel(h)}</button>)}</div>
+        <button ref={closeRef} type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button>
+      </div>
+      {render(hours)}
+    </div>
+  </div>;
 }

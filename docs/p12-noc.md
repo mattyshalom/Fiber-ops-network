@@ -1,6 +1,6 @@
 # P12 — Network monitoring as a NOC platform
 
-Status: **audit done** (2026-11-25). **N1–N3 built**; N4 next.
+Status: **audit done** (2026-11-25). **N1–N4 built**; N5 (optional Grafana) open.
 
 ## 1. What exists today (audit)
 
@@ -137,3 +137,17 @@ summaries up to 90 days, daily beyond; all grouping is done in the database. Ref
 Also fixed: after reading an OLT, ONTs not seen were marked REMOVED by comparing their database-stamped
 `seenAt` with the app's clock; with the database clock slightly behind (Docker on Windows) ONTs just
 seen could be removed and "went offline" missed. The cut-off now comes from the database clock.
+
+## 8. N4 as built (2026-11-25): drill-down
+
+- **Expand any graph** (app/nms-charts.tsx): every monitoring graph has "Expand", which opens it large
+  (with its statistics panel, table view and zoom) and its own time range, 5 minutes to 1 year. Escape or
+  a click outside closes it.
+- **One range per device page, remembered**: the device dashboard and its port views share one time
+  range; it is now kept in the browser when moving between devices (it used to reset to 1 hour).
+- **Device availability** on the device dashboard (`GET /api/nms/devices/:id/availability`,
+  lib/nms/device-availability.ts): last 24 hours, 7 and 30 days with outages, time down and longest
+  outage, counted exactly like the availability report; and the recent outages, an open one "so far".
+- **Links everywhere**: the in-app NOC wall now opens the device (and port) from its alarms, devices not
+  up and busiest ports; wall TV links stay read-only. Together with N2 and N3, every fleet row, analytics
+  row, alarm, event and port change leads to the device or port it is about.

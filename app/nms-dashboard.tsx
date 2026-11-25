@@ -231,5 +231,40 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
         </div>
       </>}
     </div>
+    <DeviceAvailability deviceId={device.id} reloadKey={reloadKey} />
   </div>;
+}
+
+type AvailWindow = { key: string; hours: number; summary: { monitoredMs: number; unplannedMs: number; availabilityPct: number | null; outages: number; longestMs: number } };
+type DeviceAvail = { windows: AvailWindow[]; outages: Array<{ id: string; from: string; to: string | null; minutes: number; detail: string | null }> };
+const span = (ms: number) => duration(Math.round(ms / 1000));
+
+/** Availability over 24 h, 7 and 30 days, and recent outages (docs/p12-noc.md N4). */
+function DeviceAvailability({ deviceId, reloadKey }: { deviceId: string; reloadKey: number }) {
+  const [data, setData] = useState<DeviceAvail | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/nms/devices/${deviceId}/availability`, { credentials: "include" })
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Unable to load."); if (alive) setData(d as DeviceAvail); })
+      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : "Unable to load."); });
+    return () => { alive = false; };
+  }, [deviceId, reloadKey]);
+  return <section className="nms-widget nms-ifview-avail nms-dash-avail">
+    <h3>Availability</h3>
+    {!data ? <p className="nms-meter-caption">{error || "Loading…"}</p> : <>
+      <div className="nms-ifview-avail-row">{data.windows.map((a) => {
+        const pct = a.summary.availabilityPct;
+        return <div key={a.key}>
+          <span className="field-label">{a.hours === 24 ? "Last 24 hours" : a.hours === 168 ? "Last 7 days" : "Last 30 days"}</span>
+          <strong className={pct === null ? "" : pct >= 99.9 ? "tone-ok-ink" : pct >= 99 ? "tone-warn-ink" : "tone-bad-ink"}>{pct === null ? "—" : `${pct.toFixed(pct === 100 ? 0 : 2)} %`}</strong>
+          <small>{a.summary.outages ? `${a.summary.outages} outage${a.summary.outages > 1 ? "s" : ""} · ${span(a.summary.unplannedMs)} down · longest ${span(a.summary.longestMs)}` : "No outages"}{a.summary.monitoredMs < a.hours * 3_600_000 - 60_000 ? ` · monitored ${span(a.summary.monitoredMs)}` : ""}</small>
+        </div>;
+      })}</div>
+      {data.outages.length > 0 && <ul className="nms-dash-outages">{data.outages.slice(0, 6).map((o) => <li key={o.id} className={o.to ? "" : "open"}>
+        <strong>{new Date(o.from).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</strong>
+        {o.to ? ` · down ${duration(o.minutes * 60)}` : ` · down for ${duration(o.minutes * 60)} so far`}{o.detail ? <small> — {o.detail}</small> : null}</li>)}</ul>}
+    </>}
+    <p className="nms-meter-caption nms-ifview-wrap">Down while a device-down alarm is open; planned maintenance is not counted. Same figures as the availability report.</p>
+  </section>;
 }

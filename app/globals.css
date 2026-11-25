@@ -2965,3 +2965,16 @@ a.soft-button.disabled { pointer-events: none; opacity: .5; }
 .an-feed li.muted { opacity: .7; }
 @media (max-width: 1100px) { .an-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-card.an-wide { grid-column: span 2; } }
 @media (max-width: 700px) { .an-grid { grid-template-columns: minmax(0, 1fr); } .an-card.an-wide { grid-column: auto; } .an-perf-bar-h, .an-perf-bar { display: none; } }
+
+/* P12 N4: expanded graph (docs/p12-noc.md) */
+.nms-chart-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / .55); }
+.nms-chart-modal-box { width: min(1200px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); box-shadow: 0 20px 60px rgb(0 0 0 / .35); }
+.nms-chart-modal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.nms-chart-modal-bar .nms-range { display: flex; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 700px) { .nms-chart-modal { padding: 8px; } .nms-chart-modal-box { padding: 10px; } }
+.noc-click { cursor: pointer; } .noc-click:hover { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.nms-dash-avail { margin-top: 8px; }
+.nms-dash-outages { display: grid; gap: 3px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 9.5px; }
+.nms-dash-outages li { padding-left: 8px; border-left: 3px solid var(--status-warning-text); }
+.nms-dash-outages li.open { border-left-color: var(--status-danger-text); }
+.nms-dash-outages small { color: var(--text-soft); }

@@ -11,7 +11,7 @@ export async function nocWall(organizationId: string) {
     prisma.nmsDevice.findMany({ where: { organizationId, enabled: true }, select: { id: true, name: true, kind: true, state: true, stateSince: true, lastError: true, managementIp: true }, orderBy: { name: "asc" } }),
     prisma.nmsAlarm.findMany({ where: { organizationId, state: { not: "CLEARED" }, suppressedReason: null }, select: alarmSelect }),
     prisma.nmsOnt.groupBy({ by: ["deviceId", "ponIfIndex", "status"], where: { organizationId, status: { not: "REMOVED" } }, _count: { _all: true } }),
-    prisma.nmsInterface.findMany({ where: { organizationId, monitored: true, speedMbps: { gt: 0 }, operStatus: "up" }, select: { id: true, name: true, alias: true, speedMbps: true, inBps: true, outBps: true, device: { select: { name: true } } } }),
+    prisma.nmsInterface.findMany({ where: { organizationId, monitored: true, speedMbps: { gt: 0 }, operStatus: "up" }, select: { id: true, name: true, alias: true, speedMbps: true, inBps: true, outBps: true, device: { select: { id: true, name: true } } } }),
     prisma.nmsHandoverNote.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 6, select: { id: true, body: true, createdAt: true, author: { select: { displayName: true } } } }),
   ]);
   const weak = await prisma.nmsOnt.groupBy({ by: ["deviceId", "ponIfIndex"], where: { organizationId, status: "ONLINE", rxDbm: { lte: WEAK_DBM } }, _count: { _all: true } });
@@ -39,14 +39,14 @@ export async function nocWall(organizationId: string) {
 
   const busiest = ports.map((p) => {
     const bps = Math.max(p.inBps ?? 0, p.outBps ?? 0);
-    return { id: p.id, device: p.device.name, name: p.alias || p.name, speedMbps: p.speedMbps!, inBps: p.inBps ?? 0, outBps: p.outBps ?? 0, pct: Math.round((bps / (p.speedMbps! * 1e6)) * 1000) / 10 };
+    return { id: p.id, deviceId: p.device.id, device: p.device.name, name: p.alias || p.name, speedMbps: p.speedMbps!, inBps: p.inBps ?? 0, outBps: p.outBps ?? 0, pct: Math.round((bps / (p.speedMbps! * 1e6)) * 1000) / 10 };
   }).sort((a, b) => b.pct - a.pct).slice(0, 8);
 
   return {
     at: new Date().toISOString(),
     deviceCounts, alarmCounts,
     onts: { online: ponRows.reduce((n, r) => n + r.online, 0), offline: ponRows.reduce((n, r) => n + r.offline, 0), weak: ponRows.reduce((n, r) => n + r.weak, 0) },
-    alarms: alarms.slice(0, 30).map((a) => ({ id: a.id, severity: a.severity, state: a.state, title: a.title, openedAt: a.openedAt, device: a.device.name, port: a.interface?.alias || a.interface?.name || null, acknowledgedBy: a.acknowledgedBy?.displayName ?? null, children: a._count.childAlarms })),
+    alarms: alarms.slice(0, 30).map((a) => ({ id: a.id, deviceId: a.deviceId, interfaceId: a.interfaceId, severity: a.severity, state: a.state, title: a.title, openedAt: a.openedAt, device: a.device.name, port: a.interface?.alias || a.interface?.name || null, acknowledgedBy: a.acknowledgedBy?.displayName ?? null, children: a._count.childAlarms })),
     notUp: devices.filter((d) => d.state !== "UP").map((d) => ({ id: d.id, name: d.name, kind: d.kind, state: d.state, since: d.stateSince, error: d.lastError })),
     pons: ponRows.slice(0, 24),
     busiest,
