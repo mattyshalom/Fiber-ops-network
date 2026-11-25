@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, Plus, RefreshCw, Warehouse } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, Pencil, Plus, RefreshCw, Warehouse, X } from "lucide-react";
 
 type Balance = { id: string; quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
 type InventoryItem = {
@@ -39,6 +39,7 @@ export function InventoryWorkspace() {
   const [data, setData] = useState<InventoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<MovementMode>("RECEIPT");
@@ -281,13 +282,17 @@ export function InventoryWorkspace() {
       <div className="panel-heading"><div className="mini-icon blue"><Boxes size={17} /></div><div><h2>Stock by item</h2><p>On-hand, reserved, and available quantities across active locations.</p></div></div>
       {loading ? <div className="empty-state">Loading inventory…</div> : stockTotals.length === 0
         ? <div className="empty-state">No catalog items yet. Inventory managers can add the first item above.</div>
-        : <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Category</th><th>Tracking</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Reorder</th></tr></thead><tbody>{stockTotals.map(({ item, quantity, reserved, available, low }) => <tr key={item.id}>
-          <td><strong>{item.name}</strong><small className="table-secondary">{item.sku}</small></td><td>{item.category}</td>
+        : <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Category</th><th>Tracking</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Reorder</th>{manager && <th />}</tr></thead><tbody>{stockTotals.map(({ item, quantity, reserved, available, low }) => <tr key={item.id} className={item.isActive ? "" : "inventory-archived-row"}>
+          <td><strong>{item.name}</strong>{!item.isActive && <span className="state-pill state-gray inventory-archived-pill">Archived</span>}<small className="table-secondary">{item.sku}</small></td><td>{item.category}</td>
           <td><span className={`state-pill ${item.serialized ? "state-blue" : "state-gray"}`}>{item.serialized ? "Serialized" : "Bulk"}{item.trackLot ? " · Lot" : ""}</span></td>
           <td>{quantity.toLocaleString()} {item.unit}</td><td>{reserved.toLocaleString()} {item.unit}</td>
           <td><strong className={low ? "inventory-warning-value" : ""}>{available.toLocaleString()} {item.unit}</strong>{low && <small className="inventory-low-label">Low stock</small>}</td>
           <td>{numberValue(item.reorderLevel).toLocaleString()} {item.unit}</td>
+          {manager && <td className="inventory-row-actions"><button type="button" className="text-action" onClick={() => setEditing(item)} aria-label={`Edit ${item.name}`}><Pencil size={12} /> Edit</button></td>}
         </tr>)}</tbody></table></div>}
+      {editing && <EditItem key={editing.id} item={editing} onHand={stockTotals.find((t) => t.item.id === editing.id)?.quantity ?? 0} saving={saving}
+        onClose={() => setEditing(null)}
+        onSave={async (payload, message) => { if (await post({ action: "UPDATE_ITEM", itemId: editing.id, ...payload }, message)) setEditing(null); }} />}
     </section>
 
     <section className="panel inventory-table-panel">
@@ -318,5 +323,51 @@ export function InventoryWorkspace() {
         return <div className="inventory-location-card" key={location.id}><div className="inventory-location-icon"><Warehouse size={16} /></div><div><strong>{location.name}</strong><span>{location.code} · {location.type.replaceAll("_", " ")}</span><small>{location.popAsset ? `${location.popAsset.code} · ${location.popAsset.name}` : `${itemCount} stocked item${itemCount === 1 ? "" : "s"}`}</small></div></div>;
       })}</div> : <div className="empty-state">No stock locations yet. Inventory managers can add a warehouse, field store, or PoP location.</div>}
     </section>
+  </div>;
+}
+
+/**
+ * Correct a catalog item created with a mistake. Serial / lot tracking can change only before any
+ * stock has moved; archiving needs nothing on hand or reserved (the server checks both).
+ */
+function EditItem({ item, onHand, saving, onClose, onSave }: {
+  item: InventoryItem; onHand: number; saving: boolean; onClose: () => void;
+  onSave: (payload: Record<string, unknown>, message: string) => Promise<void>;
+}) {
+  const [f, setF] = useState({ sku: item.sku, name: item.name, category: item.category, unit: item.unit, description: item.description ?? "", reorderLevel: String(Number(item.reorderLevel)), serialized: item.serialized, trackLot: item.trackLot });
+  const moved = item.balances.length > 0; // stock has moved through a location
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (f.unit.trim() !== item.unit && onHand > 0 && !window.confirm(`${onHand.toLocaleString()} ${item.unit} are already in stock. Change the unit to "${f.unit.trim()}"? The quantities themselves will not be converted.`)) return;
+    await onSave({ sku: f.sku.trim(), name: f.name.trim(), category: f.category.trim(), unit: f.unit.trim(), description: f.description.trim() || null, reorderLevel: f.reorderLevel || "0", serialized: f.serialized, trackLot: f.trackLot }, "Inventory item updated.");
+  };
+  const toggleArchive = () => {
+    if (item.isActive && !window.confirm(`Archive ${item.name}? It disappears from stock actions but stays on record and can be restored.`)) return;
+    void onSave({ isActive: !item.isActive }, item.isActive ? "Inventory item archived." : "Inventory item restored.");
+  };
+  return <div className="nms-chart-modal" role="dialog" aria-modal="true" aria-label={`Edit ${item.name}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="nms-chart-modal-box inventory-edit">
+      <div className="nms-chart-modal-bar"><h2><Pencil size={15} aria-hidden /> Edit catalog item</h2><button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+      <form className="inventory-form" onSubmit={(e) => void submit(e)}>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-sku">SKU / identifier</label><input id="edit-sku" className="text-input" required maxLength={40} value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="edit-name">Item name</label><input id="edit-name" className="text-input" required minLength={2} maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-category">Category</label><input id="edit-category" className="text-input" required minLength={2} maxLength={60} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="edit-unit">Unit</label><input id="edit-unit" className="text-input" required maxLength={20} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-reorder">Reorder level</label><input id="edit-reorder" className="text-input" type="number" min="0" step="0.001" value={f.reorderLevel} onChange={(e) => setF({ ...f, reorderLevel: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="edit-description">Description</label><input id="edit-description" className="text-input" maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div></div>
+        <div className="inventory-checkbox-row">
+          <label title={moved ? "Stock has already moved for this item" : undefined}><input type="checkbox" checked={f.serialized} disabled={moved} onChange={(e) => setF({ ...f, serialized: e.target.checked })} /> Serialized equipment</label>
+          <label title={moved ? "Stock has already moved for this item" : undefined}><input type="checkbox" checked={f.trackLot} disabled={moved} onChange={(e) => setF({ ...f, trackLot: e.target.checked })} /> Track lot / batch</label>
+        </div>
+        {moved && <p className="table-secondary">Stock has already moved for this item, so serial and lot tracking are fixed. If they are wrong, archive this item once its stock is zero and create a new one.</p>}
+        <div className="inventory-edit-actions">
+          <button className="primary-button" type="submit" disabled={saving}><Pencil size={14} /> Save changes</button>
+          <button className="soft-button" type="button" onClick={toggleArchive} disabled={saving}>{item.isActive ? <><Archive size={14} /> Archive item</> : <><ArchiveRestore size={14} /> Restore item</>}</button>
+          <button className="text-action" type="button" onClick={onClose}>Cancel</button>
+        </div>
+        <p className="table-secondary">Every change is recorded in the audit history with the old and new values.</p>
+      </form>
+    </div>
   </div>;
 }

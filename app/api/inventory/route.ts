@@ -24,6 +24,20 @@ const itemSchema = z.object({
   trackLot: z.boolean().default(false),
   reorderLevel: z.string().regex(/^(?:0|[1-9]\d{0,10})(?:\.\d{1,3})?$/).default("0"),
 });
+// Correcting a catalog item after creation (mistakes happen): every field optional, at least one given.
+const updateItemSchema = z.object({
+  action: z.literal("UPDATE_ITEM"),
+  itemId: z.uuid(),
+  sku: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
+  category: z.string().trim().min(2).max(60).optional(),
+  unit: z.string().trim().min(1).max(20).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  serialized: z.boolean().optional(),
+  trackLot: z.boolean().optional(),
+  reorderLevel: z.string().regex(/^(?:0|[1-9]\d{0,10})(?:\.\d{1,3})?$/).optional(),
+  isActive: z.boolean().optional(),
+});
 const locationSchema = z.object({
   action: z.literal("CREATE_LOCATION"),
   code: z.string().trim().min(1).max(32),
@@ -72,6 +86,7 @@ const reservationActionSchema = z.object({
 });
 const postSchema = z.discriminatedUnion("action", [
   itemSchema,
+  updateItemSchema,
   locationSchema,
   movementSchema,
   reserveSchema,
@@ -279,8 +294,8 @@ export async function POST(request: Request) {
   }
   const input = parsed.data;
   const manager = canManageInventory(session.role);
-  if ((input.action === "CREATE_ITEM" || input.action === "CREATE_LOCATION") && !manager) {
-    return NextResponse.json({ error: "Only inventory managers can create catalog items or locations." }, { status: 403 });
+  if ((input.action === "CREATE_ITEM" || input.action === "UPDATE_ITEM" || input.action === "CREATE_LOCATION") && !manager) {
+    return NextResponse.json({ error: "Only inventory managers can create or change catalog items and locations." }, { status: 403 });
   }
   if (input.action === "MOVEMENT" && (input.type === InventoryMovementType.RECEIPT || input.type === InventoryMovementType.TRANSFER || input.type === InventoryMovementType.ADJUSTMENT) && !manager) {
     return NextResponse.json({ error: "Only inventory managers can receive, transfer, or adjust stock." }, { status: 403 });
@@ -315,6 +330,51 @@ export async function POST(request: Request) {
           label: `${created.sku} · ${created.name}`,
         });
         return { kind: "CREATED" as const, record: created };
+      }
+
+      if (input.action === "UPDATE_ITEM") {
+        const item = await tx.inventoryItem.findFirst({ where: { id: input.itemId, organizationId: session.organizationId } });
+        if (!item) return { kind: "ITEM_MISSING" as const };
+        const next = {
+          sku: input.sku ?? item.sku, name: input.name ?? item.name, category: input.category ?? item.category, unit: input.unit ?? item.unit,
+          description: input.description === undefined ? item.description : input.description || null,
+          serialized: input.serialized ?? item.serialized, trackLot: input.trackLot ?? item.trackLot,
+          reorderLevel: input.reorderLevel === undefined ? item.reorderLevel : new Prisma.Decimal(input.reorderLevel),
+          isActive: input.isActive ?? item.isActive,
+        };
+        // How it is tracked cannot change once stock has moved: serial and lot records would no longer match.
+        if ((next.serialized !== item.serialized || next.trackLot !== item.trackLot) && await tx.inventoryMovement.count({ where: { itemId: item.id } })) {
+          return { kind: "TRACKING_LOCKED" as const };
+        }
+        if (next.sku !== item.sku && await tx.inventoryItem.findFirst({ where: { organizationId: session.organizationId, sku: next.sku, id: { not: item.id } }, select: { id: true } })) {
+          return { kind: "SKU_TAKEN" as const };
+        }
+        // Archiving must not hide stock: nothing on hand or reserved, no open reservation.
+        if (!next.isActive && item.isActive) {
+          const [held, openReservations] = await Promise.all([
+            tx.inventoryBalance.findFirst({ where: { itemId: item.id, OR: [{ quantity: { gt: 0 } }, { reservedQuantity: { gt: 0 } }] }, select: { itemId: true } }),
+            tx.inventoryReservation.count({ where: { itemId: item.id, status: InventoryReservationStatus.OPEN } }),
+          ]);
+          if (held || openReservations) return { kind: "ARCHIVE_BLOCKED" as const };
+        }
+        const changes: Record<string, { from: string | boolean | null; to: string | boolean | null }> = {};
+        for (const key of ["sku", "name", "category", "unit", "description", "serialized", "trackLot", "isActive"] as const) {
+          if (next[key] !== item[key]) changes[key] = { from: item[key], to: next[key] };
+        }
+        if (!new Prisma.Decimal(next.reorderLevel).equals(item.reorderLevel)) changes.reorderLevel = { from: item.reorderLevel.toString(), to: next.reorderLevel.toString() };
+        if (!Object.keys(changes).length) return { kind: "UPDATED" as const };
+        await tx.inventoryItem.update({ where: { id: item.id }, data: next });
+        const verb = changes.isActive ? (next.isActive ? "restored" : "archived") : "corrected";
+        await createAudit(tx, {
+          organizationId: session.organizationId,
+          actorId: session.id,
+          action: changes.isActive ? (next.isActive ? "INVENTORY_ITEM_RESTORED" : "INVENTORY_ITEM_ARCHIVED") : "INVENTORY_ITEM_UPDATED",
+          entityType: "InventoryItem",
+          entityId: item.id,
+          label: `${next.sku} · ${next.name} ${verb}`,
+          changes: changes as Prisma.InputJsonValue,
+        });
+        return { kind: "UPDATED" as const };
       }
 
       if (input.action === "CREATE_LOCATION") {
@@ -603,6 +663,10 @@ export async function POST(request: Request) {
 
     if (result.kind === "CREATED") return NextResponse.json(result.record, { status: 201 });
     if (result.kind === "UPDATED") return NextResponse.json({ updated: true });
+    if (result.kind === "ITEM_MISSING") return NextResponse.json({ error: "Inventory item not found." }, { status: 404 });
+    if (result.kind === "TRACKING_LOCKED") return NextResponse.json({ error: "Stock has already moved for this item, so serial or lot tracking can no longer change. Archive it and create a new item instead." }, { status: 409 });
+    if (result.kind === "SKU_TAKEN") return NextResponse.json({ error: "Another item already uses that SKU." }, { status: 409 });
+    if (result.kind === "ARCHIVE_BLOCKED") return NextResponse.json({ error: "This item still has stock on hand or reserved. Issue, transfer or adjust it to zero (and release its reservations) before archiving." }, { status: 409 });
     if (result.kind === "FORBIDDEN") return NextResponse.json({ error: "You may only issue or release reservations you created." }, { status: 403 });
     if (result.kind === "POP_REQUIRED") return NextResponse.json({ error: "Choose a PoP for this PoP stock location." }, { status: 400 });
     if (result.kind === "POP_NOT_ALLOWED") return NextResponse.json({ error: "Only PoP locations can be linked to a PoP asset." }, { status: 400 });

@@ -3118,3 +3118,12 @@ a.soft-button.disabled { pointer-events: none; opacity: .5; }
 .noc-trend-fail { fill: var(--status-danger-text); opacity: .55; }
 .noc-report-ongoing td { background: var(--status-danger-bg); }
 @media (max-width: 700px) { .noc-report-tiles { grid-template-columns: minmax(0, 1fr); } }
+
+/* Inventory: editing catalog items */
+.inventory-row-actions { white-space: nowrap; text-align: right; }
+.inventory-row-actions .text-action { display: inline-flex; align-items: center; gap: 4px; }
+.inventory-archived-row td { color: var(--text-faint); }
+.inventory-archived-pill { margin-left: 6px; }
+.inventory-edit { max-width: 640px; }
+.inventory-edit .nms-chart-modal-bar h2 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-strong); font-size: 15px; }
+.inventory-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
