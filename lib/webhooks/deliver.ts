@@ -26,7 +26,7 @@ export async function deliverDueWebhooks(now = new Date(), limit = 25) {
     data: { status: "PENDING" },
   });
   const due = await prisma.webhookDelivery.findMany({
-    where: { status: "PENDING", nextAttemptAt: { lte: now } },
+    where: { status: "PENDING", nextAttemptAt: { lte: now }, organization: { modules: { has: "integrations" } } },
     orderBy: { nextAttemptAt: "asc" },
     take: limit,
     select: { id: true },

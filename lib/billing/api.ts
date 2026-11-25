@@ -2,24 +2,28 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { USERNAME_RE } from "@/lib/billing/nt-hash";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { encryptSecret } from "@/lib/webhooks/crypto";
-import { canManageBilling, canOperateBilling, canViewBilling } from "@/lib/roles";
+import { canManageBilling, canManageFinance, canOperateBilling, canTakePayments, canViewBilling } from "@/lib/roles";
 
 /** Billing routes (docs/p9-billing.md): feature switch and who may do what. */
-type Level = "view" | "operate" | "manage";
+type Level = "view" | "operate" | "manage" | "payments" | "finance";
 const DENIED: Record<Level, string> = {
   view: "Only billing, support, NOC staff and administrators can see subscribers.",
   operate: "Only Customer Support and administrators can change subscribers.",
   manage: "Only administrators can change plans and RADIUS routers.",
+  payments: "Only Customer Support, Accounts and administrators can record payments.",
+  finance: "Only Accounts and administrators can do this.",
+};
+const ALLOWED: Record<Level, (role: string) => boolean> = {
+  view: canViewBilling, operate: canOperateBilling, manage: canManageBilling, payments: canTakePayments, finance: canManageFinance,
 };
 export async function requireBilling(level: Level = "view") {
   const { session, response } = await requireSession();
   if (response || !session) return { response: response! };
-  if (!flags.billing) return { response: NextResponse.json({ error: "Billing is not enabled." }, { status: 404 }) };
-  const allowed = level === "view" ? canViewBilling(session.role) : level === "operate" ? canOperateBilling(session.role) : canManageBilling(session.role);
-  if (!allowed) return { response: NextResponse.json({ error: DENIED[level] }, { status: 403 }) };
+  if (!(await hasModule(session.organizationId, "subscribers"))) return { response: NextResponse.json({ error: "Billing is not enabled." }, { status: 404 }) };
+  if (!ALLOWED[level](session.role)) return { response: NextResponse.json({ error: DENIED[level] }, { status: 403 }) };
   return { session };
 }
 

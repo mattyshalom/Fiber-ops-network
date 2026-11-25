@@ -16,7 +16,7 @@ const schema = z.object({
 /** PATCH /api/my/:orgId/preferences — the customer's e-mail and WhatsApp consent (audited). */
 export async function PATCH(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

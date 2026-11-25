@@ -21,7 +21,7 @@ export async function notifyMentions(senders: ChannelSenders, options: { now?: D
     where: {
       seenAt: null, notifiedAt: null,
       createdAt: { lte: new Date(now.getTime() - (options.delayMs ?? MENTION_DELAY_MS)), gte: new Date(now.getTime() - 24 * 3_600_000) },
-      message: { deletedAt: null },
+      message: { deletedAt: null, channel: { organization: { modules: { has: "chat" } } } },
     },
     include: {
       user: { select: { id: true, email: true, isActive: true, nmsAlertPreference: true } },

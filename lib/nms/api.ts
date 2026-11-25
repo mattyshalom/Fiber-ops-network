@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { isAllowedAddress } from "@/lib/nms/net";
 import { prisma } from "@/lib/prisma";
 import { canManageNms, canOperateNms } from "@/lib/roles";
@@ -17,7 +17,7 @@ const DENIED: Record<Exclude<Level, "view">, string> = {
 export async function requireNms(level: Level = "view") {
   const { session, response } = await requireSession();
   if (response || !session) return { response: response! };
-  if (!flags.nms) return { response: NextResponse.json({ error: "Network monitoring is not enabled." }, { status: 404 }) };
+  if (!(await hasModule(session.organizationId, "monitoring"))) return { response: NextResponse.json({ error: "Network monitoring is not enabled." }, { status: 404 }) };
   const allowed = level === "view" || (level === "operate" ? canOperateNms(session.role) : canManageNms(session.role));
   if (!allowed) return { response: NextResponse.json({ error: DENIED[level as Exclude<Level, "view">] }, { status: 403 }) };
   return { session };

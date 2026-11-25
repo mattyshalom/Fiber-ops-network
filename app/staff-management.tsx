@@ -25,6 +25,7 @@ const roles = [
   ["FIELD_SUPERVISOR", "Field Supervisor"],
   ["CUSTOMER_SUPPORT", "Customer Support"],
   ["ENGINEER", "Engineer"],
+  ["ACCOUNTS", "Accounts"],
 ];
 const initialDraft = {
   displayName: "",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, MessageCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 /**
@@ -111,8 +111,14 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
   </section>;
 }
 
+/** Money rights on the subscriber page (Accounts role, docs/p11-modules.md §11): record payments; adjust and refund. */
+export const MoneyRights = createContext({ pay: false, finance: false });
+
 /** A customer's wallet on the subscriber page: balance, record a payment, adjust, statement, messages. */
 export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { customerId: string; canOperate: boolean; canManage: boolean; onChanged: () => Promise<unknown> }) {
+  const money = useContext(MoneyRights);
+  const canPay = canOperate || money.pay;
+  const canAdjust = canManage || money.finance;
   const [w, setW] = useState<Wallet | null>(null);
   const [form, setForm] = useState<{ type: "payment" | "adjust"; amount: string; method: string; reference: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,12 +141,12 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
   if (!w) return <section>{error ? <div className="form-error">{error}</div> : <p className="nms-sub">Loading wallet…</p>}</section>;
   return <section className="bill-wallet">
     <div className="bill-wallet-head"><div><span className="field-label">Wallet</span><strong className={w.balanceKobo < 0 ? "tone-bad-ink" : ""}>{naira(w.balanceKobo)}</strong></div>
-      {canOperate && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
-      {canManage && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
+      {canPay && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
+      {canAdjust && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
       <button type="button" className="text-action" onClick={() => { void api<{ url: string }>(`/api/billing/customers/${customerId}/preview`, { method: "POST" }).then((r) => window.open(r.url, "_blank", "noopener")).catch((e) => setError(e instanceof Error ? e.message : "Unable to open the preview.")); }} title="Open this customer's page as they see it (read-only, 1 hour)">View as customer</button>
       {!w.customer.email && <small className="nms-sub">No e-mail address: reminders and Paystack need one.</small>}
     </div>
-    <PaystackForCustomer customerId={customerId} wallet={w} canOperate={canOperate} onChanged={load} />
+    <PaystackForCustomer customerId={customerId} wallet={w} canOperate={canPay} onChanged={load} />
     <ContactForCustomer wallet={w} canOperate={canOperate} onChanged={load} />
     {form && <form className="bill-change" onSubmit={(e) => void submit(e)}>
       <strong>{form.type === "payment" ? "Payment received" : "Credit (+) or debit (−)"}</strong>

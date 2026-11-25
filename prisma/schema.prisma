@@ -196,6 +196,9 @@ model Organization {
   id                       String                    @id @default(uuid()) @db.Uuid
   name                     String
   settings                 Json                      @default("{}")
+  /// Modules switched on for this organization (docs/p11-modules.md); the server's .env switches still apply.
+  modules                  String[]                  @default(["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"])
+  modulesChangedAt         DateTime?
   createdAt                DateTime                  @default(now())
   users                    User[]
   regions                  Region[]

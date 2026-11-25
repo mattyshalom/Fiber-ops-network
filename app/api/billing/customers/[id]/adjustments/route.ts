@@ -16,7 +16,7 @@ const schema = z.object({
 
 /** POST /api/billing/customers/:id/adjustments — credit or debit with a reason (administrators). */
 export async function POST(request: Request, { params }: Context) {
-  const { session, response } = await requireBilling("manage");
+  const { session, response } = await requireBilling("finance");
   if (!session) return response;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Customer not found." }, { status: 404 });

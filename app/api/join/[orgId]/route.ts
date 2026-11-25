@@ -23,7 +23,7 @@ export async function GET(request: Request, context: { params: Promise<{ orgId: 
   const url = new URL(request.url);
   const lat = Number(url.searchParams.get("lat")); const lng = Number(url.searchParams.get("lng"));
   const checking = url.searchParams.has("lat");
-  const blocked = portalGuard(request, orgId, checking ? RATE_LIMITS.joinCoverage : RATE_LIMITS.portalRead);
+  const blocked = await portalGuard(request, orgId, checking ? RATE_LIMITS.joinCoverage : RATE_LIMITS.portalRead);
   if (blocked) return blocked;
   const o = await openOrg(orgId);
   if (!o) return NextResponse.json({ error: "Not found." }, { status: 404 });
@@ -45,7 +45,7 @@ const submitSchema = requestInputSchema.extend({
 /** POST /api/join/:orgId — someone asks for a connection. */
 export async function POST(request: Request, context: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await context.params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.joinSubmit);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.joinSubmit);
   if (blocked) return blocked;
   const o = await openOrg(orgId);
   if (!o) return NextResponse.json({ error: "Not found." }, { status: 404 });

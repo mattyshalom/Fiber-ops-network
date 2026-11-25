@@ -19,9 +19,9 @@ export async function GET(request: Request) {
 
 const schema = z.object({ reference: z.string().min(3).max(120), customerId: z.string().regex(UUID) });
 
-/** POST /api/billing/paystack/payments — assign an unmatched payment to a customer (Customer Support, administrators). */
+/** POST /api/billing/paystack/payments — assign an unmatched payment to a customer (Customer Support, Accounts, administrators). */
 export async function POST(request: Request) {
-  const { session, response } = await requireBilling("operate");
+  const { session, response } = await requireBilling("payments");
   if (!session) return response;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Choose the payment and the customer." }, { status: 400 });

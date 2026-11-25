@@ -87,7 +87,7 @@ describe("channels by role", () => {
   it("people lists only my organization", async () => {
     await signInAs(u("ENGINEER"));
     const list = (await readJson<Array<{ id: string; me: boolean }>>(await people())).body;
-    expect(list).toHaveLength(6);
+    expect(list).toHaveLength(7);
     expect(list.filter((p) => p.me).map((p) => p.id)).toEqual([u("ENGINEER").id]);
   });
 });

@@ -26,7 +26,7 @@ const schema = z.object({
  * due services renew and suspended ones reconnect at once (in live mode).
  */
 export async function POST(request: Request, { params }: Context) {
-  const { session, response } = await requireBilling("operate");
+  const { session, response } = await requireBilling("payments");
   if (!session) return response;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Customer not found." }, { status: 404 });

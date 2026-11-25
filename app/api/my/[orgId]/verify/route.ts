@@ -10,7 +10,7 @@ const schema = z.object({ accountRef: z.string().trim().min(1).max(60), code: z.
 /** POST /api/my/:orgId/verify — check the code and sign the customer in. */
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalVerify);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalVerify);
   if (blocked) return blocked;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter your account number and the code." }, { status: 400 });

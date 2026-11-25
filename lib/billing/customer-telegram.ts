@@ -63,7 +63,8 @@ export async function customersByPhone(raw: string) {
 
 /** Link every account with this phone number to the chat. Returns what was linked. */
 export async function linkCustomerChat(chatId: string, phone: string) {
-  const ids = await customersByPhone(phone);
+  // Only organizations with the subscribers module (docs/p11-modules.md).
+  const ids = (await prisma.customer.findMany({ where: { id: { in: await customersByPhone(phone) }, organization: { modules: { has: "subscribers" } } }, select: { id: true } })).map((c) => c.id);
   if (!ids.length) return [];
   await prisma.customer.updateMany({ where: { id: { in: ids } }, data: { telegramChatId: chatId } });
   const linked = await prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, organizationId: true, accountRef: true, name: true, organization: { select: { name: true } } } });

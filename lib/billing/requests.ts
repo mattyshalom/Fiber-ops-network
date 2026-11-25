@@ -177,7 +177,7 @@ export async function paymentState(r: { customerId: string | null; feeKobo: numb
  * staff are told on Telegram so they can schedule the installation.
  */
 export async function checkPaidRequests(organizationId?: string, appUrl = process.env.APP_URL?.trim() || null) {
-  const waiting = await prisma.serviceRequest.findMany({ where: { ...(organizationId ? { organizationId } : {}), paymentRequestedAt: { not: null }, paidAt: null, stage: { in: OPEN_STAGES } },
+  const waiting = await prisma.serviceRequest.findMany({ where: { ...(organizationId ? { organizationId } : {}), organization: { modules: { has: "subscribers" } }, paymentRequestedAt: { not: null }, paidAt: null, stage: { in: OPEN_STAGES } },
     include: { organization: { select: { settings: true } } }, take: 200 });
   let paid = 0;
   for (const r of waiting) {

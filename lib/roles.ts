@@ -95,7 +95,19 @@ const NMS_OPERATOR_ROLES = new Set([...ADMIN_ROLES, "NOC_ENGINEER"]);
 // P9 billing (docs/p9-billing.md): administrators set plans and RADIUS routers; Customer
 // Support creates and manages subscribers; NOC sees them (who is online) to help with faults.
 const BILLING_OPERATOR_ROLES = new Set([...ADMIN_ROLES, "CUSTOMER_SUPPORT"]);
-const BILLING_VIEW_ROLES = new Set([...BILLING_OPERATOR_ROLES, "NOC_ENGINEER"]);
+// Accounts (docs/p11-modules.md §11): payments, wallets, billing reports and refunds; no RADIUS,
+// router, plan or network settings and no subscriber changes.
+const BILLING_VIEW_ROLES = new Set([...BILLING_OPERATOR_ROLES, "NOC_ENGINEER", "ACCOUNTS"]);
+const PAYMENT_ROLES = new Set([...BILLING_OPERATOR_ROLES, "ACCOUNTS"]);
+const FINANCE_ROLES = new Set([...ADMIN_ROLES, "ACCOUNTS"]);
+/** Record payments, assign unmatched Paystack payments, give a customer a Paystack account or link. */
+export function canTakePayments(role: string) {
+  return PAYMENT_ROLES.has(role);
+}
+/** Wallet adjustments and refunds, revenue reports. */
+export function canManageFinance(role: string) {
+  return FINANCE_ROLES.has(role);
+}
 export function canViewBilling(role: string) {
   return BILLING_VIEW_ROLES.has(role);
 }

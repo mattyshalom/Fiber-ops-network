@@ -1,6 +1,7 @@
 import { connectionCheck } from "@/lib/billing/connection-check";
 import { askForContact, linkCustomerChat, replyAndClearKeyboard, unlinkCustomerChat } from "@/lib/billing/customer-telegram";
 import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { AlarmActionError, alarmAction } from "@/lib/nms/alarms";
 import { publish } from "@/lib/nms/live";
 import { callTelegram, escapeTelegram, getUpdates, sendTelegramMessage, type TelegramConfig, type TelegramUpdate } from "@/lib/nms/telegram";
@@ -87,12 +88,13 @@ export async function handleUpdate(config: TelegramConfig, update: TelegramUpdat
     if (!accounts.length) return reply(config, chatId, "This chat is not connected to an internet account yet. Send /start and share your phone number.");
     const parts: string[] = [];
     for (const a of accounts) {
+      if (!(await hasModule(a.organizationId, "subscribers"))) continue;
       const c = await connectionCheck(a.organizationId, a.id);
       const mark = c.tone === "ok" ? "✅" : c.tone === "warn" ? "⚠️" : "🔴";
       parts.push([`${mark} <b>${escapeTelegram(c.title)}</b>`, `<i>${escapeTelegram(a.organization.name)} · ${escapeTelegram(a.accountRef)}</i>`, ...c.advice.map((x) => `• ${escapeTelegram(x)}`),
         c.report ? "To report it, open your account page → Support." : null].filter(Boolean).join("\n"));
     }
-    return reply(config, chatId, parts.join("\n\n"));
+    return reply(config, chatId, parts.join("\n\n") || "This chat is not connected to an internet account yet. Send /start and share your phone number.");
   }
   const parsed = parseCommand(message?.text);
   if (!message || !parsed) return;

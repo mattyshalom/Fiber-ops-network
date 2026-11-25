@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { TEST_EVENT, type WebhookEvent, type WebhookPayload } from "@/lib/webhooks/events";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -12,7 +12,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * No-op while P5_WEBHOOKS_ENABLED is off.
  */
 export async function enqueueWebhookEvent(db: Db, organizationId: string, event: WebhookEvent, data: Record<string, unknown>): Promise<number> {
-  if (!flags.p5Webhooks) return 0;
+  if (!(await hasModule(organizationId, "integrations"))) return 0;
   const subscriptions = await db.webhookSubscription.findMany({
     where: { organizationId, active: true, events: { has: event } },
     select: { id: true },

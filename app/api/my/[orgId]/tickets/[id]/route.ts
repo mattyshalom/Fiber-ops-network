@@ -11,7 +11,7 @@ type Context = { params: Promise<{ orgId: string; id: string }> };
 /** GET /api/my/:orgId/tickets/:id — one request with its conversation. POST { body } — reply. */
 export async function GET(request: Request, { params }: Context) {
   const { orgId, id } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalRead);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalRead);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
@@ -28,7 +28,7 @@ export async function GET(request: Request, { params }: Context) {
 const schema = z.object({ body: z.string().trim().min(1).max(4000) });
 export async function POST(request: Request, { params }: Context) {
   const { orgId, id } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

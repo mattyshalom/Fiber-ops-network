@@ -2,7 +2,7 @@
 
 import { BillingReports } from "@/app/billing-reports";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { BillingCycle, naira, WalletPanel } from "@/app/billing-cycle";
+import { BillingCycle, MoneyRights, naira, WalletPanel } from "@/app/billing-cycle";
 import { SupportQueue } from "@/app/billing-support";
 import { BillingImport } from "@/app/billing-import";
 import { CheckCircle2, CircleDot, CirclePause, Clock, Copy, KeyRound, LoaderCircle, Plug, Plus, RefreshCw, Router, Search, ShieldCheck, Unplug, Wifi, WifiOff, X, XCircle } from "lucide-react";
@@ -66,26 +66,26 @@ function CopyText({ text, label }: { text: string; label: string }) {
   return <button type="button" className="text-action" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }} aria-label={`Copy ${label}`}><Copy size={11} aria-hidden /> {done ? "Copied" : "Copy"}</button>;
 }
 
-export function BillingWorkspace({ canOperate, canManage, canReply = canOperate }: { canOperate: boolean; canManage: boolean; canReply?: boolean }) {
+export function BillingWorkspace({ canOperate, canManage, canReply = canOperate, canPay = canOperate, canFinance = canManage }: { canOperate: boolean; canManage: boolean; canReply?: boolean; canPay?: boolean; canFinance?: boolean }) {
   const [tab, setTab] = useState<"subs" | "support" | "cycle" | "reports" | "plans" | "nas" | "import">("subs");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nas, setNas] = useState<Nas[]>([]);
   const loadRefs = useCallback(async () => { const [p, n] = await Promise.all([api<Plan[]>("/api/billing/plans"), api<Nas[]>("/api/billing/nas")]); setPlans(p); setNas(n); }, []);
   useEffect(() => { void loadRefs().catch(() => {}); }, [loadRefs]);
-  return <div className="bill-workspace">
+  return <MoneyRights.Provider value={{ pay: canPay, finance: canFinance }}><div className="bill-workspace">
     <div className="workspace-title"><span className="eyebrow">SUBSCRIBERS · RADIUS · BILLING</span><h1>Subscribers</h1>
       <p className="bill-lead">PPPoE customers log in through RADIUS; their status and plan decide what the router gives them.</p></div>
     <div className="bill-tabs" role="tablist">
-      {([["subs", "Subscribers"], ["support", "Support"], ["cycle", "Billing cycle"], ...(canManage ? [["reports", "Reports"] as const] : []), ["plans", "Plans"], ["nas", "RADIUS routers"], ...(canManage ? [["import", "Import & switch-over"] as const] : [])] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
+      {([["subs", "Subscribers"], ["support", "Support"], ["cycle", "Billing cycle"], ...(canFinance ? [["reports", "Reports"] as const] : []), ["plans", "Plans"], ["nas", "RADIUS routers"], ...(canManage ? [["import", "Import & switch-over"] as const] : [])] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
     </div>
     {tab === "subs" && <Subscribers plans={plans} nas={nas} canOperate={canOperate} canManage={canManage} />}
     {tab === "support" && <SupportQueue canReply={canReply} />}
     {tab === "cycle" && <BillingCycle canManage={canManage} />}
     {tab === "import" && canManage && <BillingImport nas={nas} />}
-    {tab === "reports" && canManage && <BillingReports />}
+    {tab === "reports" && canFinance && <BillingReports />}
     {tab === "plans" && <Plans plans={plans} canManage={canManage} onChanged={loadRefs} />}
     {tab === "nas" && <Routers nas={nas} canManage={canManage} onChanged={loadRefs} />}
-  </div>;
+  </div></MoneyRights.Provider>;
 }
 
 // ---------------------------------------------------------------------------

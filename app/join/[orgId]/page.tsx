@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { JoinForm } from "@/app/join-form";
 import { readRequestSettings } from "@/lib/billing/requests";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function Join({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
-  const org = flags.billing && UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
+  const org = UUID.test(orgId) && (await hasModule(orgId, "subscribers")) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
   const open = !!org && readRequestSettings(org.settings).enabled;
   const plans = open ? await prisma.billingPlan.findMany({ where: { organizationId: orgId, active: true }, select: { id: true, name: true, downloadKbps: true, uploadKbps: true, priceKobo: true }, orderBy: { priceKobo: "asc" } }) : [];
   const contact = (org?.settings as { supportPhone?: string; supportEmail?: string } | null) ?? {};

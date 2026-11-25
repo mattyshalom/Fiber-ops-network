@@ -90,7 +90,7 @@ function addressesFor(recipient: Recipient, severity: Severity, now: Date): Arra
 
 export async function planNotifications(now = new Date(), organizationId?: string) {
   const rules = await prisma.nmsAlertRule.findMany({
-    where: { enabled: true, ...(organizationId ? { organizationId } : {}) },
+    where: { enabled: true, organization: { modules: { has: "monitoring" } }, ...(organizationId ? { organizationId } : {}) },
     include: { recipients: { include: { telegramChat: true, user: { select: { id: true, email: true, phoneNumber: true, whatsappOptIn: true, isActive: true, nmsAlertPreference: true } } } } },
   });
   const byOrg = new Map<string, RuleWithRecipients[]>();

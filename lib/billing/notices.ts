@@ -52,7 +52,7 @@ export function howToPay(organizationId: string, account: { accountNumber: strin
 export async function sendPendingNotices(limit = 50, config: SmtpConfig | null = smtpConfig(), send = sendMail, fetcher: typeof fetch = fetch, telegram: ((chatId: string, html: string) => Promise<unknown>) | null = customerTelegramReady() ? sendCustomerTelegram : null, organizationId?: string) {
   const pending = await prisma.billingNotice.findMany({
     // organizationId: one organization only (tests, a run for one ISP); otherwise all.
-    where: { status: "PENDING", ...(organizationId ? { organizationId } : {}) }, take: limit, orderBy: { id: "asc" },
+    where: { status: "PENDING", organization: { modules: { has: "subscribers" } }, ...(organizationId ? { organizationId } : {}) }, take: limit, orderBy: { id: "asc" },
     include: { organization: { select: { id: true, name: true, settings: true } }, customer: { select: { id: true, name: true, accountRef: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true, paystack: { select: { accountNumber: true, bankName: true } } } },
       subscription: { select: { paidUntil: true, graceDays: true, plan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } } } } },
   });

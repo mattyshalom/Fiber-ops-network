@@ -17,7 +17,7 @@ const noStore = { "Cache-Control": "no-store, no-transform", "Content-Encoding":
 export async function GET(request: Request, { params }: Context) {
   const { orgId } = await params;
   const ping = new URL(request.url).searchParams.get("ping") === "1";
-  const blocked = portalGuard(request, orgId, ping ? RATE_LIMITS.portalLive : RATE_LIMITS.portalSpeedtest);
+  const blocked = await portalGuard(request, orgId, ping ? RATE_LIMITS.portalLive : RATE_LIMITS.portalSpeedtest);
   if (blocked) return blocked;
   if (!await customerSession(orgId)) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
   if (ping) return new NextResponse(null, { status: 204, headers: noStore });
@@ -34,7 +34,7 @@ export async function GET(request: Request, { params }: Context) {
 
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalSpeedtest);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalSpeedtest);
   if (blocked) return blocked;
   if (!await customerSession(orgId)) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
   const reader = request.body?.getReader();

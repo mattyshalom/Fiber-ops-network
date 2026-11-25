@@ -14,7 +14,7 @@ const schema = z.discriminatedUnion("action", [
 
 /** POST /api/billing/customers/:id/paystack — payment link or dedicated bank account (Customer Support, administrators). */
 export async function POST(request: Request, { params }: Context) {
-  const { session, response } = await requireBilling("operate");
+  const { session, response } = await requireBilling("payments");
   if (!session) return response;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Customer not found." }, { status: 404 });

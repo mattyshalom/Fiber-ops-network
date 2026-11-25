@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAdminRole, requireSession } from "@/lib/api";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks/events";
 
 /** Shared checks for the webhook admin API: signed in, admin, feature on. */
 export async function requireWebhookAdmin() {
   const { session, response } = await requireSession();
   if (response || !session) return { response };
-  if (!flags.p5Webhooks) return { response: NextResponse.json({ error: "Webhooks are not enabled." }, { status: 404 }) };
+  if (!(await hasModule(session.organizationId, "integrations"))) return { response: NextResponse.json({ error: "Webhooks are not enabled." }, { status: 404 }) };
   if (!isAdminRole(session.role)) return { response: NextResponse.json({ error: "Only administrators can manage webhooks." }, { status: 403 }) };
   return { session };
 }

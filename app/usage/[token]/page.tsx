@@ -4,6 +4,7 @@ import Link from "next/link";
 import { UsageChart, UsageFigures } from "@/app/usage-view";
 import { customerUsage, findUsageLink, resolveUsageRange, thisMonth } from "@/lib/nms/customer-usage";
 import { rollupTimeZone } from "@/lib/nms/rollups";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
@@ -29,7 +30,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   if (!checkRateLimit(RATE_LIMITS.usageLinkView, ip).allowed) return <Message title="Please wait a moment" text="This page was opened many times in a short while. Try again in a minute." />;
 
   const link = await findUsageLink(token);
-  if (!link) return <Message title="This link is not valid" text="It may have expired or been withdrawn. Ask your provider for a new one." />;
+  if (!link || !(await hasModule(link.organizationId, "monitoring"))) return <Message title="This link is not valid" text="It may have expired or been withdrawn. Ask your provider for a new one." />;
   const chosen = RANGES.find((r) => r.key === rangeKey) ?? RANGES[0];
   const range = chosen.key === "month" ? resolveUsageRange({ period: thisMonth() }) : resolveUsageRange({ hours: chosen.hours });
   const usage = await customerUsage(link.organizationId, link.customerId, range);

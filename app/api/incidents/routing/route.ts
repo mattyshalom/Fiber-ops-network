@@ -12,6 +12,7 @@ const configurableRoles = [
   "FIELD_SUPERVISOR",
   "CUSTOMER_SUPPORT",
   "ENGINEER",
+  "ACCOUNTS",
 ] as const;
 const adminRoles = ["PLATFORM_ADMIN", "ORG_ADMIN"] as const;
 const managedRoles = [...configurableRoles, ...adminRoles] as const;

@@ -41,7 +41,7 @@ import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
 import { CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
-import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageNms, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
+import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
 
 type User = { id: string; name: string; email: string; role: string };
 type RegionOption = { id: string; name: string };
@@ -113,6 +113,15 @@ type ProjectDetail = ProjectSummary & {
   projectBoqs: ProjectBOQ[];
 };
 type Project = ProjectSummary;
+const ALL_MODULES = ["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"] as const;
+/** The module each screen belongs to; screens not listed are core. */
+const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
+  map: "network", projects: "network", connections: "network", records: "network", surveys: "network", pop: "network", closure: "network",
+  inventory: "inventory",
+  incidents: "incidents", sla: "incidents", reports: "incidents", portal: "incidents",
+  nms: "monitoring", billing: "subscribers", requests: "subscribers", chat: "chat", kpi: "kpi",
+  health: "insights", faults: "insights", roi: "insights", webhooks: "integrations",
+};
 type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
@@ -136,7 +145,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean }) {
+export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES }: { user: User; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[] }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -144,6 +153,13 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   const [mapFocus, setMapFocus] = useState<{ point: [number, number]; key: number } | null>(null);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace>("overview");
+  // Modules switched on for this organization (docs/p11-modules.md): menus and screens follow them.
+  const networkOn = modules.includes("network");
+  const allowed = useCallback((w: Workspace) => {
+    const key = WORKSPACE_MODULE[w];
+    return !key || modules.includes(key);
+  }, [modules]);
+  useEffect(() => { if (!allowed(workspace)) setWorkspace("overview"); }, [allowed, workspace]);
   const [assets, setAssets] = useState<NetworkAsset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [regions, setRegions] = useState<RegionOption[]>([]);
@@ -174,6 +190,13 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
   }, []);
 
   const reload = useCallback(async () => {
+    if (!networkOn) {
+      // No network records for this organization: nothing to put on a map.
+      setAssets([]); setProjects([]); setRegions([]);
+      const customerResponse = await fetch("/api/customers/map");
+      setCustomers(customerResponse.ok ? await customerResponse.json() : []);
+      return;
+    }
     const [assetResponse, projectResponse, customerResponse] = await Promise.all([fetch("/api/assets"), fetch("/api/projects"), fetch("/api/customers/map")]);
     const assetData = await assetResponse.json();
     if (!assetResponse.ok) throw new Error(assetData.error ?? "Unable to load network assets.");
@@ -187,7 +210,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
       setRegions(Array.isArray(projectData.regions) ? projectData.regions : []);
     }
     setCustomers(customerResponse.ok ? await customerResponse.json() : []);
-  }, []);
+  }, [networkOn]);
 
   // Unresolved OTDR faults, refreshed whenever the map is shown.
   useEffect(() => {
@@ -551,30 +574,30 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
       <div className="workspace-layout">
         {sidebarOpen && <aside className="sidebar">
           <div className="sidebar-section-label">WORKSPACE</div>
-          <button className={`nav-item ${workspace === "overview" ? "active" : ""}`} onClick={() => navigateWorkspace("overview")}><LayoutDashboard size={17} /><span>Operations overview</span><span className="nav-shortcut">01</span></button>
-          <button className={`nav-item ${workspace === "map" ? "active" : ""}`} onClick={() => navigateWorkspace("map")}><Map size={17} /><span>Network map</span><span className="nav-shortcut">02</span></button>
-          <button className={`nav-item ${workspace === "projects" ? "active" : ""}`} onClick={() => navigateWorkspace("projects")}><FolderKanban size={17} /><span>Projects & plans</span><span className="nav-shortcut">03</span></button>
-          <button className={`nav-item ${workspace === "connections" ? "active" : ""}`} onClick={() => navigateWorkspace("connections")}><GitBranch size={17} /><span>Connections</span><span className="nav-shortcut">04</span></button>
-          <button className={`nav-item ${workspace === "records" ? "active" : ""}`} onClick={() => navigateWorkspace("records")}><Users size={17} /><span>Box records</span><span className="nav-shortcut">05</span></button>
-          <button className={`nav-item ${workspace === "surveys" ? "active" : ""}`} onClick={() => navigateWorkspace("surveys")}><ClipboardList size={17} /><span>Surveys & fieldwork</span><span className="nav-shortcut">06</span></button>
-          {canViewInventory(user.role) && <button className={`nav-item ${workspace === "inventory" ? "active" : ""}`} onClick={() => navigateWorkspace("inventory")}><Layers3 size={17} /><span>Inventory</span><span className="nav-shortcut">12</span></button>}
-<button className={`nav-item ${workspace === "pop" ? "active" : ""}`} onClick={() => navigateWorkspace("pop")}><RadioTower size={17} /><span>POP management</span><span className="nav-shortcut">13</span></button>
-<button className={`nav-item ${workspace === "closure" ? "active" : ""}`} onClick={() => navigateWorkspace("closure")}><MapPin size={17} /><span>Closure tracking</span><span className="nav-shortcut">14</span></button>
-          <button className={`nav-item ${workspace === "health" ? "active" : ""}`} onClick={() => navigateWorkspace("health")}><HeartPulse size={17} /><span>Network health</span><span className="nav-shortcut">15</span></button>
-          {kpiVisible && <button className={`nav-item ${workspace === "kpi" ? "active" : ""}`} onClick={() => navigateWorkspace("kpi")}><Award size={17} /><span>Performance</span>{kpiPending > 0 && <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span>}</button>}
-          {chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
-          {billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
-          {requestsVisible && <button className={`nav-item ${workspace === "requests" ? "active" : ""}`} onClick={() => navigateWorkspace("requests")}><UserPlus size={17} /><span>Connection requests</span></button>}
-          {nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
-          {otdrEnabled && <button className={`nav-item ${workspace === "faults" ? "active" : ""}`} onClick={() => navigateWorkspace("faults")}><Zap size={17} /><span>Fault localization</span><span className="nav-shortcut">16</span></button>}
-          {roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
-          {canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "portal" ? "active" : ""}`} onClick={() => navigateWorkspace("portal")}><HandHelping size={17} /><span>Department portal</span><span className="nav-shortcut">11</span></button>}
-          {canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "incidents" ? "active" : ""}`} onClick={() => navigateWorkspace("incidents")}><AlertTriangle size={17} /><span>Incidents & maintenance</span><span className="nav-shortcut">07</span></button>}
-          {isAdminRole(user.role) && <button className={`nav-item ${workspace === "staff" ? "active" : ""}`} onClick={() => navigateWorkspace("staff")}><Users size={17} /><span>Staff management</span></button>}
-          {webhooksEnabled && isAdminRole(user.role) && <button className={`nav-item ${workspace === "webhooks" ? "active" : ""}`} onClick={() => navigateWorkspace("webhooks")}><Webhook size={17} /><span>Webhooks</span></button>}
-          {canManage && <button className={`nav-item ${workspace === "sla" ? "active" : ""}`} onClick={() => navigateWorkspace("sla")}><Gauge size={17} /><span>Incident SLA targets</span><span className="nav-shortcut">09</span></button>}
-          <button className={`nav-item ${workspace === "audit" ? "active" : ""}`} onClick={() => navigateWorkspace("audit")}><History size={17} /><span>Audit history</span><span className="nav-shortcut">08</span></button>
-          {canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "reports" ? "active" : ""}`} onClick={() => navigateWorkspace("reports")}><Gauge size={17} /><span>Incident reports</span><span className="nav-shortcut">10</span></button>}
+          {allowed("overview") && <button className={`nav-item ${workspace === "overview" ? "active" : ""}`} onClick={() => navigateWorkspace("overview")}><LayoutDashboard size={17} /><span>Operations overview</span><span className="nav-shortcut">01</span></button>}
+          {allowed("map") && <button className={`nav-item ${workspace === "map" ? "active" : ""}`} onClick={() => navigateWorkspace("map")}><Map size={17} /><span>Network map</span><span className="nav-shortcut">02</span></button>}
+          {allowed("projects") && <button className={`nav-item ${workspace === "projects" ? "active" : ""}`} onClick={() => navigateWorkspace("projects")}><FolderKanban size={17} /><span>Projects & plans</span><span className="nav-shortcut">03</span></button>}
+          {allowed("connections") && <button className={`nav-item ${workspace === "connections" ? "active" : ""}`} onClick={() => navigateWorkspace("connections")}><GitBranch size={17} /><span>Connections</span><span className="nav-shortcut">04</span></button>}
+          {allowed("records") && <button className={`nav-item ${workspace === "records" ? "active" : ""}`} onClick={() => navigateWorkspace("records")}><Users size={17} /><span>Box records</span><span className="nav-shortcut">05</span></button>}
+          {allowed("surveys") && <button className={`nav-item ${workspace === "surveys" ? "active" : ""}`} onClick={() => navigateWorkspace("surveys")}><ClipboardList size={17} /><span>Surveys & fieldwork</span><span className="nav-shortcut">06</span></button>}
+          {allowed("inventory") && canViewInventory(user.role) && <button className={`nav-item ${workspace === "inventory" ? "active" : ""}`} onClick={() => navigateWorkspace("inventory")}><Layers3 size={17} /><span>Inventory</span><span className="nav-shortcut">12</span></button>}
+{allowed("pop") && <button className={`nav-item ${workspace === "pop" ? "active" : ""}`} onClick={() => navigateWorkspace("pop")}><RadioTower size={17} /><span>POP management</span><span className="nav-shortcut">13</span></button>}
+{allowed("closure") && <button className={`nav-item ${workspace === "closure" ? "active" : ""}`} onClick={() => navigateWorkspace("closure")}><MapPin size={17} /><span>Closure tracking</span><span className="nav-shortcut">14</span></button>}
+          {allowed("health") && <button className={`nav-item ${workspace === "health" ? "active" : ""}`} onClick={() => navigateWorkspace("health")}><HeartPulse size={17} /><span>Network health</span><span className="nav-shortcut">15</span></button>}
+          {allowed("kpi") && kpiVisible && <button className={`nav-item ${workspace === "kpi" ? "active" : ""}`} onClick={() => navigateWorkspace("kpi")}><Award size={17} /><span>Performance</span>{kpiPending > 0 && <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span>}</button>}
+          {allowed("chat") && chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
+          {allowed("billing") && billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
+          {allowed("requests") && requestsVisible && <button className={`nav-item ${workspace === "requests" ? "active" : ""}`} onClick={() => navigateWorkspace("requests")}><UserPlus size={17} /><span>Connection requests</span></button>}
+          {allowed("nms") && nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
+          {allowed("faults") && otdrEnabled && <button className={`nav-item ${workspace === "faults" ? "active" : ""}`} onClick={() => navigateWorkspace("faults")}><Zap size={17} /><span>Fault localization</span><span className="nav-shortcut">16</span></button>}
+          {allowed("roi") && roiEnabled && canEditTopology(user.role) && <button className={`nav-item ${workspace === "roi" ? "active" : ""}`} onClick={() => navigateWorkspace("roi")}><TrendingUp size={17} /><span>Sales forecast</span><span className="nav-shortcut">17</span></button>}
+          {allowed("portal") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "portal" ? "active" : ""}`} onClick={() => navigateWorkspace("portal")}><HandHelping size={17} /><span>Department portal</span><span className="nav-shortcut">11</span></button>}
+          {allowed("incidents") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "incidents" ? "active" : ""}`} onClick={() => navigateWorkspace("incidents")}><AlertTriangle size={17} /><span>Incidents & maintenance</span><span className="nav-shortcut">07</span></button>}
+          {allowed("staff") && isAdminRole(user.role) && <button className={`nav-item ${workspace === "staff" ? "active" : ""}`} onClick={() => navigateWorkspace("staff")}><Users size={17} /><span>Staff management</span></button>}
+          {allowed("webhooks") && webhooksEnabled && isAdminRole(user.role) && <button className={`nav-item ${workspace === "webhooks" ? "active" : ""}`} onClick={() => navigateWorkspace("webhooks")}><Webhook size={17} /><span>Webhooks</span></button>}
+          {allowed("sla") && canManage && <button className={`nav-item ${workspace === "sla" ? "active" : ""}`} onClick={() => navigateWorkspace("sla")}><Gauge size={17} /><span>Incident SLA targets</span><span className="nav-shortcut">09</span></button>}
+          {allowed("audit") && <button className={`nav-item ${workspace === "audit" ? "active" : ""}`} onClick={() => navigateWorkspace("audit")}><History size={17} /><span>Audit history</span><span className="nav-shortcut">08</span></button>}
+          {allowed("reports") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "reports" ? "active" : ""}`} onClick={() => navigateWorkspace("reports")}><Gauge size={17} /><span>Incident reports</span><span className="nav-shortcut">10</span></button>}
           <div className="sidebar-section-label sidebar-section-spaced">OPERATIONS <span>COMING SOON</span></div>
           {futureOperations.map(({ label, icon: Icon, phase }) => <button className="nav-item nav-disabled" key={label} disabled title={`${label} is planned for ${phase}.`}><Icon size={17} /><span>{label}</span></button>)}
           <div className="sidebar-section-label sidebar-section-spaced">RESOURCES <span>COMING SOON</span></div>
@@ -594,7 +617,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
           workspace === "requests" && requestsVisible ? <RequestsWorkspace /> :
-          workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} /> :
+          workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} canPay={canTakePayments(user.role)} canFinance={canManageFinance(user.role)} /> :
           workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :
           workspace === "sla" && canManage ? <IncidentSlaWorkspace /> :

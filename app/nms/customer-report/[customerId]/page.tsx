@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PrintButton } from "@/app/usage-print-button";
 import { DailyTable, UsageChart, UsageFigures } from "@/app/usage-view";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { shiftPeriod, periodLabel, PERIOD_RE } from "@/lib/kpi/periods";
 import { customerUsage, resolveUsageRange, thisMonth } from "@/lib/nms/customer-usage";
 import { rollupTimeZone } from "@/lib/nms/rollups";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Bandwidth usage statement", robots: 
 export default async function CustomerReport({ params, searchParams }: { params: Promise<{ customerId: string }>; searchParams: Promise<{ period?: string }> }) {
   const session = await getSession();
   if (!session) redirect("/");
-  if (!flags.nms) notFound();
+  if (!(await hasModule(session.organizationId, "monitoring"))) notFound();
   const { customerId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(customerId)) notFound();
   const { period: requested } = await searchParams;

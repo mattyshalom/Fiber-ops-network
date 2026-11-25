@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AUDIT } from "@/lib/audit-events";
 import { requireKpi } from "@/lib/kpi/access";
 import { KPI_ROLES, KPI_ROLE_LABEL, metricsForRole, resolveTargets } from "@/lib/kpi/catalog";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole } from "@/lib/roles";
 
@@ -17,11 +17,12 @@ export async function GET() {
   const { viewer, response } = await requireKpi();
   if (!viewer) return response;
   const overrides = await prisma.kpiTarget.findMany({ where: { organizationId: viewer.organizationId } });
+  const nms = await hasModule(viewer.organizationId, "monitoring");
   return NextResponse.json(KPI_ROLES.map((role) => {
-    const settings = resolveTargets(role, flags.nms, overrides);
+    const settings = resolveTargets(role, nms, overrides);
     return {
       role, label: KPI_ROLE_LABEL[role],
-      metrics: metricsForRole(role, flags.nms).filter((m) => m.kind !== "count").map((m) => ({ metric: m.key, label: m.label, description: m.description, kind: m.kind, default: m.roles[role], ...settings.get(m.key)! })),
+      metrics: metricsForRole(role, nms).filter((m) => m.kind !== "count").map((m) => ({ metric: m.key, label: m.label, description: m.description, kind: m.kind, default: m.roles[role], ...settings.get(m.key)! })),
     };
   }));
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { isKpiRole } from "@/lib/kpi/catalog";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { isAdminRole } from "@/lib/roles";
 
 /**
@@ -16,7 +16,7 @@ export type KpiViewer = { id: string; organizationId: string; role: string; name
 export async function requireKpi() {
   const { session, response } = await requireSession();
   if (response || !session) return { response: response! };
-  if (!flags.kpi) return { response: NextResponse.json({ error: "Staff KPIs are not enabled." }, { status: 404 }) };
+  if (!(await hasModule(session.organizationId, "kpi"))) return { response: NextResponse.json({ error: "Staff KPIs are not enabled." }, { status: 404 }) };
   return { viewer: { id: session.id, organizationId: session.organizationId, role: session.role, name: session.name } as KpiViewer };
 }
 

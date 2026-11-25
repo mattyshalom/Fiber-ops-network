@@ -226,7 +226,7 @@ export async function runPollCycle(options: { deps?: PollDeps; concurrency?: num
   const deps = options.deps ?? defaultPollDeps;
   const now = deps.now();
   const due = await prisma.nmsDevice.findMany({
-    where: { enabled: true, nextPollAt: { lte: now }, ...(options.organizationId ? { organizationId: options.organizationId } : {}) },
+    where: { enabled: true, nextPollAt: { lte: now }, organization: { modules: { has: "monitoring" } }, ...(options.organizationId ? { organizationId: options.organizationId } : {}) },
     select: { id: true, nextPollAt: true },
     orderBy: { nextPollAt: "asc" },
     take: options.batch ?? 500,

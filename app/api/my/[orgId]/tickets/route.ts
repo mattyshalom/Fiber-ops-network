@@ -17,7 +17,7 @@ const schema = z.object({
 /** GET /api/my/:orgId/tickets — the customer's requests. POST — open one. */
 export async function GET(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalRead);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalRead);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
@@ -28,7 +28,7 @@ export async function GET(request: Request, { params }: Context) {
 
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

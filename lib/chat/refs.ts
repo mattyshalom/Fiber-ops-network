@@ -1,4 +1,4 @@
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import type { RefKind } from "@/lib/chat/tokens";
 
@@ -12,10 +12,11 @@ export async function searchRefs(organizationId: string, query: string) {
   const q = query.trim();
   if (q.length < 1) return [];
   const contains = { contains: q, mode: "insensitive" as const };
+  const nms = await hasModule(organizationId, "monitoring");
   const [devices, customers, alarms] = await Promise.all([
-    flags.nms ? prisma.nmsDevice.findMany({ where: { organizationId, OR: [{ name: contains }, { managementIp: { startsWith: q } }] }, select: { id: true, name: true, kind: true, state: true }, take: 6, orderBy: { name: "asc" } }) : [],
+    nms ? prisma.nmsDevice.findMany({ where: { organizationId, OR: [{ name: contains }, { managementIp: { startsWith: q } }] }, select: { id: true, name: true, kind: true, state: true }, take: 6, orderBy: { name: "asc" } }) : [],
     prisma.customer.findMany({ where: { organizationId, OR: [{ accountRef: contains }, { name: contains }, { phone: { contains: q } }] }, select: { id: true, accountRef: true, name: true, status: true }, take: 6, orderBy: { accountRef: "asc" } }),
-    flags.nms ? prisma.nmsAlarm.findMany({ where: { organizationId, state: { not: "CLEARED" }, title: contains }, select: { id: true, title: true, severity: true }, take: 4, orderBy: { openedAt: "desc" } }) : [],
+    nms ? prisma.nmsAlarm.findMany({ where: { organizationId, state: { not: "CLEARED" }, title: contains }, select: { id: true, title: true, severity: true }, take: 4, orderBy: { openedAt: "desc" } }) : [],
   ]);
   return [
     ...devices.map((d) => ({ kind: "device" as const, id: d.id, label: d.name, detail: `${d.kind.toLowerCase()} · ${d.state.toLowerCase()}` })),
@@ -33,8 +34,9 @@ export type RefStatus =
 /** Live status for the chips in the messages on screen (max 100 per request). */
 export async function resolveRefs(organizationId: string, refs: Array<{ kind: RefKind; id: string }>): Promise<RefStatus[]> {
   const ids = (kind: RefKind) => [...new Set(refs.filter((r) => r.kind === kind).map((r) => r.id))];
+  const nms = await hasModule(organizationId, "monitoring");
   const [devices, customers, alarms] = await Promise.all([
-    flags.nms && ids("device").length ? prisma.nmsDevice.findMany({ where: { organizationId, id: { in: ids("device") } }, select: { id: true, name: true, kind: true, state: true, stateSince: true, lastError: true, uptimeSeconds: true, siteAsset: { select: { name: true } } } }) : [],
+    nms && ids("device").length ? prisma.nmsDevice.findMany({ where: { organizationId, id: { in: ids("device") } }, select: { id: true, name: true, kind: true, state: true, stateSince: true, lastError: true, uptimeSeconds: true, siteAsset: { select: { name: true } } } }) : [],
     ids("customer").length ? prisma.customer.findMany({
       where: { organizationId, id: { in: ids("customer") } },
       select: {
@@ -43,7 +45,7 @@ export async function resolveRefs(organizationId: string, refs: Array<{ kind: Re
         incidentLinks: { where: { incident: { status: { notIn: ["RESOLVED", "CLOSED"] } } }, select: { incidentId: true } },
       },
     }) : [],
-    flags.nms && ids("alarm").length ? prisma.nmsAlarm.findMany({ where: { organizationId, id: { in: ids("alarm") } }, select: { id: true, title: true, severity: true, state: true, openedAt: true, deviceId: true } }) : [],
+    nms && ids("alarm").length ? prisma.nmsAlarm.findMany({ where: { organizationId, id: { in: ids("alarm") } }, select: { id: true, title: true, severity: true, state: true, openedAt: true, deviceId: true } }) : [],
   ]);
   const found: RefStatus[] = [
     ...devices.map((d) => ({ kind: "device" as const, id: d.id, name: d.name, deviceKind: d.kind, state: d.state, stateSince: d.stateSince.toISOString(), lastError: d.lastError, uptimeSeconds: d.uptimeSeconds, site: d.siteAsset?.name ?? null })),

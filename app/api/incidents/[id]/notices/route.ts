@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { canReportIncidents, canViewIncidentQueue, requireSession } from "@/lib/api";
 import { incidentNotices, notifyNow } from "@/lib/billing/outage";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -23,7 +23,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { session, response } = await requireSession();
   if (response || !session) return response;
   if (!canViewIncidentQueue(session.role)) return NextResponse.json({ error: "Your role cannot access the incident queue." }, { status: 403 });
-  if (!flags.billing) return NextResponse.json({ available: false });
+  if (!(await hasModule(session.organizationId, "subscribers"))) return NextResponse.json({ available: false });
   const incident = await findIncident((await context.params).id, session);
   if (!incident) return NextResponse.json({ error: "Incident not found." }, { status: 404 });
   return NextResponse.json({ available: true, canAct: canReportIncidents(session.role), ...(await incidentNotices(session.organizationId, incident.id)) });
@@ -35,7 +35,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { session, response } = await requireSession();
   if (response || !session) return response;
   if (!canReportIncidents(session.role)) return NextResponse.json({ error: "Only Customer Support and administrators can message customers." }, { status: 403 });
-  if (!flags.billing) return NextResponse.json({ error: "Customer messages are not enabled." }, { status: 404 });
+  if (!(await hasModule(session.organizationId, "subscribers"))) return NextResponse.json({ error: "Customer messages are not enabled." }, { status: 404 });
   const incident = await findIncident((await context.params).id, session);
   if (!incident) return NextResponse.json({ error: "Incident not found." }, { status: 404 });
   const parsed = schema.safeParse(await request.json().catch(() => null));

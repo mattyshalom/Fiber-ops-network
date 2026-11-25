@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). Building M1.
+Status: **design agreed** (2026-11-24). **M1 built** (2026-11-25); M2 next.
 
 ## 1. Why
 
@@ -141,3 +141,23 @@ Each slice is tested with organizations that have different module sets on the s
    once payments are wired, the payment itself) switches it on. Until then: request → operator.
 3. **New role: Accounts** — payments, wallets, billing reports, refunds and the accounts desk; no RADIUS,
    router, plan-speed or network settings. Added in M1 with its permissions; its desk in M4.
+
+## 12. M1 as built (2026-11-25)
+
+- `Organization.modules` (all ten by default) and `modulesChangedAt`; migration `20261127150000_org_modules`.
+- `lib/modules.ts`: `hasModule` (server switch AND organization, cached 30 s; `clearModuleCache` after a change),
+  `orgModules`, `orgsWithModule`, `moduleForApiPath`.
+- `middleware.ts` stamps `x-fo-path` on every `/api` request (a client's own value is overwritten);
+  `requireSession()` answers 404 "not part of your organization's plan" when the path's module is off.
+  The billing, monitoring, chat, KPI, request and webhook guards also check their module directly.
+- Public pages: `/join`, `/my` and their APIs, the Paystack webhook, the usage link (monitoring) and the
+  "Pay" button on `/paused` need the module. The Telegram bot only links and answers customers of
+  organizations with subscribers.
+- Menus and screens follow the organization's modules; without `network` the map data is not loaded.
+- Workers skip organizations without the module: billing cycle, RADIUS actions, notices, digests, Paystack
+  reconciliation, paid requests, outage notices (subscribers + incidents), poller and ONT cycle, alert
+  planning, chat mentions, SLA notifications (incidents), P5 jobs (insights + network), webhooks.
+- **Accounts role** (`ACCOUNTS`): sees subscribers; records payments, assigns unmatched Paystack payments,
+  gives a customer a Paystack account or link; wallet adjustments and refunds; revenue reports. Cannot add
+  or change subscribers, plans, RADIUS routers or billing settings. Customer Support keeps payments but not
+  adjustments or reports (unchanged).

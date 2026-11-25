@@ -4,7 +4,7 @@ import { createSession } from "@/lib/session";
 
 /** Fixtures and request helpers shared by the integration tests. */
 
-export type Role = "ORG_ADMIN" | "NETWORK_PLANNER" | "NOC_ENGINEER" | "ENGINEER" | "CUSTOMER_SUPPORT" | "FIELD_SUPERVISOR";
+export type Role = "ORG_ADMIN" | "NETWORK_PLANNER" | "NOC_ENGINEER" | "ENGINEER" | "CUSTOMER_SUPPORT" | "FIELD_SUPERVISOR" | "ACCOUNTS";
 export type TestUser = { id: string; email: string; name: string; organizationId: string; role: Role };
 
 const jar = () => (globalThis as unknown as { __cookieJar: Map<string, string> }).__cookieJar;
@@ -13,7 +13,7 @@ const jar = () => (globalThis as unknown as { __cookieJar: Map<string, string> }
 export async function createOrg(label: string) {
   const tag = randomUUID().slice(0, 8);
   const org = await prisma.organization.create({ data: { name: `${label} ${tag}` } });
-  const roles: Role[] = ["ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "ENGINEER", "CUSTOMER_SUPPORT", "FIELD_SUPERVISOR"];
+  const roles: Role[] = ["ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "ENGINEER", "CUSTOMER_SUPPORT", "FIELD_SUPERVISOR", "ACCOUNTS"];
   const users = {} as Record<Role, TestUser>;
   for (const role of roles) {
     const email = `${role.toLowerCase()}-${tag}@it.invalid`;
@@ -57,4 +57,9 @@ export async function createClosure(organizationId: string, code: string, instal
       properties: { closure: { closureType: "DOME", installedAt: installedAt ?? null } },
     },
   });
+}
+
+/** Pretend middleware.ts stamped this API path on the next calls (null: no stamp, as before). */
+export function setRequestPath(path: string | null) {
+  (globalThis as unknown as { __requestPath: { path: string | null } }).__requestPath.path = path;
 }

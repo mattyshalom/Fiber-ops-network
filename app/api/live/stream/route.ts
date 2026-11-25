@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { liveStreamResponse } from "@/lib/live-stream";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,6 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const { session, response } = await requireSession();
   if (response || !session) return response;
-  if (!flags.nms && !flags.chat) return NextResponse.json({ error: "No live features are enabled." }, { status: 404 });
+  if (!(await hasModule(session.organizationId, "monitoring")) && !(await hasModule(session.organizationId, "chat"))) return NextResponse.json({ error: "No live features are enabled." }, { status: 404 });
   return liveStreamResponse(request, session.organizationId);
 }

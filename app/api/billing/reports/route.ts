@@ -7,7 +7,7 @@ import { monthlyReport, parseMonth, reportCsv } from "@/lib/billing/reports";
  * collections report (administrators; docs/p9-billing.md §22). Default: this month.
  */
 export async function GET(request: Request) {
-  const { session, response } = await requireBilling("manage");
+  const { session, response } = await requireBilling("finance");
   if (!session) return response;
   const url = new URL(request.url);
   const raw = url.searchParams.get("month");

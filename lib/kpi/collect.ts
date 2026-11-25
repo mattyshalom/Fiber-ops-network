@@ -2,7 +2,7 @@ import { incidentSamples, surveySamples, type HistoryEvent } from "@/lib/kpi/att
 import { computeMetrics, isKpiRole, overallScore, resolveTargets, roleAverages, type KpiRole, type MetricResult, type Sample } from "@/lib/kpi/catalog";
 import { periodRange } from "@/lib/kpi/periods";
 import { normalizeClosureProfile } from "@/lib/closure";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { calculateBusinessMinutes, isValidWorkSchedule } from "@/lib/incident-sla";
 import { prisma } from "@/lib/prisma";
 
@@ -31,7 +31,7 @@ export async function kpiTimeZone(organizationId: string) {
 }
 
 export async function buildScorecards(organizationId: string, period: string, now = new Date()) {
-  const nmsEnabled = flags.nms;
+  const nmsEnabled = await hasModule(organizationId, "monitoring");
   const policy = await prisma.incidentSlaPolicy.findUnique({ where: { organizationId }, include: { targets: true } });
   const timeZone = policy?.timeZone || process.env.P5_TIME_ZONE?.trim() || DEFAULT_TIME_ZONE;
   const range = periodRange(period, timeZone);

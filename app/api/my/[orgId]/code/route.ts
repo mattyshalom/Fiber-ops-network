@@ -10,7 +10,7 @@ const schema = z.object({ accountRef: z.string().trim().min(1).max(60) });
 /** POST /api/my/:orgId/code — send a sign-in code. Always the same answer, whether or not the account exists. */
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalCode);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalCode);
   if (blocked) return blocked;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter your account number." }, { status: 400 });

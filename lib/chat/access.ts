@@ -1,7 +1,7 @@
 import type { ChatChannel, ChatChannelKind } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole } from "@/lib/roles";
 
@@ -18,7 +18,7 @@ export type ChatUser = { id: string; organizationId: string; role: string; name:
 export async function requireChat() {
   const { session, response } = await requireSession();
   if (response || !session) return { response: response! };
-  if (!flags.chat) return { response: NextResponse.json({ error: "Team chat is not enabled." }, { status: 404 }) };
+  if (!(await hasModule(session.organizationId, "chat"))) return { response: NextResponse.json({ error: "Team chat is not enabled." }, { status: 404 }) };
   return { user: { id: session.id, organizationId: session.organizationId, role: session.role, name: session.name } as ChatUser };
 }
 

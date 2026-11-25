@@ -1,21 +1,26 @@
 import { getSession } from "@/lib/session";
 import { flags } from "@/lib/feature-flags";
+import { orgModules } from "@/lib/modules";
 import { MapWorkspace } from "@/app/map-workspace";
 import { Login } from "@/app/login";
 
 export default async function Home() {
   const session = await getSession();
   if (!session) return <Login />;
+  // Server switches AND this organization's modules (docs/p11-modules.md).
+  const on = new Set(await orgModules(session.organizationId));
+  const insights = on.has("insights");
   return <MapWorkspace
     user={{ id: session.id, name: session.name, email: session.email, role: session.role }}
     passwordSetByAdmin={session.passwordSetByAdmin}
-    predictiveHealth={{ closures: flags.p5DegradationJob, customers: flags.p5SlaForecastJob }}
-    otdrEnabled={flags.p5OtdrParser}
-    roiEnabled={flags.p5RoiReports}
-    webhooksEnabled={flags.p5Webhooks}
-    nmsEnabled={flags.nms}
-    chatEnabled={flags.chat}
-    kpiEnabled={flags.kpi}
-    billingEnabled={flags.billing}
+    predictiveHealth={{ closures: insights && flags.p5DegradationJob, customers: insights && flags.p5SlaForecastJob }}
+    otdrEnabled={insights && flags.p5OtdrParser}
+    roiEnabled={insights && flags.p5RoiReports}
+    webhooksEnabled={on.has("integrations")}
+    nmsEnabled={on.has("monitoring")}
+    chatEnabled={on.has("chat")}
+    kpiEnabled={on.has("kpi")}
+    billingEnabled={on.has("subscribers")}
+    modules={[...on]}
   />;
 }

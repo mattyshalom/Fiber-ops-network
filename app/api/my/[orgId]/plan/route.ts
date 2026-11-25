@@ -31,7 +31,7 @@ async function load(orgId: string, customerId: string, body: unknown) {
 /** PUT /api/my/:orgId/plan — quote a change. POST — make it. */
 export async function PUT(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalRead);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalRead);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
@@ -47,7 +47,7 @@ export async function PUT(request: Request, { params }: Context) {
 
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

@@ -52,6 +52,7 @@ function usablePolicy(policy: DatabasePolicy | null): IncidentSlaPolicy | null {
 
 async function queueOverdueAlerts(now: Date) {
   const policies = await prisma.incidentSlaPolicy.findMany({
+    where: { organization: { modules: { has: "incidents" } } },
     include: { targets: true },
   });
   const twilioConfig = whatsappProviderConfig();

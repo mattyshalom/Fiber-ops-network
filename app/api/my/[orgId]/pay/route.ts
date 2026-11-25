@@ -14,7 +14,7 @@ const schema = z.discriminatedUnion("action", [
 /** POST /api/my/:orgId/pay — the signed-in customer pays (Paystack checkout) or gets their own bank account number. */
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

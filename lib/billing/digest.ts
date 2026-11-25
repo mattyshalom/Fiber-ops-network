@@ -189,7 +189,7 @@ export async function sendDueDigests(now = new Date(), send?: Sender) {
   const tz = rollupTimeZone();
   const today = localDay(now, tz).date;
   const time = localTime(now, tz);
-  const orgs = await prisma.organization.findMany({ select: { id: true, settings: true } });
+  const orgs = await prisma.organization.findMany({ where: { modules: { has: "subscribers" } }, select: { id: true, settings: true } });
   const results: Array<{ organizationId: string; sent: number; error: string | null; monthly?: boolean }> = [];
   for (const org of orgs) {
     const s = readDigestSettings(org.settings);

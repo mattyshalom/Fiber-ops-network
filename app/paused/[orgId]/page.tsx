@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -15,6 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function Paused({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
   const org = UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
+  const canPay = !!org && (await hasModule(orgId, "subscribers"));
   const contact = (org?.settings as { supportPhone?: string; supportEmail?: string } | null) ?? {};
   return <main className="usage-page">
     <section className="usage-card paused-card">
@@ -26,7 +28,7 @@ export default async function Paused({ params }: { params: Promise<{ orgId: stri
         <li><strong>Your connection comes back on its own</strong> as soon as the payment is confirmed — usually within a minute. You may need to refresh this page.</li>
       </ol>
       {(contact.supportPhone || contact.supportEmail) && <p className="paused-contact">Need help? {contact.supportPhone && <>Call <a href={`tel:${contact.supportPhone}`}>{contact.supportPhone}</a></>}{contact.supportPhone && contact.supportEmail ? " or " : ""}{contact.supportEmail && <>e-mail <a href={`mailto:${contact.supportEmail}`}>{contact.supportEmail}</a></>}.</p>}
-      {org && <p><a className="primary-button paused-pay" href={`/my/${orgId}`}>Sign in to pay</a></p>}
+      {canPay && <p><a className="primary-button paused-pay" href={`/my/${orgId}`}>Sign in to pay</a></p>}
       <p className="paused-foot">Already paid? Wait a minute, then reload. If it is still paused after 10 minutes, contact us with your account number.</p>
     </section>
   </main>;

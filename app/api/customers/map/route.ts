@@ -2,6 +2,7 @@ import { ConnectionStatus, SplitterStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { createServiceTracer, indexCustomerDropEnds } from "@/lib/fiber-graph";
 import { prisma } from "@/lib/prisma";
 
@@ -9,6 +10,7 @@ export async function GET() {
   const { session, response } = await requireSession();
   if (response || !session) return response;
   const organizationId = session.organizationId;
+  const showRisk = flags.p5SlaForecastJob && (await hasModule(organizationId, "insights"));
 
   const customers = await prisma.customer.findMany({
     where: { organizationId, latitude: { not: null }, longitude: { not: null } },
@@ -64,7 +66,7 @@ export async function GET() {
       fat: port?.fat ?? null,
       portNumber: port?.number ?? null,
       // Stored by the P5 SLA forecast job; withheld while that feature is off.
-      slaRiskScore: flags.p5SlaForecastJob ? customer.slaRiskScore : null,
+      slaRiskScore: showRisk ? customer.slaRiskScore : null,
     };
     if (!port) return { ...base, status: "UNASSIGNED", chain: [] };
     const start = port.dropStrandId ? findDropEnd(customer.id, port.dropStrandId) : undefined;

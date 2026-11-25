@@ -9,7 +9,7 @@ type Context = { params: Promise<{ orgId: string }> };
 /** GET /api/my/:orgId/status — "is my internet down?" for the signed-in customer (docs/p9-billing.md §24). */
 export async function GET(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalLive);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalLive);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });

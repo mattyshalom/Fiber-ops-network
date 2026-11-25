@@ -9,7 +9,7 @@ type Context = { params: Promise<{ orgId: string }> };
 /** POST /api/my/:orgId/logout?everywhere=1 — sign out (everywhere: on every device). */
 export async function POST(request: Request, { params }: Context) {
   const { orgId } = await params;
-  const blocked = portalGuard(request, orgId, RATE_LIMITS.portalAction);
+  const blocked = await portalGuard(request, orgId, RATE_LIMITS.portalAction);
   if (blocked) return blocked;
   const session = await customerSession(orgId);
   if (session && !session.preview && new URL(request.url).searchParams.get("everywhere") === "1") {

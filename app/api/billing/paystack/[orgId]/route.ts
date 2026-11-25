@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { creditPaystack } from "@/lib/billing/paystack-credit";
 import { loadPaystack, PAYSTACK_IPS, verifySignature } from "@/lib/billing/paystack";
 import { prisma } from "@/lib/prisma";
@@ -16,9 +16,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * retries (reconciliation also catches up every 15 minutes).
  */
 export async function POST(request: Request, { params }: Context) {
-  if (!flags.billing) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const { orgId } = await params;
-  if (!UUID.test(orgId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  if (!UUID.test(orgId) || !(await hasModule(orgId, "subscribers"))) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const settings = await loadPaystack(orgId);
   if (!settings.secretKey) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (settings.checkIps) {

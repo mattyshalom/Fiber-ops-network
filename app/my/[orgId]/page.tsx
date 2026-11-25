@@ -5,7 +5,7 @@ import { connectionCheck } from "@/lib/billing/connection-check";
 import { customerBotLink } from "@/lib/billing/customer-telegram";
 import { customerSession } from "@/lib/billing/portal";
 import { portalData, type PortalData } from "@/lib/billing/portal-data";
-import { flags } from "@/lib/feature-flags";
+import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -50,7 +50,7 @@ function PeriodBar({ start, end, now }: { start: string | null; end: string | nu
 export default async function MyAccount({ params, searchParams }: { params: Promise<{ orgId: string }>; searchParams: Promise<{ paid?: string; tab?: string; report?: string }> }) {
   const { orgId } = await params;
   const { paid, tab: tabParam, report } = await searchParams;
-  const org = flags.billing && UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }) : null;
+  const org = UUID.test(orgId) && (await hasModule(orgId, "subscribers")) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }) : null;
   if (!org) return <main className="usage-page"><section className="usage-card usage-message"><h1>Page not found</h1><p>Check the address you were given.</p></section></main>;
   const session = await customerSession(orgId);
   if (!session) return <main className="usage-page"><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;

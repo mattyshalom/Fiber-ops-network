@@ -63,7 +63,8 @@ export async function planOutageNotices(now = new Date()) {
   const tz = rollupTimeZone();
   const time = localTime(now, tz);
   let queued = 0;
-  const orgs = await prisma.organization.findMany({ select: { id: true, settings: true } });
+  // Outage notices need both modules: incidents raise them, subscribers are told (docs/p11-modules.md §3).
+  const orgs = await prisma.organization.findMany({ where: { modules: { hasEvery: ["subscribers", "incidents"] } }, select: { id: true, settings: true } });
   for (const org of orgs) {
     const s = readOutageSettings(org.settings);
     if (!s.enabled) continue;
@@ -111,7 +112,7 @@ export async function deliverOutageNotices(limit = 50, options: { config?: SmtpC
   const appUrl = (options.appUrl === undefined ? process.env.APP_URL?.trim() : options.appUrl) || null;
   const telegram = options.telegram === undefined ? (customerTelegramReady() ? sendCustomerTelegram : null) : options.telegram;
   const pending = await prisma.outageNotice.findMany({
-    where: { status: "PENDING" }, orderBy: { id: "asc" }, take: limit,
+    where: { status: "PENDING", organization: { modules: { has: "subscribers" } } }, orderBy: { id: "asc" }, take: limit,
     include: { customer: { select: { name: true, email: true, phone: true, whatsappOptIn: true, telegramChatId: true } }, incident: { select: { status: true, category: true } }, organization: { select: { name: true, settings: true } } },
   });
   const wa = new Map<string, WhatsAppSettings>();
