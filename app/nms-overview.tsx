@@ -1,5 +1,6 @@
 "use client";
 
+import { LiveNumber } from "@/app/live-number";
 import { useEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, CircleHelp, Clock3, Network, Server, XCircle, type LucideIcon } from "lucide-react";
 import type { ActiveAlarms } from "@/app/nms-alarms";
@@ -69,13 +70,13 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
         const active = stateFilter === s.key;
         return <button type="button" key={s.key} className={`nms-widget nms-ov-state tone-${s.tone} ${count && s.tone !== "ok" && s.tone !== "none" ? "lit" : ""} ${active ? "active" : ""}`} aria-pressed={active} onClick={() => onStateFilter(active ? "" : s.key)}>
           <span className="nms-ov-label"><s.Icon size={13} aria-hidden /> {s.label}</span>
-          <strong>{loading ? "—" : count}</strong>
+          <strong>{loading ? "—" : <LiveNumber value={count} upIsGood={s.key === "UP"} />}</strong>
           <small>{active ? "Showing only these · click to clear" : `of ${deviceCount} device${deviceCount === 1 ? "" : "s"}`}</small>
         </button>;
       })}
       <div className={`nms-widget nms-ov-state ${severe ? "tone-bad lit" : "tone-ok"}`}>
         <span className="nms-ov-label">{severe ? <XCircle size={13} aria-hidden /> : <CheckCircle2 size={13} aria-hidden />} Active alarms</span>
-        <strong>{openAlarms ?? "—"}</strong>
+        <strong><LiveNumber value={openAlarms} upIsGood={false} /></strong>
         <small>{alarms ? `${severe} critical or major · ${alarms.unacknowledged} not acknowledged` : ""}</small>
       </div>
       <button type="button" className={`nms-widget nms-ov-state ${availOk ? "tone-ok" : "tone-warn lit"}`} onClick={onShowAvailability}>
@@ -88,12 +89,12 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
     {fleet && <div className="nms-ov-tiles nms-ov-fleet" aria-label="Fleet">
       <div className="nms-widget nms-ov-state tone-info">
         <span className="nms-ov-label"><Server size={13} aria-hidden /> Registered devices</span>
-        <strong>{loading ? "—" : fleet.devices}</strong>
+        <strong>{loading ? "—" : <LiveNumber value={fleet.devices} neutral />}</strong>
         <small>{(summary.UP ?? 0) + (summary.DEGRADED ?? 0)} answering · {summary.DOWN ?? 0} down</small>
       </div>
       <div className="nms-widget nms-ov-state tone-info">
         <span className="nms-ov-label"><Network size={13} aria-hidden /> Interfaces up</span>
-        <strong>{fleet.interfacesUp === null ? "—" : fleet.interfacesUp}<small className="nms-ov-of"> / {fleet.interfaces ?? "—"}</small></strong>
+        <strong><LiveNumber value={fleet.interfacesUp} /><small className="nms-ov-of"> / <LiveNumber value={fleet.interfaces} neutral /></small></strong>
         <small>{fleet.monitoredInterfaces === null ? "" : `${fleet.monitoredInterfaces} monitored with traffic history`}</small>
       </div>
       {([
@@ -105,7 +106,7 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
         return <button type="button" key={t.key} className={`nms-widget nms-ov-state ${t.count ? (t.key === "attention" ? "tone-bad lit" : "tone-warn lit") : "tone-ok"} ${active ? "active" : ""}`} aria-pressed={active}
           onClick={() => onHealthFilter?.(active ? "" : t.key)} title={t.hint}>
           <span className="nms-ov-label"><t.Icon size={13} aria-hidden /> {t.label}</span>
-          <strong>{loading ? "—" : t.count}</strong>
+          <strong>{loading ? "—" : <LiveNumber value={t.count} upIsGood={false} />}</strong>
           <small>{active ? "Showing only these · click to clear" : t.hint}</small>
         </button>;
       })}

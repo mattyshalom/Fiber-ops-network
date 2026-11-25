@@ -18,6 +18,7 @@ import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type Activ
 import { DesktopAlertsToggle, LIVE_EVENT } from "@/app/nms-alert-watcher";
 import { TimeSeriesChart, UtilisationBar } from "@/app/nms-charts";
 import { AnalyticsPanel } from "@/app/nms-analytics";
+import { PingWatchPanel, type PingCard } from "@/app/nms-ping-watch";
 import { DEFAULT_FLEET_LIMITS, FleetTable, needsAttention, performanceIssue, type FleetLimits } from "@/app/nms-fleet";
 
 /** Network monitoring (P7, docs/p7-nms.md): device states, busiest ports, interfaces by type, and graphs. */
@@ -126,6 +127,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
   const [panel, setPanel] = useState<null | "add" | "edit" | "import" | "settings">(null);
   const [detailKey, setDetailKey] = useState(0);
   const [busiest, setBusiest] = useState<BusyPort[]>([]);
+  // Ping watch (docs/p12-noc.md §12): the same addresses as on the NOC wall.
+  const [pingWatch, setPingWatch] = useState<PingCard[]>([]);
   const [alarms, setAlarms] = useState<ActiveAlarms | null>(null);
   const [windows, setWindows] = useState<MaintenanceWindow[]>([]);
   const [thresholds, setThresholds] = useState<Thresholds | null>(null);
@@ -151,6 +154,11 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
       api<ActiveAlarms>("/api/nms/alarms"),
       api<MaintenanceWindow[]>("/api/nms/maintenance"),
     ]);
+    // Ping watch is extra: if it fails the rest of the screen still loads.
+    const targets = await api<Array<{ id: string; name: string; address: string; icon: string; group: string | null; enabled: boolean; state: string; stateSince: string; lastRttMs: number | null; lastLossPct: number | null; lastCheckedAt: string | null; customer: { accountRef: string; name: string } | null; availability24h: number | null; outages24h: number; flapping: boolean }>>("/api/nms/ping-targets").catch(() => []);
+    setPingWatch(targets.filter((t) => t.enabled).map((t) => ({ id: t.id, name: t.name, address: t.address, icon: t.icon, group: t.group, state: t.state, since: t.stateSince,
+      rttMs: t.lastRttMs, lossPct: t.lastLossPct, checkedAt: t.lastCheckedAt, customer: t.customer ? `${t.customer.accountRef} · ${t.customer.name}` : null,
+      availability24h: t.availability24h, outages24h: t.outages24h, flapping: t.flapping })));
     setAlarms(active);
     setWindows(maintenance);
     setThresholds(settings.thresholds);
@@ -273,6 +281,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
       healthFilter={healthFilter} onHealthFilter={(f) => { setHealthFilter(f); if (f) setStateFilter(""); }}
       alarms={alarms} busiest={busiest} refreshKey={updatedAt} onOpenPort={(deviceId, interfaceId) => openDevice(deviceId, interfaceId)}
       onShowBandwidth={() => setShowBandwidth(true)} onShowAvailability={() => setShowReport(true)} />
+
+    <PingWatchPanel targets={pingWatch} now={now} canManage={canOperate} display={false} onChanged={load} />
 
     <AlarmsPanel active={alarms} now={now} canOperate={canOperate} onChanged={load} onOpenDevice={(id, interfaceId) => openDevice(id, interfaceId ?? null)} />
 

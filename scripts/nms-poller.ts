@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { prunePingEvents, runPingWatchCycle } from "@/lib/nms/ping-watch";
 import { flags } from "@/lib/feature-flags";
 import { runOntCycle } from "@/lib/nms/onts";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
@@ -60,6 +61,18 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, 60_000));
     }
   })();
+  // Ping watch (docs/p12-noc.md §12): its own quick loop, alongside the device polls.
+  void (async () => {
+    while (!stopRequested) {
+      try {
+        const changes = (await runPingWatchCycle()).filter((r) => r.changed);
+        for (const c of changes) console.info(`[nms] Ping watch ${c.id}: now ${c.state}`);
+      } catch (error) {
+        console.error("[nms] Ping watch failed.", error instanceof Error ? error.message : error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
+  })();
   let lastPrune = 0;
   let lastRollup = 0;
   while (!stopRequested) {
@@ -78,6 +91,7 @@ async function main() {
       if (Date.now() - lastPrune > PRUNE_EVERY_MS) {
         const old = await pruneRollups();
         if (old) console.info(`[nms] Removed ${old} summaries past their retention.`);
+        await prunePingEvents().catch(() => 0);
         const removed = await pruneSamples(retentionHours);
         if (removed) console.info(`[nms] Removed ${removed} samples older than ${retentionHours}h.`);
         lastPrune = Date.now();

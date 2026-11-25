@@ -42,7 +42,7 @@ describe("NOC wall", () => {
     expect(r.body.alarmCounts).toMatchObject({ CRITICAL: 1, MAJOR: 1 });
     expect(r.body.alarms.map((x) => x.title)).toEqual(["core-1 is down", "PON 0/1/0 lost light"]);
     expect(r.body.notUp.map((d) => d.name)).toEqual(["core-1"]);
-    expect(r.body.onts).toEqual({ online: 2, offline: 1, weak: 1 });
+    expect(r.body.onts).toEqual({ online: 2, offline: 1, weak: 1, total: 3 }); // REMOVED ONTs are not counted
     expect(r.body.pons).toEqual([{ olt: "OLT-Alagbole", pon: "GPON 0/1/0", online: 2, offline: 1, weak: 1 }]);
     expect(r.body.busiest.map((p) => [p.name, p.pct])).toEqual([["sfp-uplink", 85], ["ether2", 10]]);
   });
@@ -62,8 +62,8 @@ describe("shift handover", () => {
     expect((await handover(request("/x", { body: { body: "x" } })))!.status).toBe(400);
     await signInAs(a.users.CUSTOMER_SUPPORT);
     expect((await handover(request("/x", { body: { body: "Not allowed here" } })))!.status).toBe(403);
-    const list = await readJson<Array<{ body: string; by: string }>>(await handoverList());
-    expect(list.body.map((n) => n.body)).toEqual(["Core-1 PSU replaced; watch temperature overnight."]);
+    const list = await readJson<{ notes: Array<{ body: string; by: string }> }>(await handoverList(request("/api/nms/handover")));
+    expect(list.body.notes.map((n) => n.body)).toEqual(["Core-1 PSU replaced; watch temperature overnight."]);
     const w = await readJson<Wall>(await wall());
     expect(w.body.notes[0]).toMatchObject({ body: "Core-1 PSU replaced; watch temperature overnight.", by: a.users.NOC_ENGINEER.name });
   });

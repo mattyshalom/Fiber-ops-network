@@ -2797,7 +2797,7 @@ div.bill-tile { cursor: default; }
 .noc-wall-fresh { color: var(--text-faint); font-size: 9px; }
 .noc-wall-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .noc-tile { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--edge-soft); border-left-width: 4px; border-radius: 10px; background: var(--panel); }
-.noc-tile span { color: var(--text-soft); font-size: 10px; font-weight: 600; }
+.noc-tile > span { color: var(--text-soft); font-size: 10px; font-weight: 600; }
 .noc-tile strong { color: var(--text-strong); font-size: 30px; font-variant-numeric: tabular-nums; }
 .noc-tile strong small { color: var(--text-faint); font-size: 13px; font-weight: 500; }
 .noc-tile.ok { border-left-color: var(--status-success-text); }
@@ -2855,8 +2855,8 @@ div.bill-tile { cursor: default; }
 /* Full screen and TV links: exactly one screen; the grid takes the height left under the tiles and
    panels scroll inside instead of the page. */
 .noc-wall.display { height: 100vh; }
-.noc-wall.full, .noc-wall.display { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
-.noc-wall.full .noc-wall-grid, .noc-wall.display .noc-wall-grid { min-height: 0; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); }
+.noc-wall.full, .noc-wall.display { display: flex; flex-direction: column; overflow: hidden; }
+.noc-wall.full .noc-wall-grid, .noc-wall.display .noc-wall-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); }
 .noc-wall.full .noc-panel-body, .noc-wall.display .noc-panel-body { max-height: none; }
 .noc-manage { border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
 .noc-manage > summary { padding: 8px 12px; color: var(--text-soft); font-size: 10.5px; font-weight: 600; cursor: pointer; }
@@ -3005,3 +3005,116 @@ a.soft-button.disabled { pointer-events: none; opacity: .5; }
 .nms-dash-outages li.open { border-left-color: var(--status-danger-text); }
 .nms-dash-outages small { color: var(--text-soft); }
 .noc-table { width: 100%; table-layout: fixed; } .noc-table th.num, .noc-table td.num { width: 84px; } .noc-table td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Live counters (docs/p12-noc.md §11) */
+.live-num { position: relative; display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; }
+.live-delta { position: absolute; top: -0.2em; left: 100%; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1.4; white-space: nowrap; pointer-events: none; animation: live-delta-float 2.6s ease-out forwards; }
+.live-delta.good { background: var(--status-success-bg); color: var(--status-success-text); }
+.live-delta.bad { background: var(--status-danger-bg); color: var(--status-danger-text); }
+.live-delta.neutral { background: var(--status-neutral-bg); color: var(--status-neutral-text); }
+@keyframes live-delta-float { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1.05); } 75% { opacity: 1; transform: translateY(-4px); } 100% { opacity: 0; transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .live-delta { animation: live-delta-fade 2.6s linear forwards; } }
+@keyframes live-delta-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* NOC wall: live tiles, heartbeat, events, handover actions (docs/p12-noc.md §11) */
+.noc-tile strong { line-height: 1.15; }
+.noc-tile-sub { color: var(--text-soft); font-size: 9.5px; }
+.noc-tile .live-delta { font-size: 12px; }
+.noc-stale { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 2px solid var(--status-danger-text); border-radius: 10px; background: var(--status-danger-bg); color: var(--status-danger-text); font-size: 12px; font-weight: 700; animation: noc-pulse 2s ease-in-out infinite; }
+@keyframes noc-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-danger-text) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .noc-stale { animation: none; } }
+.noc-events { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.noc-events-label { flex: none; color: var(--accent-text); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.noc-events ul { display: flex; gap: 14px; min-width: 0; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
+.noc-events li { flex: none; padding-left: 7px; border-left: 3px solid var(--edge); color: var(--text-strong); font-size: 10px; white-space: nowrap; }
+.noc-events li time { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.noc-events li em { color: var(--text-soft); font-style: normal; }
+.noc-events li.ok { border-left-color: var(--status-success-text); }
+.noc-events li.sev-critical { border-left-color: var(--status-danger-text); }
+.noc-events li.sev-major { border-left-color: var(--status-warning-text); }
+.noc-notes li { grid-template-columns: minmax(0, 1fr) auto; }
+.noc-note-actions { display: inline-flex; gap: 2px; opacity: .55; }
+.noc-notes li:hover .noc-note-actions, .noc-note-actions:focus-within { opacity: 1; }
+.noc-note-important { border-left: 3px solid var(--status-danger-text); background: var(--status-danger-bg) !important; }
+.noc-note-important strong { color: var(--status-danger-text) !important; }
+.noc-star.on, .noc-star-icon { color: var(--status-warning-text); fill: currentColor; }
+.noc-star-icon { margin-right: 4px; vertical-align: -1px; }
+.noc-notes-foot { margin: 6px 0 0; color: var(--text-soft); font-size: 9.5px; }
+.noc-notes-foot .text-action { display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; }
+.noc-history .nms-chart-modal-bar h2 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-strong); font-size: 15px; }
+.noc-history-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.noc-history tr.noc-done td { color: var(--text-soft); }
+
+/* Ping watch (docs/p12-noc.md §12) */
+.noc-ping .noc-ping-sum { display: inline-flex; gap: 6px; margin-left: auto; }
+.noc-ping .noc-ping-sum .noc-count { margin-left: 0; }
+.noc-ping-manage { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; }
+.noc-ping-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px !important; max-height: 132px; overflow-y: auto; }
+.noc-wall.full .noc-ping-grid, .noc-wall.display .noc-ping-grid { max-height: 124px; }
+.noc-ping-card { display: grid !important; grid-template-columns: 32px minmax(0, 1fr) auto !important; align-items: center; gap: 8px !important; padding: 6px 8px !important; border: 1px solid var(--edge-soft); border-left: 4px solid var(--edge); border-radius: 8px; background: var(--panel-soft); }
+.noc-ping-card.up { border-left-color: var(--status-success-text); }
+.noc-ping-card.down { border-color: var(--status-danger-text); border-left-color: var(--status-danger-text); background: var(--status-danger-bg) !important; animation: noc-ping-alert 1.6s ease-in-out infinite; }
+@keyframes noc-ping-alert { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-danger-text) 30%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .noc-ping-card.down { animation: none; } }
+.noc-ping-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--edge-soft); color: var(--text-soft); }
+.noc-ping-card.up .noc-ping-icon { background: var(--status-success-bg); color: var(--status-success-text); }
+.noc-ping-card.down .noc-ping-icon { background: var(--status-danger-text); color: #fff; }
+.noc-ping-text { min-width: 0; }
+.noc-ping-text strong { display: block; overflow: hidden; color: var(--text-strong); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.noc-ping-text small { color: var(--text-soft); font-size: 9px; }
+.noc-ping-state { display: grid; justify-items: end; gap: 1px; }
+.noc-ping-state small { color: var(--text-soft); font-size: 8.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.noc-ping-badge { padding: 1px 6px; border-radius: 4px; background: var(--status-neutral-bg); color: var(--status-neutral-text); font-size: 8.5px; font-weight: 800; }
+.noc-ping-card.up .noc-ping-badge { background: var(--status-success-text); color: #fff; }
+.noc-ping-card.down .noc-ping-badge { background: var(--status-danger-text); color: #fff; }
+.noc-ping-modal { max-width: 980px; }
+.noc-ping-modal .nms-chart-modal-bar h2 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-strong); font-size: 15px; }
+.noc-ping-form { display: grid; gap: 8px; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.noc-icon-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; }
+.noc-icon-picker legend { margin-bottom: 4px; }
+.noc-icon-picker button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--text-soft); cursor: pointer; }
+.noc-icon-picker button:hover { border-color: var(--accent-text); color: var(--accent-text); }
+.noc-icon-picker button.on { border-color: var(--accent-text); background: var(--accent-bg); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.noc-icon-picker small { margin-left: 6px; }
+.noc-ping-customer { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; }
+.noc-ping-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--edge); }
+.noc-ping-dot.up { background: var(--status-success-text); }
+.noc-ping-dot.down { background: var(--status-danger-text); }
+.noc-ping-row-actions { white-space: nowrap; }
+.nms-workspace .noc-ping { margin: 10px 0; }
+/* Ping watch keeps its own height: in the in-app wall (a fixed-height grid) and in full screen (a
+   column that fits one screen) it must not shrink under the panels below it. */
+.noc-wall > .noc-ping { flex: none; min-height: max-content; }
+.noc-wall > .noc-events, .noc-wall > .noc-wall-tiles, .noc-wall > .noc-stale { flex: none; }
+/* In-app wall (fixed height, scrolls): every row takes its full content height instead of shrinking. */
+.noc-wall:not(.full):not(.display) { grid-auto-rows: max-content; }
+.noc-ping-grid { flex: none; }
+
+/* Ping watch report and flapping (docs/p12-noc.md §13) */
+.noc-flap { display: inline-block; margin-top: 2px; padding: 0 5px; border-radius: 4px; background: var(--status-warning-text); color: #fff; font-size: 8px; font-weight: 800; letter-spacing: .03em; }
+.noc-ping-card.noc-click { cursor: pointer; }
+.noc-ping-card.noc-click:hover, .noc-ping-card.noc-click:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.noc-report { max-width: 1000px; }
+.noc-report h3 { display: flex; align-items: center; gap: 6px; margin: 14px 0 6px; color: var(--text-strong); font-size: 12.5px; }
+.noc-report-title { display: flex; align-items: center; gap: 10px; }
+.noc-report-title h2 { margin: 0; color: var(--text-strong); font-size: 17px; }
+.noc-report-title small { color: var(--text-soft); font-size: 10px; }
+.noc-report-title.up .noc-ping-icon { background: var(--status-success-bg); color: var(--status-success-text); }
+.noc-report-title.down .noc-ping-icon { background: var(--status-danger-text); color: #fff; }
+.noc-report-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; padding: 8px 12px; border: 1px solid var(--edge-soft); border-left: 4px solid var(--edge); border-radius: 8px; background: var(--panel); font-size: 11px; }
+.noc-report-status strong { padding: 2px 8px; border-radius: 4px; background: var(--status-neutral-bg); color: var(--status-neutral-text); font-size: 10px; }
+.noc-report-status.up { border-left-color: var(--status-success-text); }
+.noc-report-status.up strong { background: var(--status-success-text); color: #fff; }
+.noc-report-status.down { border-left-color: var(--status-danger-text); background: var(--status-danger-bg); }
+.noc-report-status.down strong { background: var(--status-danger-text); color: #fff; }
+.noc-report-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.noc-report-chart { padding: 8px 10px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); }
+.noc-trend { display: block; width: 100%; height: auto; }
+.noc-trend-grid { stroke: var(--edge-soft); stroke-width: 1; }
+.noc-trend-label { fill: var(--text-soft); font-size: 10px; }
+.noc-trend-avg { fill: none; stroke: var(--accent-text); stroke-width: 2; }
+.noc-trend-max { fill: none; stroke: var(--accent-text); stroke-width: 1; opacity: .3; }
+.noc-trend-dot { fill: var(--accent-text); }
+.noc-trend-fail { fill: var(--status-danger-text); opacity: .55; }
+.noc-report-ongoing td { background: var(--status-danger-bg); }
+@media (max-width: 700px) { .noc-report-tiles { grid-template-columns: minmax(0, 1fr); } }

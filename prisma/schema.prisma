@@ -185,6 +185,7 @@ model Organization {
   nmsHandoverNotes         NmsHandoverNote[]
   nmsWallDisplays          NmsWallDisplay[]
   billingDayCloses         BillingDayClose[]
+  nmsPingTargets           NmsPingTarget[]
   serviceRequests          ServiceRequest[]
   serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
@@ -309,6 +310,8 @@ model User {
   nmsHandoverNotes          NmsHandoverNote[]            @relation("NmsHandoverAuthor")
   nmsWallDisplays           NmsWallDisplay[]             @relation("NmsWallDisplayCreator")
   billingDayCloses          BillingDayClose[]            @relation("BillingDayCloser")
+  nmsHandoverResolved       NmsHandoverNote[]            @relation("NmsHandoverResolver")
+  nmsPingTargets            NmsPingTarget[]              @relation("NmsPingTargetCreator")
 
   @@unique([email])
   @@unique([organizationId, email])
@@ -666,6 +669,7 @@ model Customer {
   communications   IncidentCommunication[]
   portReservations PortReservation[]
   slaRiskScore     String                  @default("LOW") // LOW / MEDIUM / HIGH / CRITICAL (P5)
+  nmsPingTargets   NmsPingTarget[]
 
   @@unique([organizationId, accountRef])
   @@index([telegramChatId])
@@ -2343,11 +2347,18 @@ model NmsHandoverNote {
   organizationId String       @db.Uuid
   authorId       String?      @db.Uuid
   body           String       @db.Text
+  /// Pinned at the top of the wall in red until resolved.
+  important      Boolean      @default(false)
   createdAt      DateTime     @default(now())
+  /// Taken care of: off the active list, kept in the day's history (docs/p12-noc.md §11).
+  resolvedAt     DateTime?
+  resolvedById   String?      @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   author         User?        @relation("NmsHandoverAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  resolvedBy     User?        @relation("NmsHandoverResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId, createdAt])
+  @@index([organizationId, resolvedAt])
 }
 
 /// A wall TV's link to the NOC wall: shows the wall only, no session (docs/p11-modules.md §15).
@@ -2383,4 +2394,70 @@ model BillingDayClose {
   closedBy       User?        @relation("BillingDayCloser", fields: [closedById], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, day])
+}
+
+/// Ping watch (docs/p12-noc.md §12): IP addresses the NOC wants to see up or down on the wall —
+/// customers' addresses and special services or devices that are not monitored devices.
+model NmsPingTarget {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  name           String
+  address        String
+  /// Icon key (lib/nms/ping-watch.ts PING_ICONS).
+  icon           String               @default("server")
+  group          String?
+  customerId     String?              @db.Uuid
+  enabled        Boolean              @default(true)
+  /// UP / DOWN / UNKNOWN (not checked yet).
+  state          String               @default("UNKNOWN")
+  stateSince     DateTime             @default(now())
+  failureCount   Int                  @default(0)
+  /// First failed check of the current run of failures: when it really stopped answering.
+  firstFailAt    DateTime?
+  lastRttMs      Float?
+  lastLossPct    Float?
+  lastCheckedAt  DateTime?
+  nextCheckAt    DateTime             @default(now())
+  createdById    String?              @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdBy      User?                @relation("NmsPingTargetCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  events         NmsPingTargetEvent[]
+  hours          NmsPingTargetHour[]
+
+  @@unique([organizationId, address])
+  @@index([enabled, nextCheckAt])
+}
+
+/// Up / down changes of a ping-watch address (its history and "down for …").
+model NmsPingTargetEvent {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String        @db.Uuid
+  targetId       String        @db.Uuid
+  /// UP / DOWN (at = when it really changed), PAUSED / RESUMED (not monitored in between)
+  kind           String
+  at             DateTime      @default(now())
+  target         NmsPingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([targetId, at])
+  @@index([organizationId, at])
+}
+
+/// Ping watch statistics per address and hour (kept 90 days): the report's latency and loss trend.
+model NmsPingTargetHour {
+  targetId       String        @db.Uuid
+  organizationId String        @db.Uuid
+  hour           DateTime
+  checks         Int           @default(0)
+  failures       Int           @default(0)
+  rttSum         Float         @default(0)
+  rttCount       Int           @default(0)
+  rttMax         Float?
+  lossSum        Float         @default(0)
+  target         NmsPingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@id([targetId, hour])
+  @@index([organizationId, hour])
 }

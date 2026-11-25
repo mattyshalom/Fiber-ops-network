@@ -206,3 +206,63 @@ Grafana's own query API).
 - **Port names flipping**: when a busy OLT did not answer the ifXTable walk, every port was renamed to its
   long ifDescr ("Huawei-MA5800-…-GPON_UNI 0/3/2") and port descriptions were wiped for that poll. The
   poller now keeps the known name and description when ifXTable did not answer.
+
+## 11. Live counters, handover workflow, heartbeat (2026-11-25)
+
+- **Live counters** (app/live-number.tsx): every live count on the NOC wall and the Network monitoring
+  overview rolls to its new value and shows a floating +N / −N chip — green when the change is good,
+  red when bad (e.g. ONTs online −1 is red, critical alarms +1 is red), grey for totals. No animation on
+  the first value; "reduce motion" respected. In the app the wall also refreshes on every live event
+  (within a second) instead of only every 15 seconds; TV links refresh on the timer.
+- **Wall tiles**: Critical alarms · Major alarms (+ minor / warning) · **Devices up / total** (and how
+  many down) · **ONTs online / total** (and % online) · ONTs offline · Weak light (≤ −27 dBm).
+- **Shift handover** (lib/nms/handover.ts, migration `20261129120000_handover_resolve`):
+  - **Done** takes a note off the wall and records who and when; it stays in the day's history and can
+    be reopened. "N done today" under the list.
+  - **Important** (star): pinned at the top in red.
+  - **Delete** only for a note written by mistake: its author within an hour, or an administrator;
+    otherwise "mark it done instead". Every action is audited.
+  - **History** (every day kept): previous / next day or a date, each note with who wrote it, whether it
+    was done and by whom; **CSV** per day (`/api/nms/handover/export?day=`).
+- **Poller heartbeat**: when no enabled device has been polled for 3 minutes the wall shows a pulsing red
+  banner "Monitoring is not updating … the figures below are the last known".
+- **Latest events** strip under the tiles: the last 8 alarm events (opened, reopened, acknowledged,
+  cleared, notes) with time; in the app each opens its device.
+
+## 12. Ping watch and voice alerts (2026-11-25)
+
+- **Ping watch** (lib/nms/ping-watch.ts, app/nms-ping-watch.tsx; tables `NmsPingTarget`,
+  `NmsPingTargetEvent`, migration `20261129150000_ping_watch`): IP addresses the NOC wants on the wall —
+  customers' addresses and special services or devices that are not monitored devices. Each has a name,
+  an **icon** (16: home, business, server, router, switch, OLT, Wi-Fi, tower, radio link, CCTV, VoIP,
+  firewall, upstream, power/UPS, storage, display), an optional group and an optional customer.
+- Checked by the poller in its own 5-second loop: each address every 30 s with a 3-echo burst. **DOWN
+  after two failed checks in a row**, UP on the first reply; every change kept as an event (90 days) and
+  pushed to open walls at once. Only organizations with the monitoring module (not suspended). At most 300
+  addresses; IPv4 only, not loopback, multicast or broadcast.
+- **On the wall**: a band of cards under the tiles — green with latency (and loss) when up, red and pulsing
+  with "down for …" when down (down first), grey while the first checks run; up / down counts are live.
+  "Manage" (NOC engineers and administrators, in the app): add, edit, pause / resume, remove, icon picker,
+  group suggestions, customer search. API: `/api/nms/ping-targets` (GET, POST), `/api/nms/ping-targets/:id`
+  (PATCH, DELETE); all changes audited.
+- **Also on the Network monitoring screen**, under the overview tiles (same cards, counts and Manage), not only
+  on the NOC wall.
+- **Voice alerts**: "Voice on" on the wall says "Alert: <name> is down." and "<name> is back up." for
+  devices and ping-watch addresses (the browser's own speech, en-GB; at most six lines at a time, then
+  "and N more changes"). Works on TV links too; the setting is kept per browser.
+
+## 13. Ping watch records and report (2026-11-25)
+
+- **Exact times**: a DOWN is recorded at the **first failed check** (when it really stopped answering),
+  not at the second check that confirms it; UP at the first reply (`NmsPingTarget.firstFailAt`).
+  Pausing and resuming are recorded (PAUSED / RESUMED) and paused time is not counted as down.
+- **Hourly statistics** per address (`NmsPingTargetHour`, migration `20261129180000_ping_watch_report`,
+  kept 90 days like the changes): checks, failed checks, response-time sum / count / worst, loss.
+- **Report** (`GET /api/nms/ping-targets/:id/report?days=1|7|30`, lib/nms/ping-report.ts; click a card on
+  the wall or Network monitoring, or "Report" in Manage): status now and since when (with last check);
+  availability for 24 h, 7 and 30 days with outages, time down, longest outage and average time back;
+  an hourly chart of average and worst response time with failed-check bars; every outage in 30 days —
+  stopped responding, came back (or "still down"), down for — and the paused periods; **CSV** of the
+  outages (`&format=csv`).
+- **Cards**: 24-hour availability under the address, and a **FLAPPING** badge when an address went down
+  three or more times in 24 hours (an unstable link, power or radio rather than one fault).
