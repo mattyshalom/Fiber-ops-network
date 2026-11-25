@@ -21,6 +21,7 @@ export const RATE_LIMITS = {
   nmsDeviceTest: { name: "nms-device-test", limit: 20, windowMs: 60_000 },
   usageLinkCreate: { name: "usage-link-create", limit: 20, windowMs: 10 * 60_000 },
   usageLinkView: { name: "usage-link-view", limit: 60, windowMs: 60_000 },
+  wallDisplayView: { name: "wall-display-view", limit: 30, windowMs: 60_000 },
   chatSend: { name: "chat-send", limit: 30, windowMs: 60_000 },
   chatCreate: { name: "chat-create", limit: 20, windowMs: 10 * 60_000 },
   portalCode: { name: "portal-code", limit: 10, windowMs: 10 * 60_000 },

@@ -636,7 +636,7 @@ export function MapWorkspace({ user, passwordSetByAdmin = false, predictiveHealt
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
           workspace === "platform" && isPlatformAdmin(user.role) ? <PlatformConsole /> :
-          workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} /> :
+          workspace === "wall" && nmsEnabled ? <NocWall canNote={canOperateNms(user.role)} canManage={canManageNms(user.role)} /> :
           workspace === "staff" && isAdminRole(user.role) ? <StaffManagementWorkspace modules={modules} /> :
           workspace === "webhooks" && webhooksEnabled && isAdminRole(user.role) ? <WebhooksWorkspace /> :
           workspace === "kpi" && kpiVisible ? <KpiWorkspace me={{ id: user.id, name: user.name, role: user.role }} isAppraiser={kpiAppraiser} isAdmin={isAdminRole(user.role)} hasKpi={isKpiRole(user.role)} /> :

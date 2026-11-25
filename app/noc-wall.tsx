@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { BellRing, Maximize2, Minimize2, NotebookPen, Volume2, VolumeX } from "lucide-react";
+import { BellRing, Maximize2, Minimize2, MonitorPlay, NotebookPen, Volume2, VolumeX } from "lucide-react";
 
 /**
  * NOC wall (docs/p11-modules.md §8): a full-screen board for the NOC room — alarm board, devices not
@@ -19,6 +19,7 @@ type Wall = {
   pons: Array<{ olt: string; pon: string; online: number; offline: number; weak: number }>;
   busiest: Array<{ id: string; device: string; name: string; speedMbps: number; inBps: number; outBps: number; pct: number }>;
   notes: Array<{ id: string; body: string; at: string; by: string | null }>;
+  organization?: string;
 };
 
 const REFRESH_MS = 15_000;
@@ -42,7 +43,8 @@ function beep() {
   } catch { /* no audio available */ }
 }
 
-export function NocWall({ canNote }: { canNote: boolean }) {
+/** `source`: where the wall's data comes from (a wall TV link uses /api/wall-display/:token). */
+export function NocWall({ canNote, canManage = false, source = "/api/nms/wall", display = false }: { canNote: boolean; canManage?: boolean; source?: string; display?: boolean }) {
   const [w, setW] = useState<Wall | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -56,12 +58,12 @@ export function NocWall({ canNote }: { canNote: boolean }) {
   useEffect(() => { try { setSound(localStorage.getItem(SOUND_KEY) === "on"); } catch { /* storage blocked */ } }, []);
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/nms/wall", { credentials: "include", cache: "no-store" });
+      const res = await fetch(source, { credentials: display ? "omit" : "include", cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Unable to load.");
       setW(data as Wall); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load."); }
-  }, []);
+  }, [source, display]);
   useEffect(() => {
     void load();
     const t = setInterval(() => void load(), REFRESH_MS);
@@ -99,9 +101,9 @@ export function NocWall({ canNote }: { canNote: boolean }) {
 
   const down = (w?.deviceCounts.DOWN ?? 0);
   const total = w ? Object.values(w.deviceCounts).reduce((a, b) => a + b, 0) : 0;
-  return <div ref={rootRef} className={`noc-wall${full ? " full" : ""}`}>
+  return <div ref={rootRef} className={`noc-wall${full ? " full" : ""}${display ? " display" : ""}`}>
     <header className="noc-wall-head">
-      <div><span className="eyebrow">NOC WALL</span><h1>{new Date(now).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} <small>{new Date(now).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</small></h1></div>
+      <div><span className="eyebrow">NOC WALL{w?.organization ? ` · ${w.organization.toUpperCase()}` : ""}</span><h1>{new Date(now).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} <small>{new Date(now).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</small></h1></div>
       <div className="noc-wall-actions">
         {w && <small className="noc-wall-fresh">Updated {new Date(w.at).toLocaleTimeString("en-GB")}</small>}
         <button type="button" className="soft-button" onClick={toggleSound} aria-pressed={sound} title="Beep when a new critical alarm opens">{sound ? <Volume2 size={14} aria-hidden /> : <VolumeX size={14} aria-hidden />} Sound {sound ? "on" : "off"}</button>
@@ -155,6 +157,43 @@ export function NocWall({ canNote }: { canNote: boolean }) {
           {!w.notes.length ? <p className="noc-wall-empty">No notes yet.</p> : <ul>{w.notes.map((n) => <li key={n.id}><div><strong>{n.body}</strong><small>{n.by ?? "—"} · {new Date(n.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div></li>)}</ul>}
         </section>
       </div>
+      {canManage && !display && !full && <WallDisplays />}
     </>}
   </div>;
+}
+
+type Display = { id: string; name: string; createdAt: string; lastSeenAt: string | null; createdBy: string | null };
+
+/** Links for wall TVs (administrators): open once on the TV; no sign-in; withdraw any time. */
+function WallDisplays() {
+  const [rows, setRows] = useState<Display[]>([]);
+  const [name, setName] = useState("");
+  const [link, setLink] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const call = async <T,>(url: string, init?: RequestInit) => {
+    const res = await fetch(url, { credentials: "include", headers: { "Content-Type": "application/json" }, ...init });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? "Something went wrong.");
+    return data as T;
+  };
+  const load = useCallback(() => call<Display[]>("/api/nms/wall/displays").then(setRows).catch((e) => setError(e instanceof Error ? e.message : "Unable to load.")), []);
+  useEffect(() => { void load(); }, [load]);
+  const add = async (e: FormEvent) => {
+    e.preventDefault(); setError("");
+    try { const r = await call<{ path: string }>("/api/nms/wall/displays", { method: "POST", body: JSON.stringify({ name: name.trim() }) }); setLink(`${window.location.origin}${r.path}`); setName(""); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to create."); }
+  };
+  const revoke = async (d: Display) => {
+    if (!window.confirm(`Withdraw the link for "${d.name}"? That TV stops showing the wall.`)) return;
+    try { await call(`/api/nms/wall/displays/${d.id}`, { method: "DELETE" }); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Unable to withdraw."); }
+  };
+  return <section className="noc-panel noc-displays" aria-label="Wall displays">
+    <h2><MonitorPlay size={15} aria-hidden /> Wall displays</h2>
+    <p className="noc-wall-empty">A link for a TV in the NOC room: it shows this wall only, without signing in. Keep it private; withdraw it if it leaks.</p>
+    {link && <div className="bill-secret" role="status"><div><strong>Open this on the TV — shown only now</strong><p><code>{link}</code></p>
+      <button type="button" className="text-action" onClick={() => void navigator.clipboard?.writeText(link)}>Copy</button> <button type="button" className="text-action" onClick={() => setLink(null)}>Done</button></div></div>}
+    <form className="noc-note-form" onSubmit={(e) => void add(e)}><input className="text-input" placeholder="Display name, e.g. NOC room TV" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /><button type="submit" className="primary-button" disabled={name.trim().length < 2}>Create link</button></form>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    {rows.length > 0 && <ul>{rows.map((d) => <li key={d.id}><div><strong>{d.name}</strong><small>{d.lastSeenAt ? `last seen ${new Date(d.lastSeenAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not opened yet"}{d.createdBy ? ` · by ${d.createdBy}` : ""}</small></div><span /><button type="button" className="text-action danger-action" onClick={() => void revoke(d)}>Withdraw</button></li>)}</ul>}
+  </section>;
 }

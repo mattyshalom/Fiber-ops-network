@@ -68,3 +68,48 @@ describe("shift handover", () => {
     expect(w.body.notes[0]).toMatchObject({ body: "Core-1 PSU replaced; watch temperature overnight.", by: a.users.NOC_ENGINEER.name });
   });
 });
+
+describe("wall displays (TV links)", () => {
+  const ctx = (token: string) => ({ params: Promise.resolve({ token }) });
+  it("administrators create a link that shows the wall without signing in, until withdrawn", async () => {
+    const { GET: listDisplays, POST: createDisplay } = await import("@/app/api/nms/wall/displays/route");
+    const { DELETE: revoke } = await import("@/app/api/nms/wall/displays/[id]/route");
+    const { GET: tv } = await import("@/app/api/wall-display/[token]/route");
+    const { signOut } = await import("./helpers");
+
+    await signInAs(a.users.NOC_ENGINEER);
+    expect((await createDisplay(request("/x", { body: { name: "NOC room TV" } })))!.status).toBe(403);
+    await signInAs(a.users.ORG_ADMIN);
+    const made = await readJson<{ id: string; path: string }>(await createDisplay(request("/x", { body: { name: "NOC room TV" } })));
+    expect(made.status).toBe(201);
+    const token = made.body.path.replace("/wall/", "");
+    expect(await prisma.nmsWallDisplay.count({ where: { tokenHash: token } })).toBe(0); // only the hash is stored
+
+    signOut();
+    const shown = await readJson<Wall & { organization: string }>(await tv(request(`/api/wall-display/${token}`), ctx(token)));
+    expect(shown.status).toBe(200);
+    expect(shown.body.alarmCounts.CRITICAL).toBe(1);
+    expect(shown.body.organization).toContain("Wall A");
+    expect((await tv(request("/x"), ctx("not-a-real-token-at-all-123")))!.status).toBe(404);
+
+    await signInAs(a.users.ORG_ADMIN);
+    const list = await readJson<Array<{ id: string; lastSeenAt: string | null }>>(await listDisplays());
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].lastSeenAt).not.toBeNull();
+    expect((await revoke(request("/x", { method: "DELETE" }), { params: Promise.resolve({ id: made.body.id }) }))!.status).toBe(200);
+    signOut();
+    expect((await tv(request("/x"), ctx(token)))!.status).toBe(404);
+  });
+
+  it("stops when the organization loses monitoring", async () => {
+    const { POST: createDisplay } = await import("@/app/api/nms/wall/displays/route");
+    const { GET: tv } = await import("@/app/api/wall-display/[token]/route");
+    await signInAs(a.users.ORG_ADMIN);
+    const token = (await readJson<{ path: string }>(await createDisplay(request("/x", { body: { name: "Lobby" } })))).body.path.replace("/wall/", "");
+    await prisma.organization.update({ where: { id: a.id }, data: { modules: ["core", "network"] } });
+    clearModuleCache(a.id);
+    expect((await tv(request("/x"), ctx(token)))!.status).toBe(404);
+    await prisma.organization.update({ where: { id: a.id }, data: { modules: { set: ["core", "network", "inventory", "incidents", "monitoring", "subscribers", "chat", "kpi", "insights", "integrations"] } } });
+    clearModuleCache(a.id);
+  });
+});

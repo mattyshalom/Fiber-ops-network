@@ -183,6 +183,7 @@ enum ConnectionSide {
 model Organization {
   nmsOnts                  NmsOnt[]
   nmsHandoverNotes         NmsHandoverNote[]
+  nmsWallDisplays          NmsWallDisplay[]
   serviceRequests          ServiceRequest[]
   serviceRequestEvents     ServiceRequestEvent[]
   customerUsageLinks       CustomerUsageLink[]
@@ -305,6 +306,7 @@ model User {
   nmsAlarmEvents            NmsAlarmEvent[]
   nmsMaintenanceWindows     NmsMaintenanceWindow[]
   nmsHandoverNotes          NmsHandoverNote[]            @relation("NmsHandoverAuthor")
+  nmsWallDisplays           NmsWallDisplay[]             @relation("NmsWallDisplayCreator")
 
   @@unique([email])
   @@unique([organizationId, email])
@@ -2341,4 +2343,21 @@ model NmsHandoverNote {
   author         User?        @relation("NmsHandoverAuthor", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, createdAt])
+}
+
+/// A wall TV's link to the NOC wall: shows the wall only, no session (docs/p11-modules.md §15).
+model NmsWallDisplay {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  /// SHA-256 of the secret in the link; the link itself is shown once.
+  tokenHash      String       @unique
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  lastSeenAt     DateTime?
+  revokedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy      User?        @relation("NmsWallDisplayCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
 }

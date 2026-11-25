@@ -1,6 +1,6 @@
 # P11 — Modules per organization
 
-Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a built).
+Status: **design agreed** (2026-11-24). **M1, M2 and M3 built** (2026-11-25); M4 in progress (M4a, M4b built).
 
 ## 1. Why
 
@@ -218,4 +218,16 @@ Each slice is tested with organizations that have different module sets on the s
   appears (setting kept in the browser).
 - **Shift handover notes** (`NmsHandoverNote`, migration `20261128150000_nms_handover`;
   `/api/nms/handover`): NOC engineers and administrators write, everyone with monitoring reads; audited.
-- **Still to do in M4**: display-only sign-in for a wall TV (M4b), support desk (M4c), accounts desk (M4d).
+- **Still to do in M4**: support desk (M4c), accounts desk (M4d).
+
+## 16. M4b as built (2026-11-25): wall displays
+
+Display-only access for a TV is a **link**, not an account (`NmsWallDisplay`, migration
+`20261128180000_nms_wall_display`):
+- Administrators create one under NOC wall → Wall displays (name, e.g. "NOC room TV"); the link
+  `/wall/<secret>` is shown once. Only the SHA-256 of the secret is stored. At most 20 per organization.
+- The TV opens the link: it shows the NOC wall read-only (no handover writing, no management panel),
+  refreshing every 15 s, with full screen and sound. There is no session, so no other screen or API is
+  reachable from it; `GET /api/wall-display/<secret>` is rate-limited (30 a minute).
+- It stops when withdrawn, when the organization loses `monitoring`, or when it is suspended.
+- "Last seen" shows whether the TV is still showing it. Creating and withdrawing are audited.

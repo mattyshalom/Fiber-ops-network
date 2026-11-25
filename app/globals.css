@@ -2834,3 +2834,5 @@ div.bill-tile { cursor: default; }
 .noc-note-form input { flex: 1; }
 @media (max-width: 1100px) { .noc-wall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .noc-wall-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .noc-wall-grid, .noc-wall-tiles { grid-template-columns: minmax(0, 1fr); } .noc-alarms { grid-row: auto; } }
+.noc-wall.display { height: 100vh; }
+.noc-displays { max-width: 720px; }
