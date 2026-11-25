@@ -68,6 +68,8 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
   const [equipType, setEquipType] = useState("RACK");
   const [equipStatus, setEquipStatus] = useState<"PLANNED" | "INSTALLED" | "COMMISSIONED" | "DAMAGED" | "RETIRED">("PLANNED");
   const [linkAssetId, setLinkAssetId] = useState("");
+  const [linkQuery, setLinkQuery] = useState("");
+  const [candidates, setCandidates] = useState<Array<{ id: string; code: string; name: string; type: string; status: string; equipmentType: string | null; linkedPopCode: string | null }>>([]);
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileForm, setProfileForm] = useState<Record<string, string>>({});
 
@@ -121,6 +123,17 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
         setEquipment(eq);
       }).catch(() => setEquipment([]));
   }, [selectedId, pops]);
+
+  useEffect(() => {
+    if (!selectedId || tab !== "equipment" || equipMode !== "link") return;
+    const t = window.setTimeout(() => {
+      const qs = new URLSearchParams({ candidates: "1" });
+      if (linkQuery.trim()) qs.set("q", linkQuery.trim());
+      fetch(`/api/pops/${selectedId}/equipment?${qs}`, { credentials: "include" })
+        .then((r) => r.json()).then((d) => setCandidates(Array.isArray(d?.candidates) ? d.candidates : [])).catch(() => setCandidates([]));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [selectedId, tab, equipMode, linkQuery, pops]);
 
   const act = async (fn: () => Promise<Response>) => {
     setBusy(true); setError("");
@@ -214,7 +227,7 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
   const linkEquipment = async () => {
     if (!selected) return;
     if (!linkAssetId.trim()) {
-      setError("Asset ID is required to link equipment.");
+      setError("Choose the equipment to link from the list.");
       return;
     }
     await act(() => fetch(`/api/pops/${selected.id}/equipment`, {
@@ -224,6 +237,16 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
       body: JSON.stringify({ action: "link", assetId: linkAssetId.trim() }),
     }));
     setLinkAssetId("");
+  };
+
+  const unlinkEquipment = async (asset: { id: string; code: string }) => {
+    if (!selected || !window.confirm(`Unlink ${asset.code} from ${selected.code}? The equipment record is kept.`)) return;
+    await act(() => fetch(`/api/pops/${selected.id}/equipment`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "unlink", assetId: asset.id }),
+    }));
   };
 
   const startProfileEdit = () => {
@@ -438,7 +461,7 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
 
             {tab === "equipment" && (
               <div className="mt-2 text-sm space-y-2">
-                <div className="text-xs text-gray-500">Linked child equipment/assets (by <code>properties.popId</code> or <code>properties.pop.parentPopId</code>) are shown below. Managed equipment should be modeled as child Asset records linked to this POP.</div>
+                <div className="text-xs text-gray-500">Equipment at this POP is listed below. &quot;Create equipment&quot; adds a new item already linked here; &quot;Link existing asset&quot; moves an asset you already have (or one at another POP) here.</div>
                 <div className="border rounded p-2 space-y-2">
                   <div className="flex gap-2 flex-wrap">
                     <button className={`soft-button ${equipMode === "create" ? "active" : ""}`} onClick={() => setEquipMode("create")}>Create equipment</button>
@@ -450,7 +473,7 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
                       <label className="text-xs">Name <input className="text-input" value={equipName} onChange={(e) => setEquipName(e.target.value)} placeholder="Equipment name" /></label>
                       <label className="text-xs">Equip. type
                         <select className="text-input" value={equipType} onChange={(e) => setEquipType(e.target.value)}>
-                          {["RACK", "ODF", "ROUTER", "SWITCH", "POWER", "OTHER"].map((t) => <option key={t} value={t}>{t}</option>)}
+                          {["RACK", "ODF", "OLT", "ROUTER", "SWITCH", "POWER", "OTHER"].map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
                       </label>
                       <label className="text-xs">Status
@@ -462,16 +485,22 @@ export function PopWorkspace({ initialSelectedId }: { initialSelectedId?: string
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-2 items-end">
-                      <label className="text-xs">Asset ID <input className="text-input" value={linkAssetId} onChange={(e) => setLinkAssetId(e.target.value)} placeholder="Existing asset UUID" style={{ minWidth: 280 }} /></label>
-                      <button className="soft-button" disabled={busy} onClick={() => void linkEquipment()}>Link to POP</button>
+                      <label className="text-xs">Search <input className="text-input" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} placeholder="Code or name, e.g. OLT" /></label>
+                      <label className="text-xs">Equipment / asset
+                        <select className="text-input" value={linkAssetId} onChange={(e) => setLinkAssetId(e.target.value)} style={{ minWidth: 280 }}>
+                          <option value="">{candidates.length ? "Choose…" : linkQuery ? "Nothing matches" : "No other assets to link"}</option>
+                          {candidates.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name} ({c.equipmentType ?? c.type}){c.linkedPopCode ? ` · now at ${c.linkedPopCode}` : ""}</option>)}
+                        </select>
+                      </label>
+                      <button className="soft-button" disabled={busy || !linkAssetId} onClick={() => void linkEquipment()}>Link to POP</button>
                     </div>
                   )}
                 </div>
                 {equipment.length ? (
-                  <table className="w-full text-sm"><thead><tr><th style={{textAlign:"left"}}>Code</th><th style={{textAlign:"left"}}>Name</th><th>Type</th><th>Equip. type</th><th>Status</th></tr></thead>
-                    <tbody>{equipment.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.type}</td><td>{String((a.properties && typeof a.properties === "object" ? (a.properties as Record<string, unknown>).equipmentType : undefined) ?? a.type)}</td><td>{a.status}</td></tr>)}</tbody>
+                  <table className="w-full text-sm"><thead><tr><th style={{textAlign:"left"}}>Code</th><th style={{textAlign:"left"}}>Name</th><th>Type</th><th>Equip. type</th><th>Status</th><th /></tr></thead>
+                    <tbody>{equipment.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.type}</td><td>{String((a.properties && typeof a.properties === "object" ? (a.properties as Record<string, unknown>).equipmentType : undefined) ?? a.type)}</td><td>{a.status}</td><td><button className="text-action" disabled={busy} onClick={() => void unlinkEquipment(a)}>Unlink</button></td></tr>)}</tbody>
                   </table>
-                ) : <div>No linked child equipment/assets found for this POP.</div>}
+                ) : <div>No equipment linked to this POP yet.</div>}
               </div>
             )}
 

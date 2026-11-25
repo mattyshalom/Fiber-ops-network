@@ -3127,3 +3127,10 @@ a.soft-button.disabled { pointer-events: none; opacity: .5; }
 .inventory-edit { max-width: 640px; }
 .inventory-edit .nms-chart-modal-bar h2 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-strong); font-size: 15px; }
 .inventory-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inventory-location-card { position: relative; }
+.inventory-location-edit { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; }
+.inventory-location-archived { opacity: .65; }
+.inventory-opening { display: grid; gap: 6px; margin: 0; padding: 8px 10px; border: 1px dashed var(--edge); border-radius: 8px; }
+.inventory-hints { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; }
+.inventory-hints li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 6px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 10px; }
+.inventory-hints li svg { flex: none; margin-top: 1px; }

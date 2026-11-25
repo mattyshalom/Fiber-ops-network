@@ -62,3 +62,68 @@ describe("editing catalog items", () => {
     expect((await post({ action: "UPDATE_ITEM", itemId: ids.other, name: "Nope" })).status).toBe(404);
   });
 });
+
+describe("editing stock locations", () => {
+  it("corrects code, name and type; codes stay unique; a PoP location needs its PoP", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const spare = (await post({ action: "CREATE_LOCATION", code: `FS-${a.tag}`, name: "Field store", type: "FIELD_STORE" })).body.id!;
+    expect((await post({ action: "UPDATE_LOCATION", locationId: spare, code: `FS1-${a.tag}`, name: "Ikeja field store" })).status).toBe(200);
+    expect(await prisma.inventoryLocation.findUniqueOrThrow({ where: { id: spare } })).toMatchObject({ code: `FS1-${a.tag}`, name: "Ikeja field store" });
+    expect((await post({ action: "UPDATE_LOCATION", locationId: spare, code: `WH-${a.tag}` })).status).toBe(409); // the main store's code
+    expect((await post({ action: "UPDATE_LOCATION", locationId: spare, type: "POP" })).status).toBe(400); // no PoP chosen
+    const audit = await prisma.auditEvent.findFirstOrThrow({ where: { organizationId: a.id, action: "INVENTORY_LOCATION_UPDATED", entityId: spare } });
+    expect((audit.details as { changes: Record<string, unknown> }).changes.name).toEqual({ from: "Field store", to: "Ikeja field store" });
+    // An empty location can be archived and restored.
+    expect((await post({ action: "UPDATE_LOCATION", locationId: spare, isActive: false })).status).toBe(200);
+    expect((await post({ action: "UPDATE_LOCATION", locationId: spare, isActive: true })).status).toBe(200);
+  });
+
+  it("will not archive a location that holds stock; only managers, only this organization", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    expect((await post({ action: "UPDATE_LOCATION", locationId: ids.store, isActive: false })).status).toBe(409); // 5 drop cables received there
+    await signInAs(a.users.ENGINEER);
+    expect((await post({ action: "UPDATE_LOCATION", locationId: ids.store, name: "Nope" })).status).toBe(403);
+    const b = await createOrg("Inventory location other");
+    await signInAs(b.users.ORG_ADMIN);
+    expect((await post({ action: "UPDATE_LOCATION", locationId: ids.store, name: "Nope" })).status).toBe(404);
+  });
+});
+
+describe("receiving and moving stock (the mistakes seen in practice)", () => {
+  it("refuses a quantity typed as the unit, with an explanation", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const r = await post({ action: "CREATE_ITEM", sku: `U-${a.tag}`, name: "96-core cable", category: "Fibre", unit: "3000m" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain("unit of measure");
+    expect((await post({ action: "UPDATE_ITEM", itemId: ids.other, unit: "20PCS" })).status).toBe(400);
+  });
+
+  it("creates an item with its opening stock, ready to transfer to a PoP and issue to a project", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const created = await post({ action: "CREATE_ITEM", sku: `C96-${a.tag}`, name: "96-core cable", category: "Fibre", unit: "m", openingQuantity: "3000", openingLocationId: ids.store });
+    expect(created.status).toBe(201);
+    const cable = created.body.id!;
+    expect((await prisma.inventoryBalance.findFirstOrThrow({ where: { itemId: cable, locationId: ids.store } })).quantity.toString()).toBe("3000");
+    expect(await prisma.inventoryMovement.count({ where: { itemId: cable, type: "RECEIPT" } })).toBe(1);
+    const pop = (await post({ action: "CREATE_LOCATION", code: `POP-${a.tag}`, name: "Store at PoP", type: "FIELD_STORE" })).body.id!;
+    expect((await post({ action: "MOVEMENT", itemId: cable, type: "TRANSFER", quantity: "1200", fromLocationId: ids.store, toLocationId: pop })).status).toBe(201);
+    const project = await prisma.project.findFirst({ where: { organizationId: a.id }, select: { id: true } });
+    expect((await post({ action: "MOVEMENT", itemId: cable, type: "ISSUE", quantity: "200", fromLocationId: pop, ...(project ? { projectId: project.id } : {}) })).status).toBe(201);
+    expect((await prisma.inventoryBalance.findFirstOrThrow({ where: { itemId: cable, locationId: pop } })).quantity.toString()).toBe("1000");
+    // Too much: says how much there is.
+    const tooMuch = await post({ action: "MOVEMENT", itemId: cable, type: "TRANSFER", quantity: "5000", fromLocationId: ids.store, toLocationId: pop });
+    expect(tooMuch.status).toBe(409);
+    expect(tooMuch.body.error).toBe("Only 1,800 m available at that location (on hand minus reserved).");
+  });
+
+  it("explains an empty location and refuses opening stock for serialized items", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const empty = await post({ action: "MOVEMENT", itemId: ids.other, type: "ISSUE", quantity: "1", fromLocationId: ids.store });
+    expect(empty.status).toBe(409);
+    expect(empty.body.error).toContain("Record a Receipt");
+    const serial = await post({ action: "CREATE_ITEM", sku: `ONT-${a.tag}`, name: "ONT", category: "CPE", unit: "pcs", serialized: true, openingQuantity: "5", openingLocationId: ids.store });
+    expect(serial.status).toBe(400);
+    expect(serial.body.error).toContain("one serial number at a time");
+    expect(await prisma.inventoryItem.count({ where: { organizationId: a.id, sku: `ONT-${a.tag}` } })).toBe(0); // nothing half-created
+  });
+});

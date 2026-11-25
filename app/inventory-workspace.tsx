@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, Pencil, Plus, RefreshCw, Warehouse, X } from "lucide-react";
 
-type Balance = { id: string; quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
+type Balance = { quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
 type InventoryItem = {
   id: string; sku: string; name: string; category: string; unit: string; description: string | null;
   serialized: boolean; trackLot: boolean; reorderLevel: string; isActive: boolean; balances: Balance[];
@@ -40,6 +40,7 @@ export function InventoryWorkspace() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
+  const [editingLocation, setEditingLocation] = useState<Location | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<MovementMode>("RECEIPT");
@@ -66,6 +67,15 @@ export function InventoryWorkspace() {
   const activeItems = useMemo(() => data?.items.filter((item) => item.isActive) ?? [], [data]);
   const activeLocations = useMemo(() => data?.locations.filter((location) => location.isActive) ?? [], [data]);
   const selectedItem = activeItems.find((item) => item.id === selectedItemId);
+  // Why a stock action would be refused, said before it is sent.
+  const selectedOnHand = selectedItem ? selectedItem.balances.reduce((n, b) => n + numberValue(b.availableQuantity), 0) : 0;
+  const stockHints = [
+    selectedItem && mode !== "RECEIPT" && mode !== "RETURN" && selectedOnHand <= 0 ? `No ${selectedItem.name} is in stock yet: record a Receipt into a location first.` : null,
+    mode === "TRANSFER" && activeLocations.length < 2 ? "A transfer needs two locations: add your main store (e.g. a warehouse) under \"Add stock location\", receive stock there, then transfer it to the PoP." : null,
+    selectedItem?.serialized ? "This item is serialized: each action moves one unit and needs its serial number. If it is cable or another bulk material, untick Serialized with Edit (possible until stock has moved)." : null,
+    selectedItem?.trackLot ? "This item is lot-tracked: every action needs its lot / batch code." : null,
+    mode === "ISSUE" ? "Issue takes stock out to a job: link the project, incident or survey below so it is accounted to it." : null,
+  ].filter((h): h is string => !!h);
   const stockTotals = useMemo(() => (data?.items ?? []).map((item) => {
     const quantity = item.balances.reduce((total, balance) => total + numberValue(balance.quantity), 0);
     const reserved = item.balances.reduce((total, balance) => total + numberValue(balance.reservedQuantity), 0);
@@ -113,7 +123,8 @@ export function InventoryWorkspace() {
       serialized: form.get("serialized") === "on",
       trackLot: form.get("trackLot") === "on",
       reorderLevel: form.get("reorderLevel") || "0",
-    }, "Inventory item created.");
+      ...(Number(form.get("openingQuantity")) > 0 ? { openingQuantity: String(form.get("openingQuantity")), openingLocationId: String(form.get("openingLocationId") || "") || undefined, openingLotCode: String(form.get("openingLotCode") || "").trim() || undefined } : {}),
+    }, Number(form.get("openingQuantity")) > 0 ? "Inventory item created with its opening stock." : "Inventory item created. Record a Receipt to add its stock.");
     if (saved) formElement.reset();
   }
 
@@ -213,9 +224,15 @@ export function InventoryWorkspace() {
         <div className="panel-heading"><div className="mini-icon blue"><Boxes size={17} /></div><div><h2>Add catalog item</h2><p>Define bulk stock or serialized equipment.</p></div></div>
         <form className="inventory-form" onSubmit={createItem}>
           <div className="form-row"><div><label className="field-label" htmlFor="inventory-sku">SKU / identifier</label><input id="inventory-sku" name="sku" className="text-input" required maxLength={40} /></div><div><label className="field-label" htmlFor="inventory-name">Item name</label><input id="inventory-name" name="name" className="text-input" required minLength={2} maxLength={120} /></div></div>
-          <div className="form-row"><div><label className="field-label" htmlFor="inventory-category">Category</label><input id="inventory-category" name="category" className="text-input" placeholder="Fiber, electronics…" required maxLength={60} /></div><div><label className="field-label" htmlFor="inventory-unit">Unit</label><input id="inventory-unit" name="unit" className="text-input" placeholder="pcs, m, box…" required maxLength={20} /></div></div>
+          <div className="form-row"><div><label className="field-label" htmlFor="inventory-category">Category</label><input id="inventory-category" name="category" className="text-input" placeholder="Fiber, electronics…" required maxLength={60} /></div><div><label className="field-label" htmlFor="inventory-unit">Unit of measure</label><input id="inventory-unit" name="unit" className="text-input" placeholder="m, pcs, roll, box" required maxLength={20} pattern="[^0-9].*" title="The unit (m, pcs…), not the quantity: record the quantity as opening stock below" /></div></div>
           <div className="form-row"><div><label className="field-label" htmlFor="inventory-reorder">Reorder level</label><input id="inventory-reorder" name="reorderLevel" className="text-input" type="number" min="0" step="0.001" defaultValue="0" /></div><div><label className="field-label" htmlFor="inventory-description">Description</label><input id="inventory-description" name="description" className="text-input" maxLength={2000} /></div></div>
-          <div className="inventory-checkbox-row"><label><input type="checkbox" name="serialized" /> Serialized equipment</label><label><input type="checkbox" name="trackLot" /> Track lot / batch</label></div>
+          <div className="inventory-checkbox-row"><label title="Only for equipment with its own serial number (ONTs, routers, OLT cards): each unit is received and moved one at a time"><input type="checkbox" name="serialized" /> Serialized equipment</label><label title="Every stock action then needs a lot / batch code"><input type="checkbox" name="trackLot" /> Track lot / batch</label></div>
+          <p className="table-secondary">Cable, closures, FAT/FDT boxes and racks are usually <strong>bulk</strong>: leave both unticked. Serialized items move one unit at a time with a serial number.</p>
+          <fieldset className="inventory-opening"><legend className="field-label">Opening stock (optional, bulk items)</legend>
+            <div className="form-row"><div><label className="field-label" htmlFor="inventory-opening-qty">Quantity</label><input id="inventory-opening-qty" name="openingQuantity" className="text-input" type="number" min="0" step="0.001" placeholder="e.g. 3000" /></div>
+              <div><label className="field-label" htmlFor="inventory-opening-location">Received at</label><select id="inventory-opening-location" name="openingLocationId" className="select-input" defaultValue=""><option value="">Choose location</option>{activeLocations.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}</select></div></div>
+            <div><label className="field-label" htmlFor="inventory-opening-lot">Lot / batch code (only if lot-tracked)</label><input id="inventory-opening-lot" name="openingLotCode" className="text-input" maxLength={100} /></div>
+          </fieldset>
           <button className="primary-button" type="submit" disabled={saving}><Plus size={14} /> Create item</button>
         </form>
       </section>
@@ -260,6 +277,7 @@ export function InventoryWorkspace() {
             <div><label className="field-label" htmlFor="stock-action-project">Project</label><select id="stock-action-project" name="projectId" className="select-input"><option value="">No project link</option>{data?.projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></div>
           </div>
           <label className="field-label" htmlFor="stock-action-notes">Notes</label><input id="stock-action-notes" name="notes" className="text-input" maxLength={1000} placeholder="Optional movement details" />
+          {stockHints.length > 0 && <ul className="inventory-hints">{stockHints.map((h) => <li key={h}><CircleHelp size={13} aria-hidden /> {h}</li>)}</ul>}
           <button className="primary-button" type="submit" disabled={saving || loading || activeItems.length === 0 || activeLocations.length === 0}>
             {mode === "RESERVE" ? <ClipboardList size={14} /> : mode === "ISSUE" ? <ArrowUpRight size={14} /> : <ArrowDownToLine size={14} />}
             {saving ? "Saving…" : mode === "RESERVE" ? "Reserve stock" : `Record ${movementLabels[mode]?.toLowerCase()}`}
@@ -271,7 +289,7 @@ export function InventoryWorkspace() {
 
     <section className="panel inventory-table-panel">
       <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Balances by location</h2><p>Use location-level available stock to plan transfers and field issues.</p></div></div>
-      {data?.items.some((item) => item.balances.length > 0) ? <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Location</th><th>On hand</th><th>Reserved</th><th>Available</th></tr></thead><tbody>{data.items.flatMap((item) => item.balances.map((balance) => <tr key={balance.id}>
+      {data?.items.some((item) => item.balances.length > 0) ? <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Location</th><th>On hand</th><th>Reserved</th><th>Available</th></tr></thead><tbody>{data.items.flatMap((item) => item.balances.map((balance) => <tr key={`${item.id}:${balance.location.id}`}>
         <td><strong>{item.name}</strong><small className="table-secondary">{item.sku}</small></td>
         <td>{balance.location.code} · {balance.location.name}</td>
         <td>{balance.quantity} {item.unit}</td><td>{balance.reservedQuantity} {item.unit}</td><td><strong>{balance.availableQuantity} {item.unit}</strong></td>
@@ -317,11 +335,15 @@ export function InventoryWorkspace() {
     </section>
 
     <section className="panel inventory-table-panel">
-      <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Stock locations</h2><p>Active stores and PoPs in your organization.</p></div></div>
+      <div className="panel-heading"><div className="mini-icon blue"><Warehouse size={17} /></div><div><h2>Stock locations</h2><p>Stores and PoPs in your organization{manager ? " · Edit to correct or archive one" : ""}.</p></div></div>
       {data?.locations.length ? <div className="inventory-location-grid">{data.locations.map((location) => {
         const itemCount = data.items.reduce((count, item) => count + item.balances.filter((balance) => balance.location.id === location.id && numberValue(balance.quantity) > 0).length, 0);
-        return <div className="inventory-location-card" key={location.id}><div className="inventory-location-icon"><Warehouse size={16} /></div><div><strong>{location.name}</strong><span>{location.code} · {location.type.replaceAll("_", " ")}</span><small>{location.popAsset ? `${location.popAsset.code} · ${location.popAsset.name}` : `${itemCount} stocked item${itemCount === 1 ? "" : "s"}`}</small></div></div>;
+        return <div className={`inventory-location-card ${location.isActive ? "" : "inventory-location-archived"}`} key={location.id}><div className="inventory-location-icon"><Warehouse size={16} /></div><div><strong>{location.name}{!location.isActive && <span className="state-pill state-gray inventory-archived-pill">Archived</span>}</strong><span>{location.code} · {location.type.replaceAll("_", " ")}</span><small>{location.popAsset ? `${location.popAsset.code} · ${location.popAsset.name}` : `${itemCount} stocked item${itemCount === 1 ? "" : "s"}`}</small></div>{manager && <button type="button" className="text-action inventory-location-edit" onClick={() => setEditingLocation(location)} aria-label={`Edit ${location.name}`}><Pencil size={12} /> Edit</button>}</div>;
       })}</div> : <div className="empty-state">No stock locations yet. Inventory managers can add a warehouse, field store, or PoP location.</div>}
+      {editingLocation && <EditLocation key={editingLocation.id} location={editingLocation} pops={data?.pops ?? []} types={locationTypes} saving={saving}
+        holding={data?.items.some((item) => item.balances.some((b) => b.location.id === editingLocation.id && (numberValue(b.quantity) > 0 || numberValue(b.reservedQuantity) > 0))) ?? false}
+        onClose={() => setEditingLocation(null)}
+        onSave={async (payload, message) => { if (await post({ action: "UPDATE_LOCATION", locationId: editingLocation.id, ...payload }, message)) setEditingLocation(null); }} />}
     </section>
   </div>;
 }
@@ -366,6 +388,43 @@ function EditItem({ item, onHand, saving, onClose, onSave }: {
           <button className="soft-button" type="button" onClick={toggleArchive} disabled={saving}>{item.isActive ? <><Archive size={14} /> Archive item</> : <><ArchiveRestore size={14} /> Restore item</>}</button>
           <button className="text-action" type="button" onClick={onClose}>Cancel</button>
         </div>
+        <p className="table-secondary">Every change is recorded in the audit history with the old and new values.</p>
+      </form>
+    </div>
+  </div>;
+}
+
+/** Correct a stock location; archive it once it holds nothing (the server checks again). */
+function EditLocation({ location, pops, types, holding, saving, onClose, onSave }: {
+  location: Location; pops: Pop[]; types: readonly string[]; holding: boolean; saving: boolean; onClose: () => void;
+  onSave: (payload: Record<string, unknown>, message: string) => Promise<void>;
+}) {
+  const [f, setF] = useState({ code: location.code, name: location.name, type: location.type, popAssetId: location.popAsset?.id ?? "" });
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    await onSave({ code: f.code.trim(), name: f.name.trim(), type: f.type, popAssetId: f.type === "POP" ? f.popAssetId || null : null }, "Stock location updated.");
+  };
+  const toggleArchive = () => {
+    if (location.isActive && !window.confirm(`Archive ${location.name}? It disappears from stock actions but stays on record and can be restored.`)) return;
+    void onSave({ isActive: !location.isActive }, location.isActive ? "Stock location archived." : "Stock location restored.");
+  };
+  return <div className="nms-chart-modal" role="dialog" aria-modal="true" aria-label={`Edit ${location.name}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="nms-chart-modal-box inventory-edit">
+      <div className="nms-chart-modal-bar"><h2><Pencil size={15} aria-hidden /> Edit stock location</h2><button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+      <form className="inventory-form" onSubmit={(e) => void submit(e)}>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-location-code">Location code</label><input id="edit-location-code" className="text-input" required maxLength={32} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="edit-location-name">Name</label><input id="edit-location-name" className="text-input" required minLength={2} maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-location-type">Type</label>
+          <select id="edit-location-type" className="select-input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{types.map((t) => <option key={t} value={t}>{t.replaceAll("_", " ")}</option>)}</select></div>
+          {f.type === "POP" ? <div><label className="field-label" htmlFor="edit-location-pop">Linked PoP</label>
+            <select id="edit-location-pop" className="select-input" required value={f.popAssetId} onChange={(e) => setF({ ...f, popAssetId: e.target.value })}><option value="">Select PoP</option>{pops.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div> : <div />}</div>
+        <div className="inventory-edit-actions">
+          <button className="primary-button" type="submit" disabled={saving}><Pencil size={14} /> Save changes</button>
+          <button className="soft-button" type="button" onClick={toggleArchive} disabled={saving || (location.isActive && holding)} title={location.isActive && holding ? "Move its stock out first" : undefined}>{location.isActive ? <><Archive size={14} /> Archive location</> : <><ArchiveRestore size={14} /> Restore location</>}</button>
+          <button className="text-action" type="button" onClick={onClose}>Cancel</button>
+        </div>
+        {location.isActive && holding && <p className="table-secondary">This location still holds or has reserved stock: transfer or issue it out (and release reservations) before archiving.</p>}
         <p className="table-secondary">Every change is recorded in the audit history with the old and new values.</p>
       </form>
     </div>
