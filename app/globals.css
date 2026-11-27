@@ -3228,3 +3228,24 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .splice-group-main { flex: 1; min-width: 200px; display: grid; }
 .splice-group-main small { color: var(--text-soft); font-size: 11px; }
 .splice-group-actions { display: flex; align-items: center; gap: 10px; font-size: 11px; }
+.splice-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.splice-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--edge-soft); background: var(--panel); color: var(--text-body); font-size: 12px; cursor: pointer; }
+.splice-tabs button.active { border-color: var(--accent, #1f6fd1); background: color-mix(in srgb, var(--accent-bg) 70%, var(--panel)); font-weight: 600; }
+.splice-tabs.small button { font-size: 11px; padding: 4px 10px; }
+.route-planner, .core-map { display: grid; gap: 12px; margin-top: 8px; }
+.route-hops { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.route-hops li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge-soft); background: var(--panel); font-size: 12px; }
+.route-hops li.bad { border-color: #d32f2f; background: color-mix(in srgb, #d32f2f 8%, var(--panel)); }
+.route-box { font-weight: 700; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent-bg) 70%, transparent); }
+.route-box.end { background: color-mix(in srgb, #00a651 18%, transparent); }
+.route-span { display: inline-flex; align-items: center; gap: 6px; }
+.route-span i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px #00000026; }
+.route-span input { width: 64px; height: 26px; }
+.route-span small { color: var(--text-soft); }
+.route-joint { flex-basis: 100%; font-size: 11px; color: var(--text-soft); padding-left: 4px; }
+.route-problem { flex-basis: 100%; font-size: 11px; color: #d32f2f; }
+.core-map-toggle { display: inline-flex !important; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 8px; }
+.core-map-table td { font-size: 12px; }
+.core-map-table tr.free td { opacity: .6; }
+.core-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 0 1px #00000026; vertical-align: middle; }
+.core-proposed { margin-left: 6px; font-size: 9px; }

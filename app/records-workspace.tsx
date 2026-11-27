@@ -14,9 +14,12 @@ type Splitter = {
   id: string;
   name: string;
   ratio: number;
+  kind?: string;
+  connector?: string | null;
   status: string;
   inputEndpoint: EndpointRef;
-  outputs: { id: string; number: number; endpoint: EndpointRef; customer: { id: string; accountRef: string; name: string } | null }[];
+  /** endpoint is null when the output is a port (a customer drop plugs in, or free). */
+  outputs: { id: string; number: number; endpoint: EndpointRef | null; customer: { id: string; accountRef: string; name: string } | null }[];
 };
 type BoxRecord = {
   box: { id: string; code: string; name: string; type: string; status: string };
@@ -70,6 +73,8 @@ export function RecordsWorkspace({ assets, canEdit, canManage, canReserve, initi
   const [endpointToAdd, setEndpointToAdd] = useState("");
   const [splitterName, setSplitterName] = useState("");
   const [splitterRatio, setSplitterRatio] = useState(8);
+  const [splitterKind, setSplitterKind] = useState<"PLC" | "FBT">("PLC");
+  const [splitterConnector, setSplitterConnector] = useState("SC/APC");
   const [splitterInputId, setSplitterInputId] = useState("");
   const [splitterOutputIds, setSplitterOutputIds] = useState<string[]>([]);
   const [showCustomerForm, setShowCustomerForm] = useState(false);
@@ -130,7 +135,7 @@ export function RecordsWorkspace({ assets, canEdit, canManage, canReserve, initi
   const feedStrands = strands.filter((strand) => terminatedHere.has(strand.id));
   const usedSplitterEnds = new Set(record?.splitters.filter((splitter) => splitter.status !== "RETIRED").flatMap((splitter) => [
     splitter.inputEndpoint.id,
-    ...splitter.outputs.map((output) => output.endpoint.id),
+    ...splitter.outputs.flatMap((output) => output.endpoint ? [output.endpoint.id] : []),
   ]));
   const availableSplitterEnds = record?.terminations.filter((endpoint) => !usedSplitterEnds.has(endpoint.id)) ?? [];
   const dropStrands = strands.filter((strand) =>
@@ -157,11 +162,13 @@ export function RecordsWorkspace({ assets, canEdit, canManage, canReserve, initi
   }
 
   async function createSplitter() {
-    if (!record || !splitterName.trim() || !splitterInputId || !splitterOutputIds.length) return;
+    if (!record || !splitterName.trim() || !splitterInputId) return;
     const ok = await send("/api/splitters", "POST", {
       boxId: record.box.id,
       name: splitterName,
       ratio: splitterRatio,
+      kind: splitterKind,
+      connector: splitterConnector || null,
       inputEndpointId: splitterInputId,
       outputEndpointIds: splitterOutputIds,
     });
@@ -251,11 +258,12 @@ export function RecordsWorkspace({ assets, canEdit, canManage, canReserve, initi
           </section>
         </div>
         <section className="panel splitter-panel">
-          <div className="panel-heading"><div className="mini-icon violet"><Cable size={17} /></div><div><h2>Optical splitters</h2><p>Assign one input strand end and one or more output ends in this box. New splitters remain proposed until field-checked.</p></div></div>
+          <div className="panel-heading"><div className="mini-icon violet"><Cable size={17} /></div><div><h2>Optical splitters</h2><p>Choose the splitter type and ratio and the core that feeds it. Outputs are customer ports unless you send them on to outgoing cores (an FDT feeding FATs). Link a customer to each port. New splitters remain proposed until field-checked.</p></div></div>
           {record.splitters.length === 0 ? <div className="empty-state">No splitters recorded in this box.</div> :
             <div className="splitter-list">{record.splitters.map((splitter) => <div className="splitter-row" key={splitter.id}>
               <div className="splitter-details">
-                <strong>{splitter.name} <span>1:{splitter.ratio}</span></strong>
+                <strong>{splitter.name} <span>{splitter.kind ?? "PLC"} 1:{splitter.ratio}{splitter.connector ? ` · ${splitter.connector}` : ""}</span></strong>
+                <small>{splitter.outputs.filter((o) => o.customer).length} of {splitter.outputs.filter((o) => !o.endpoint).length} ports with a customer{splitter.outputs.some((o) => o.endpoint) ? ` · ${splitter.outputs.filter((o) => o.endpoint).length} outputs feeding cores` : ""}</small>
                 <small>Input: {endpointLabel(splitter.inputEndpoint)}</small>
                 <div className="splitter-output-list">
                   {splitter.outputs.map((output) => <SplitterOutputCustomerRow
@@ -280,21 +288,29 @@ export function RecordsWorkspace({ assets, canEdit, canManage, canReserve, initi
           {canEdit && <div className="splitter-form">
             <label className="field-label" htmlFor="splitter-name">New splitter name</label>
             <input id="splitter-name" className="text-input" value={splitterName} maxLength={80} placeholder="e.g. Splitter 1" onChange={(event) => setSplitterName(event.target.value)} />
-            <label className="field-label" htmlFor="splitter-ratio">Ratio</label>
-            <select id="splitter-ratio" className="select-input" value={splitterRatio} onChange={(event) => setSplitterRatio(Number(event.target.value))}>
-              {SPLITTER_RATIOS.map((ratio) => <option key={ratio} value={ratio}>1:{ratio}</option>)}
-            </select>
-            <label className="field-label" htmlFor="splitter-input">Input strand end</label>
+            <div className="form-row">
+              <div><label className="field-label" htmlFor="splitter-kind">Type</label>
+                <select id="splitter-kind" className="select-input" value={splitterKind} onChange={(event) => setSplitterKind(event.target.value as "PLC" | "FBT")}><option value="PLC">PLC (planar, even split)</option><option value="FBT">FBT (fused)</option></select></div>
+              <div><label className="field-label" htmlFor="splitter-ratio">Ratio</label>
+                <select id="splitter-ratio" className="select-input" value={splitterRatio} onChange={(event) => setSplitterRatio(Number(event.target.value))}>
+                  {SPLITTER_RATIOS.map((ratio) => <option key={ratio} value={ratio}>1:{ratio}</option>)}
+                </select></div>
+              <div><label className="field-label" htmlFor="splitter-connector">Connector</label>
+                <select id="splitter-connector" className="select-input" value={splitterConnector} onChange={(event) => setSplitterConnector(event.target.value)}>
+                  {["SC/APC", "SC/UPC", "LC/APC", "LC/UPC"].map((c) => <option key={c} value={c}>{c}</option>)}<option value="">Spliced (no connector)</option>
+                </select></div>
+            </div>
+            <label className="field-label" htmlFor="splitter-input">Input: the core that feeds it</label>
             <select id="splitter-input" className="select-input" value={splitterInputId} onChange={(event) => { setSplitterInputId(event.target.value); setSplitterOutputIds((current) => current.filter((id) => id !== event.target.value)); }}>
               <option value="">Choose an unassigned end</option>
               {availableSplitterEnds.map((endpoint) => <option key={endpoint.id} value={endpoint.id}>{endpointLabel(endpoint)}</option>)}
             </select>
-            <label className="field-label" htmlFor="splitter-outputs">Output strand ends</label>
+            <label className="field-label" htmlFor="splitter-outputs">Outputs sent on to outgoing cores (optional)</label>
             <select id="splitter-outputs" className="select-input splitter-output-select" multiple size={Math.min(5, Math.max(2, availableSplitterEnds.length))} value={splitterOutputIds} onChange={(event) => setSplitterOutputIds(Array.from(event.target.selectedOptions, (option) => option.value).slice(0, splitterRatio))}>
               {availableSplitterEnds.filter((endpoint) => endpoint.id !== splitterInputId).map((endpoint) => <option key={endpoint.id} value={endpoint.id}>{endpointLabel(endpoint)}</option>)}
             </select>
-            <p className="subtle-note">Choose up to {splitterRatio} distinct output ends. Use the strand-end records in this box; commission only after the physical splitter and port mapping are confirmed.</p>
-            <button className="primary-button full-button" disabled={busy || !splitterName.trim() || !splitterInputId || !splitterOutputIds.length} onClick={createSplitter}><Plus size={15} /> Save proposed splitter</button>
+            <p className="subtle-note">Leave empty in a FAT: all {splitterRatio} outputs become customer ports. In an FDT, pick the cores going on to FATs (up to {splitterRatio}); outputs 1–{splitterOutputIds.length || "n"} feed them and the rest stay ports. Commission only after the physical splitter and port mapping are confirmed.</p>
+            <button className="primary-button full-button" disabled={busy || !splitterName.trim() || !splitterInputId} onClick={createSplitter}><Plus size={15} /> Save proposed splitter</button>
           </div>}
         </section>
         {isFat && <section className="panel proposals-panel">
@@ -513,7 +529,7 @@ function SplitterOutputCustomerRow({ splitter, output, customers, canManage, bus
   const [customerId, setCustomerId] = useState(output.customer?.id ?? "");
   const dirty = customerId !== (output.customer?.id ?? "");
   return <div className="splitter-output-row">
-    <span className="splitter-output-label">{output.number}: {endpointLabel(output.endpoint)}</span>
+    <span className="splitter-output-label">{output.endpoint ? `Output ${output.number} → ${endpointLabel(output.endpoint)}` : `Port ${output.number}`}</span>
     {canManage && splitter.status !== "RETIRED" ? <>
       <select className="select-input compact" aria-label={`Customer for ${splitter.name} output ${output.number}`} disabled={busy} value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
         <option value="">— no customer —</option>

@@ -56,6 +56,7 @@ function referenceTraceCustomerToPop(
   for (const splitter of splitters) {
     if (splitter.status !== "COMMISSIONED") continue;
     for (const output of splitter.outputs) {
+      if (!output.endpointId) continue;
       link(splitter.inputEndpointId, output.endpointId, {
         kind: "SPLITTER",
         label: `${splitter.name} · output ${output.number} · 1:${splitter.ratio}`,

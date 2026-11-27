@@ -96,6 +96,18 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       data: parsed.data.status ? { status: parsed.data.status } : { name: parsed.data.name, ratio: parsed.data.ratio },
     });
     if (!result.count) return null;
+    // A new ratio keeps one output per leg: add port outputs, or drop unused ones from the top.
+    if (parsed.data.ratio !== undefined && parsed.data.ratio !== existing.ratio) {
+      const outputs = await tx.splitterOutput.findMany({ where: { splitterId: id }, select: { id: true, number: true, endpointId: true, customerId: true } });
+      const top = Math.max(0, ...outputs.map((o) => o.number));
+      if (parsed.data.ratio > top) {
+        await tx.splitterOutput.createMany({ data: Array.from({ length: parsed.data.ratio - top }, (_, i) => ({ organizationId: session.organizationId, splitterId: id, number: top + i + 1, endpointId: null })) });
+      } else {
+        const beyond = outputs.filter((o) => o.number > parsed.data.ratio!);
+        if (beyond.some((o) => o.endpointId || o.customerId)) throw new Error("OUTPUTS_IN_USE");
+        await tx.splitterOutput.deleteMany({ where: { id: { in: beyond.map((o) => o.id) } } });
+      }
+    }
     if (parsed.data.status === SplitterStatus.RETIRED) {
       await tx.opticalSplitterEndpoint.deleteMany({ where: { splitterId: id, organizationId: session.organizationId } });
     }
@@ -122,7 +134,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       },
     });
     return tx.opticalSplitter.findFirst({ where: { id, organizationId: session.organizationId } });
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "OUTPUTS_IN_USE") return "OUTPUTS_IN_USE" as const;
+    throw error;
   });
+  if (updated === "OUTPUTS_IN_USE") return NextResponse.json({ error: "A smaller ratio would remove outputs that feed a core or a customer. Move those first." }, { status: 409 });
   if (!updated) return NextResponse.json({ error: "Splitter not found or its status has changed." }, { status: 404 });
   return NextResponse.json(updated);
 }

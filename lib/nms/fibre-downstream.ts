@@ -16,7 +16,7 @@ export type DsEndpoint = {
   customerId: string | null;
 };
 export type DsConnection = { endpointAId: string; endpointBId: string; box: { id: string; code: string; name: string } | null };
-export type DsSplitter = { id: string; name: string; ratio: number; box: { id: string; code: string; name: string } | null; inputEndpointId: string; outputs: Array<{ number: number; endpointId: string; customerId: string | null }> };
+export type DsSplitter = { id: string; name: string; ratio: number; box: { id: string; code: string; name: string } | null; inputEndpointId: string; outputs: Array<{ number: number; endpointId: string | null; customerId: string | null }> };
 export type DsFatPort = { fat: { id: string; code: string; name: string }; number: number; customerId: string; strandId: string | null; dropStrandId: string | null };
 export type DsGraph = { endpoints: DsEndpoint[]; connections: DsConnection[]; splitters: DsSplitter[]; fatPorts: DsFatPort[] };
 
@@ -46,7 +46,10 @@ export function buildDownstream(graph: DsGraph) {
   const splitterOutput = new Map<string, { splitter: DsSplitter; number: number; customerId: string | null }>();
   for (const s of graph.splitters) {
     splitterByInput.set(s.inputEndpointId, s);
-    for (const o of s.outputs) { add(s.inputEndpointId, o.endpointId, "SPLIT"); splitterOutput.set(o.endpointId, { splitter: s, number: o.number, customerId: o.customerId }); }
+    for (const o of s.outputs) {
+      if (!o.endpointId) continue; // port outputs are handled when the input is reached
+      add(s.inputEndpointId, o.endpointId, "SPLIT"); splitterOutput.set(o.endpointId, { splitter: s, number: o.number, customerId: o.customerId });
+    }
   }
   const portsByStrand = new Map<string, DsFatPort[]>();
   for (const p of graph.fatPorts) for (const s of [p.strandId, p.dropStrandId]) if (s) portsByStrand.set(s, [...(portsByStrand.get(s) ?? []), p]);
@@ -83,12 +86,16 @@ export function buildDownstream(graph: DsGraph) {
       const out = splitterOutput.get(id);
       if (out) addCustomer(out.customerId, `${out.splitter.name} output ${out.number}${out.splitter.box ? ` at ${out.splitter.box.name}` : ""}`, e.strandId);
       const split = splitterByInput.get(id);
-      if (split) splitters.set(split.id, { id: split.id, name: split.name, ratio: split.ratio, box: split.box?.name ?? null });
+      if (split) {
+        splitters.set(split.id, { id: split.id, name: split.name, ratio: split.ratio, box: split.box?.name ?? null });
+        // Customers plugged straight into the splitter's ports.
+        for (const o of split.outputs) if (!o.endpointId) addCustomer(o.customerId, `${split.name} port ${o.number}${split.box ? ` at ${split.box.name}` : ""}`, e.strandId);
+      }
       for (const p of portsByStrand.get(e.strandId) ?? []) addCustomer(p.customerId, `${p.fat.name} port ${p.number}`);
 
       const next = (edges.get(id) ?? []).filter((x) => !seen.has(x.to));
       // A strand end with no splice, splitter or customer beyond it: the records stop here.
-      const onward = (edges.get(id) ?? []).some((x) => x.kind !== "STRAND");
+      const onward = (edges.get(id) ?? []).some((x) => x.kind !== "STRAND") || splitterByInput.has(id);
       const endsHere = !onward && !servedStrands.has(e.strandId) && !(portsByStrand.get(e.strandId)?.length) && !starts.has(id)
         && (edges.get(id) ?? []).every((x) => x.kind === "STRAND" && seen.has(x.to));
       if (endsHere) { const label = e.asset ? `${e.asset.name} (${e.asset.code})` : `${strandLabel(e)}, far end not placed`; stops.set(label, (stops.get(label) ?? 0) + 1); }

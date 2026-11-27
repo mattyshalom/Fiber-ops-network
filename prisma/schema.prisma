@@ -708,6 +708,10 @@ model OpticalSplitter {
   boxId           String                    @db.Uuid
   name            String
   ratio           Int
+  /// PLC (planar, even split) or FBT (fused biconic).
+  kind            String                    @default("PLC")
+  /// Output connector, e.g. SC/APC, SC/UPC; null when spliced.
+  connector       String?
   status          SplitterStatus            @default(PROPOSED)
   inputEndpointId String                    @db.Uuid
   createdAt       DateTime                  @default(now())
@@ -727,10 +731,11 @@ model SplitterOutput {
   organizationId String          @db.Uuid
   splitterId     String          @db.Uuid
   number         Int
-  endpointId     String          @db.Uuid
+  /// The outgoing core this output feeds; null when the output is a port (a customer drop plugs in, or free).
+  endpointId     String?         @db.Uuid
   customerId     String?         @db.Uuid
   splitter       OpticalSplitter @relation(fields: [splitterId], references: [id], onDelete: Cascade)
-  endpoint       FiberEndpoint   @relation("splitterOutput", fields: [endpointId], references: [id], onDelete: Cascade)
+  endpoint       FiberEndpoint?  @relation("splitterOutput", fields: [endpointId], references: [id], onDelete: Cascade)
   customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([splitterId, number])

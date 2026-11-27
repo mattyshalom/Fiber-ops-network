@@ -256,3 +256,149 @@ export async function reviewGroup(organizationId: string, actorId: string, ids: 
     return { count: found.length };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Route a core: from a box (cable + core) to any other box, through the joints in between.
+
+type Span = { cableId: string; code: string; strandCount: number; fromBox: string; toBox: string; endIn: string; endOut: string };
+
+function endIndex(ends: EndRow[]) {
+  const idx = new Map<string, EndRow>();
+  for (const e of ends) idx.set(`${e.strand.cableId}|${e.strand.number}|${e.end}`, e);
+  return idx;
+}
+
+/** Up to `limit` simple paths (fewest joints first) between two boxes over the cable graph. */
+function findPaths(at: Map<string, Map<string, string>>, cables: Map<string, { code: string; strandCount: number | null }>, from: string, to: string, firstCableId?: string, limit = 3) {
+  const out = new Map<string, Span[]>();
+  for (const [cableId, ends] of at) {
+    const a = ends.get("A"), b = ends.get("B");
+    const c = cables.get(cableId);
+    if (!a || !b || a === b || !c) continue;
+    const base = { cableId, code: c.code, strandCount: c.strandCount ?? 0 };
+    out.set(a, [...(out.get(a) ?? []), { ...base, fromBox: a, toBox: b, endIn: "A", endOut: "B" }]);
+    out.set(b, [...(out.get(b) ?? []), { ...base, fromBox: b, toBox: a, endIn: "B", endOut: "A" }]);
+  }
+  const found: Span[][] = [];
+  const walk = (box: string, path: Span[], seen: Set<string>) => {
+    if (path.length > 20 || found.length >= 50) return;
+    if (box === to && path.length) { found.push(path); return; }
+    for (const span of out.get(box) ?? []) {
+      if (!path.length && firstCableId && span.cableId !== firstCableId) continue;
+      if (seen.has(span.toBox)) continue;
+      walk(span.toBox, [...path, span], new Set([...seen, span.toBox]));
+    }
+  };
+  walk(from, [], new Set([from]));
+  return found.sort((x, y) => x.length - y.length).slice(0, limit);
+}
+
+export type RouteHop = { cableId: string; code: string; strandCount: number; fromBox: { id: string; code: string }; toBox: { id: string; code: string }; core: number; problem: string | null };
+
+/**
+ * Plan a core from `fromBox` (leaving on `cableId` core `core`, or any cable) to `toBox`.
+ * `cores` optionally fixes the core per span (index = span) on the chosen path; otherwise the same
+ * number is kept through each joint where it is free at both ends of the span, else the lowest free.
+ */
+export async function planRoute(organizationId: string, input: { fromBoxId: string; toBoxId: string; cableId?: string; core: number; cores?: number[]; pathIndex?: number }) {
+  if (input.fromBoxId === input.toBoxId) throw new SpliceError("Choose two different boxes.");
+  const { boxes, cables, ends } = await loadNetwork(organizationId);
+  const box = new Map(boxes.map((b) => [b.id, b]));
+  if (!box.has(input.fromBoxId) || !box.has(input.toBoxId)) throw new SpliceError("Box not found.", 404);
+  const at = cableEnds(ends);
+  const paths = findPaths(at, new Map(cables.map((c) => [c.id, c])), input.fromBoxId, input.toBoxId, input.cableId);
+  if (!paths.length) throw new SpliceError(`No recorded cable path from ${box.get(input.fromBoxId)!.code} to ${box.get(input.toBoxId)!.code}${input.cableId ? " starting on that cable" : ""}. Check that the cables between them end at the boxes on the map.`);
+  const idx = endIndex(ends);
+  const stateOf = (cableId: string, n: number, end: string) => { const e = idx.get(`${cableId}|${n}|${end}`); return e ? endState(e) : "missing"; };
+  const options = paths.map((path, pi) => {
+    let prev = input.core;
+    const hops: RouteHop[] = path.map((span, i) => {
+      const fixed = pi === (input.pathIndex ?? 0) ? input.cores?.[i] : undefined;
+      const usable = (n: number) => n >= 1 && n <= span.strandCount && stateOf(span.cableId, n, span.endIn) === "free" && stateOf(span.cableId, n, span.endOut) === "free";
+      let core = fixed ?? (i === 0 ? input.core : usable(prev) ? prev : 0);
+      if (!core) { for (let n = 1; n <= span.strandCount; n += 1) if (usable(n)) { core = n; break; } }
+      const sIn = stateOf(span.cableId, core, span.endIn), sOut = stateOf(span.cableId, core, span.endOut);
+      const problem = !core ? `${span.code} has no free core` : core > span.strandCount ? `${span.code} has only ${span.strandCount} cores`
+        : sIn !== "free" ? `${span.code} F${pad(core)} is ${sIn} at ${box.get(span.fromBox)?.code}`
+        : sOut !== "free" ? `${span.code} F${pad(core)} is ${sOut} at ${box.get(span.toBox)?.code}` : null;
+      prev = core || prev;
+      return { cableId: span.cableId, code: span.code, strandCount: span.strandCount, fromBox: { id: span.fromBox, code: box.get(span.fromBox)?.code ?? "?" }, toBox: { id: span.toBox, code: box.get(span.toBox)?.code ?? "?" }, core, problem };
+    });
+    return { hops, splices: Math.max(0, hops.length - 1), ok: hops.every((h) => !h.problem) };
+  });
+  return { from: box.get(input.fromBoxId)!.code, to: box.get(input.toBoxId)!.code, options };
+}
+
+/** Propose every splice along a planned route, all or nothing (re-checked inside the transaction). */
+export async function proposeRoute(organizationId: string, actorId: string, input: { fromBoxId: string; toBoxId: string; cableId?: string; core: number; cores: number[]; pathIndex: number }) {
+  const plan = await planRoute(organizationId, input);
+  const option = plan.options[input.pathIndex];
+  if (!option) throw new SpliceError("That route is no longer available. Plan again.", 409);
+  if (!option.ok) throw new SpliceError(option.hops.find((h) => h.problem)!.problem!, 409);
+  if (option.hops.length < 2) throw new SpliceError(`${plan.from} and ${plan.to} are joined by one cable, so there is nothing to splice between them: the core already runs from one to the other.`);
+  const label = `Core route ${plan.from} → ${plan.to}: ${option.hops.map((h) => `${h.code} F${pad(h.core)}`).join(" → ")}`;
+  return prisma.$transaction(async (tx) => {
+    const created: string[] = [];
+    for (let i = 0; i < option.hops.length - 1; i += 1) {
+      const h = option.hops[i], n = option.hops[i + 1];
+      const joint = h.toBox.id;
+      const find = (cableId: string, number: number) => tx.fiberEndpoint.findFirst({
+        where: { organizationId, assetId: joint, customerId: null, strand: { cableId, number }, connectionSlot: null, splitterInput: { none: {} }, splitterOutput: { none: {} } }, select: { id: true } });
+      const [ea, eb] = await Promise.all([find(h.cableId, h.core), find(n.cableId, n.core)]);
+      if (!ea || !eb) throw new SpliceError(`A core on the route was taken meanwhile at ${h.toBox.code}. Plan again.`, 409);
+      const id = randomUUID();
+      await tx.fiberConnection.create({ data: { id, organizationId, endpointAId: ea.id, endpointBId: eb.id, assetId: joint, status: ConnectionStatus.PROPOSED } });
+      await tx.fiberConnectionEndpoint.createMany({ data: [
+        { organizationId, connectionId: id, endpointId: ea.id, side: "A" }, { organizationId, connectionId: id, endpointId: eb.id, side: "B" }] });
+      await tx.auditEvent.create({ data: { organizationId, actorId, action: "SPLICE_PROPOSED", entityType: "FiberConnection", entityId: id,
+        details: { label: `${h.code} F${pad(h.core)} ↔ ${n.code} F${pad(n.core)} at ${h.toBox.code}`, searchText: `${label} splice proposed`, batch: label,
+          changes: { status: { from: "—", to: "PROPOSED" }, spliceLocation: { from: "—", to: h.toBox.code } }, endpointAId: ea.id, endpointBId: eb.id, assetId: joint } } });
+      created.push(id);
+    }
+    return { created: created.length, label };
+  });
+}
+
+/** Every core of a cable with where it goes: followed through proposed and commissioned splices both ways. */
+export async function coreMap(organizationId: string, cableId: string) {
+  const { boxes, cables, ends } = await loadNetwork(organizationId);
+  const cable = cables.find((c) => c.id === cableId);
+  if (!cable) throw new SpliceError("Cable not found.", 404);
+  const box = new Map(boxes.map((b) => [b.id, b.code]));
+  const code = new Map(cables.map((c) => [c.id, c.code]));
+  const conns = await prisma.fiberConnection.findMany({ where: { organizationId, status: { in: ["PROPOSED", "COMMISSIONED"] } }, select: { endpointAId: true, endpointBId: true, status: true } });
+  const partner = new Map<string, { id: string; status: string }>();
+  for (const c of conns) { partner.set(c.endpointAId, { id: c.endpointBId, status: c.status }); partner.set(c.endpointBId, { id: c.endpointAId, status: c.status }); }
+  const byId = new Map(ends.map((e) => [e.id, e]));
+  const other = new Map<string, EndRow>();
+  const byStrand = new Map<string, EndRow[]>();
+  for (const e of ends) { const k = `${e.strand.cableId}|${e.strand.number}`; byStrand.set(k, [...(byStrand.get(k) ?? []), e]); }
+  for (const list of byStrand.values()) if (list.length === 2) { other.set(list[0].id, list[1]); other.set(list[1].id, list[0]); }
+  const where = (e: EndRow) => e.customerId ? "customer drop" : e._count.splitterInput ? "splitter input" : e._count.splitterOutput ? "splitter output" : null;
+  const walk = (start: EndRow) => {
+    const steps: string[] = [];
+    let e: EndRow | undefined = start;
+    let proposed = false;
+    for (let guard = 0; e && guard < 60; guard += 1) {
+      const here = e.assetId ? box.get(e.assetId) ?? "?" : "unplaced";
+      const p = partner.get(e.id);
+      if (!p) { steps.push(`${here}${where(e) ? ` (${where(e)})` : ""}`); break; }
+      if (p.status === "PROPOSED") proposed = true;
+      const next = byId.get(p.id);
+      if (!next) break;
+      steps.push(`${here} → ${code.get(next.strand.cableId)} F${pad(next.strand.number)}`);
+      e = other.get(next.id);
+    }
+    return { steps, proposed };
+  };
+  const rows = [];
+  for (let n = 1; n <= (cable.strandCount ?? 0); n += 1) {
+    const list = byStrand.get(`${cableId}|${n}`) ?? [];
+    const a = list.find((x) => x.end === "A"), b = list.find((x) => x.end === "B");
+    const toA = a ? walk(a) : null, toB = b ? walk(b) : null;
+    const used = (x?: EndRow) => !!x && endState(x) !== "free";
+    rows.push({ number: n, used: used(a) || used(b), towardsA: toA?.steps ?? [], towardsB: toB?.steps ?? [], proposed: !!(toA?.proposed || toB?.proposed),
+      aBox: a?.assetId ? box.get(a.assetId) ?? null : null, bBox: b?.assetId ? box.get(b.assetId) ?? null : null });
+  }
+  return { cable: { id: cable.id, code: cable.code, name: cable.name, strandCount: cable.strandCount ?? 0 }, cores: rows };
+}

@@ -84,3 +84,55 @@ describe("splicing by joint", () => {
     expect((await post({ action: "propose", jointId: ids.dome, cableAId: ids.bh, startA: 1, cableBId: ids.span, startB: 1, count: 1 })).status).toBe(404);
   });
 });
+
+describe("routing a core through several joints (A ─ C ─ E ─ F, branch at C)", () => {
+  const r = {} as Record<string, string>;
+  const Q = { A: [3.40, 6.70], C: [3.402, 6.701], E: [3.404, 6.702], F: [3.406, 6.703], B: [3.402, 6.705] } as const;
+  beforeAll(async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const t = a.tag;
+    for (const k of ["A", "C", "E", "F", "B"] as const) r[k] = await add({ code: `R${k}-${t}`, name: `Box ${k}`, type: k === "A" ? "FDT" : "CLOSURE", geometry: pt(Q[k]) });
+    r.ac = await add({ code: `RAC-${t}`, name: "A-C", type: "CABLE", strandCount: 12, geometry: ln(Q.A, Q.C) });
+    r.ce = await add({ code: `RCE-${t}`, name: "C-E", type: "CABLE", strandCount: 12, geometry: ln(Q.C, Q.E) });
+    r.ef = await add({ code: `REF-${t}`, name: "E-F", type: "CABLE", strandCount: 12, geometry: ln(Q.E, Q.F) });
+    r.cb = await add({ code: `RCB-${t}`, name: "C branch", type: "CABLE", strandCount: 4, geometry: ln(Q.C, Q.B) });
+    // A branch already uses core 5 of C-E at C.
+    await post({ action: "propose", jointId: r.C, cableAId: r.ce, startA: 5, cableBId: r.cb, startB: 1, count: 1 });
+  });
+  type Plan = { options: Array<{ ok: boolean; splices: number; hops: Array<{ code: string; core: number; problem: string | null }> }> };
+  const plan = async (body: Record<string, unknown>) => readJson<Plan & { error?: string }>(await POST(request("/api/splicing", { body: { action: "plan-route", ...body } })));
+
+  it("keeps the same core through every joint and proposes all the splices at once", async () => {
+    await signInAs(a.users.NETWORK_PLANNER);
+    const p = await plan({ fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 4 });
+    expect(p.status).toBe(200);
+    expect(p.body.options[0].hops.map((h) => `${h.code.split("-")[0]}:${h.core}`)).toEqual(["RAC:4", "RCE:4", "REF:4"]);
+    expect(p.body.options[0].splices).toBe(2);
+    const made = await post({ action: "propose-route", fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 4, cores: [4, 4, 4], pathIndex: 0 });
+    expect(made.status).toBe(201);
+    expect(made.body.created).toBe(2);
+  });
+
+  it("moves to a free core where the same one is taken, and refuses a taken core you choose", async () => {
+    await signInAs(a.users.NETWORK_PLANNER);
+    const p = await plan({ fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 5 });
+    // C-E core 5 is the branch at C, so the route switches to the lowest core free at both ends (1).
+    expect(p.body.options[0].hops.map((h) => h.core)).toEqual([5, 1, 1]);
+    expect(p.body.options[0].ok).toBe(true);
+    const forced = await plan({ fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 5, cores: [5, 5, 5], pathIndex: 0 });
+    expect(forced.body.options[0].ok).toBe(false);
+    expect(forced.body.options[0].hops[1].problem).toContain("F05 is proposed");
+    expect((await post({ action: "propose-route", fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 5, cores: [5, 5, 5], pathIndex: 0 })).status).toBe(409);
+  });
+
+  it("shows where each core of a cable goes", async () => {
+    await signInAs(a.users.NETWORK_PLANNER);
+    const map = await readJson<{ cores: Array<{ number: number; used: boolean; towardsA: string[]; towardsB: string[] }> }>(await GET(request(`/api/splicing?cableId=${r.ce}`)));
+    const four = map.body.cores.find((c) => c.number === 4)!;
+    expect(four.used).toBe(true);
+    expect(four.towardsA.join(" ")).toContain(`RAC-${a.tag} F04`);
+    expect(four.towardsB.join(" ")).toContain(`REF-${a.tag} F04`);
+    expect(map.body.cores.find((c) => c.number === 5)!.towardsA.join(" ")).toContain(`RCB-${a.tag} F01`);
+    expect(map.body.cores.find((c) => c.number === 6)!.used).toBe(false);
+  });
+});

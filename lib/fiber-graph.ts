@@ -21,7 +21,8 @@ export type TraceSplitter = {
   ratio: number;
   status: string;
   inputEndpointId: string;
-  outputs: { number: number; endpointId: string }[];
+  /** A port output (customer drop, no outgoing core) has no endpoint. */
+  outputs: { number: number; endpointId: string | null }[];
 };
 
 export type ServiceTraceStep = {
@@ -140,6 +141,7 @@ export function createServiceTracer(
   for (const splitter of splitters) {
     if (splitter.status !== "COMMISSIONED") continue;
     for (const output of splitter.outputs) {
+      if (!output.endpointId) continue; // a port: nothing to follow in the fibre records
       link(splitter.inputEndpointId, output.endpointId, {
         kind: "SPLITTER",
         label: `${splitter.name} · output ${output.number} · 1:${splitter.ratio}`,

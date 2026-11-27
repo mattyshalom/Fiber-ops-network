@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, ChevronRight, CircleHelp, GitMerge, LoaderCircle, MapPin, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleHelp, GitMerge, ListTree, LoaderCircle, MapPin, RefreshCw, Route, Trash2, Undo2 } from "lucide-react";
 
 /** Splicing by joint: pick a closure/dome/FDT/FAT, see the cables ending there, splice core ranges in one go. */
 
@@ -34,6 +34,7 @@ export function SplicePlanner({ canEdit, canManage, onChanged }: { canEdit: bool
   const [jointId, setJointId] = useState("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
+  const [mode, setMode] = useState<"joint" | "route" | "cores">("joint");
   const load = useCallback(() => api<{ joints: Joint[]; cables: CableRow[] }>("/api/splicing").then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message)), []);
   useEffect(() => { void load(); }, [load]);
   const joint = data?.joints.find((j) => j.id === jointId) ?? null;
@@ -42,10 +43,17 @@ export function SplicePlanner({ canEdit, canManage, onChanged }: { canEdit: bool
 
   return <section className="panel splice-planner">
     <div className="panel-heading"><div className="mini-icon blue"><GitMerge size={17} /></div>
-      <div><h2>Splice by joint</h2><p>Every closure, dome, FDT, FAT and PoP where cables end, ordered outward from the PoP. Pick one, then splice cores in ranges.</p></div>
+      <div><h2>Splicing &amp; core management</h2><p>Splice at a joint, route a core from any box to any other box through the joints between, and see where every core of a cable goes.</p></div>
       <button type="button" className="soft-button" onClick={() => void load()}><RefreshCw size={14} /> Refresh</button></div>
+    <div className="splice-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected={mode === "joint"} className={mode === "joint" ? "active" : ""} onClick={() => setMode("joint")}><GitMerge size={13} /> By joint</button>
+      <button type="button" role="tab" aria-selected={mode === "route"} className={mode === "route" ? "active" : ""} onClick={() => setMode("route")}><Route size={13} /> Route a core</button>
+      <button type="button" role="tab" aria-selected={mode === "cores"} className={mode === "cores" ? "active" : ""} onClick={() => setMode("cores")}><ListTree size={13} /> Core map</button>
+    </div>
     {error && <div className="error-banner" role="alert">{error}</div>}
-    {!data ? <div className="splice-empty"><LoaderCircle size={16} className="spin" /> Loading joints…</div> : <div className="splice-planner-grid">
+    {data && mode === "route" && <RoutePlanner joints={data.joints} canEdit={canEdit} onChanged={() => { void load(); onChanged?.(); }} />}
+    {data && mode === "cores" && <CoreMap cables={data.cables} />}
+    {mode !== "joint" ? null : !data ? <div className="splice-empty"><LoaderCircle size={16} className="spin" /> Loading joints…</div> : <div className="splice-planner-grid">
       <div className="splice-joint-list">
         <input className="text-input" placeholder="Find a joint" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a joint" />
         {!joints.length && <p className="subtle-note">{data.joints.length ? "Nothing matches." : "No cable ends at any box yet. Draw cables snapped onto boxes on the map."}</p>}
@@ -189,5 +197,108 @@ function JointView({ joint, allCables, canEdit, canManage, onChanged }: { joint:
         </span>}
         {g.status === "COMMISSIONED" && <span className="splice-group-actions table-secondary" title="Retire individual splices in the list below"><Undo2 size={12} /> retire below</span>}
       </li>)}</ul>}
+  </div>;
+}
+
+type RouteOption = { hops: Array<{ cableId: string; code: string; strandCount: number; fromBox: { id: string; code: string }; toBox: { id: string; code: string }; core: number; problem: string | null }>; splices: number; ok: boolean };
+
+/** Route a core: start box + cable + core, any destination box; the path, the core per span, every splice proposed at once. */
+function RoutePlanner({ joints, canEdit, onChanged }: { joints: Joint[]; canEdit: boolean; onChanged: () => void }) {
+  const [fromBox, setFromBox] = useState(joints[0]?.id ?? "");
+  const from = joints.find((j) => j.id === fromBox);
+  const [cableId, setCableId] = useState("");
+  const [core, setCore] = useState(1);
+  const [toBox, setToBox] = useState("");
+  const [plan, setPlan] = useState<{ from: string; to: string; options: RouteOption[] } | null>(null);
+  const [pick, setPick] = useState(0);
+  const [cores, setCores] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => { setCableId(from?.cables.find((c) => !c.fromPopSide)?.cableId ?? from?.cables[0]?.cableId ?? ""); setPlan(null); }, [fromBox]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (override?: { cores?: number[]; pathIndex?: number }) => {
+    if (!fromBox || !toBox) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await api<{ from: string; to: string; options: RouteOption[] }>("/api/splicing", { method: "POST", body: JSON.stringify({ action: "plan-route", fromBoxId: fromBox, toBoxId: toBox, cableId: cableId || undefined, core, ...(override ?? {}) }) });
+      setPlan(r);
+      const idx = override?.pathIndex ?? 0;
+      setPick(idx);
+      setCores(r.options[idx]?.hops.map((h) => h.core) ?? []);
+    } catch (e) { setPlan(null); setError(e instanceof Error ? e.message : "Could not plan."); } finally { setBusy(false); }
+  };
+  const propose = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await api<{ created: number; label: string }>("/api/splicing", { method: "POST", body: JSON.stringify({ action: "propose-route", fromBoxId: fromBox, toBoxId: toBox, cableId: cableId || undefined, core, cores, pathIndex: pick }) });
+      setNotice(`${r.created} splice${r.created === 1 ? "" : "s"} proposed. ${r.label}. Commission them per joint under "By joint" once confirmed in the field.`);
+      setPlan(null); onChanged();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(false); }
+  };
+  const option = plan?.options[pick];
+
+  return <div className="route-planner">
+    <div className="splice-range-row">
+      <label><span className="field-label">Start box</span><select className="select-input" value={fromBox} onChange={(e) => setFromBox(e.target.value)}>{joints.map((j) => <option key={j.id} value={j.id}>{TYPE_LABEL[j.type] ?? j.type} · {j.code}</option>)}</select></label>
+      <label><span className="field-label">Leaving on cable</span><select className="select-input" value={cableId} onChange={(e) => { setCableId(e.target.value); setPlan(null); }}>{from?.cables.map((c) => <option key={c.cableId} value={c.cableId}>{c.code} → {c.otherEnd?.code ?? "?"}</option>)}</select></label>
+      <label><span className="field-label">Core</span><input className="text-input" type="number" min={1} value={core} onChange={(e) => { setCore(Math.max(1, Number(e.target.value) || 1)); setPlan(null); }} /></label>
+      <ArrowRight size={16} aria-hidden className="splice-range-arrow" />
+      <label><span className="field-label">Destination (any box)</span><select className="select-input" value={toBox} onChange={(e) => { setToBox(e.target.value); setPlan(null); }}>
+        <option value="">Choose…</option>{joints.filter((j) => j.id !== fromBox).map((j) => <option key={j.id} value={j.id}>{TYPE_LABEL[j.type] ?? j.type} · {j.code}</option>)}</select></label>
+      <button type="button" className="soft-button" disabled={busy || !toBox} onClick={() => void run()}>{busy ? <LoaderCircle size={13} className="spin" /> : <Route size={13} />} Find the route</button>
+    </div>
+    {error && <div className="error-banner" role="alert">{error}</div>}
+    {notice && <div className="incident-notice" role="status">{notice}</div>}
+    {plan && <>
+      {plan.options.length > 1 && <div className="splice-tabs small">{plan.options.map((o, i) => <button key={i} type="button" className={i === pick ? "active" : ""} onClick={() => void run({ pathIndex: i })}>Route {i + 1}: {o.hops.length} span{o.hops.length === 1 ? "" : "s"}{o.ok ? "" : " (conflicts)"}</button>)}</div>}
+      {option && <>
+        <ol className="route-hops">{option.hops.map((h, i) => <li key={`${h.cableId}-${i}`} className={h.problem ? "bad" : ""}>
+          <span className="route-box">{h.fromBox.code}</span>
+          <span className="route-span">
+            <i style={{ background: color(cores[i] || h.core) }} title={colorName(cores[i] || h.core)} />
+            <strong>{h.code}</strong>
+            <label>core <input className="text-input" type="number" min={1} max={h.strandCount} value={cores[i] ?? h.core} onChange={(e) => { const next = [...cores]; next[i] = Math.max(1, Number(e.target.value) || 1); setCores(next); }} onBlur={() => void run({ cores, pathIndex: pick })} /></label>
+            <small>of {h.strandCount}</small>
+          </span>
+          {i === option.hops.length - 1 && <span className="route-box end">{h.toBox.code}</span>}
+          {h.problem && <span className="route-problem">{h.problem}</span>}
+          {i < option.hops.length - 1 && <span className="route-joint">splice at {h.toBox.code}: F{pad(cores[i] ?? h.core)} → F{pad(cores[i + 1] ?? option.hops[i + 1].core)}</span>}
+        </li>)}</ol>
+        <p className="subtle-note">The same core number is kept through each joint where it is free; change any span&apos;s core and it is checked again. At {plan.to} the core ends: put it on a splitter or a customer port there in Box records.</p>
+        {canEdit && <button type="button" className="primary-button" disabled={busy || !option.ok || option.splices === 0} onClick={() => void propose()}>
+          {busy ? <LoaderCircle size={14} className="spin" /> : <GitMerge size={14} />} {option.splices === 0 ? "One cable: nothing to splice" : `Propose ${option.splices} splice${option.splices === 1 ? "" : "s"} along this route`}
+        </button>}
+      </>}
+    </>}
+  </div>;
+}
+
+type CoreRow = { number: number; used: boolean; towardsA: string[]; towardsB: string[]; proposed: boolean; aBox: string | null; bBox: string | null };
+
+/** Every core of one cable and where it goes in each direction. */
+function CoreMap({ cables }: { cables: CableRow[] }) {
+  const [cableId, setCableId] = useState(cables[0]?.id ?? "");
+  const [data, setData] = useState<{ cable: { code: string; name: string; strandCount: number }; cores: CoreRow[] } | null>(null);
+  const [onlyUsed, setOnlyUsed] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { if (cableId) api<{ cable: { code: string; name: string; strandCount: number }; cores: CoreRow[] }>(`/api/splicing?cableId=${cableId}`).then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message)); }, [cableId]);
+  const rows = (data?.cores ?? []).filter((c) => !onlyUsed || c.used);
+  const usedCount = (data?.cores ?? []).filter((c) => c.used).length;
+  return <div className="core-map">
+    <div className="splice-range-row">
+      <label><span className="field-label">Cable</span><select className="select-input" value={cableId} onChange={(e) => setCableId(e.target.value)}>{cables.map((c) => <option key={c.id} value={c.id}>{c.code} ({c.strandCount}) · {c.a ?? "?"} → {c.b ?? "?"}</option>)}</select></label>
+      <label className="core-map-toggle"><input type="checkbox" checked={onlyUsed} onChange={(e) => setOnlyUsed(e.target.checked)} /> Only cores in use</label>
+      {data && <span className="table-secondary">{usedCount} of {data.cable.strandCount} cores in use · {data.cable.strandCount - usedCount} free</span>}
+    </div>
+    {error && <div className="error-banner" role="alert">{error}</div>}
+    {data && <div className="table-wrap"><table className="data-table core-map-table">
+      <thead><tr><th>Core</th><th>Towards {data.cores[0]?.aBox ?? "end A"}</th><th>Towards {data.cores[0]?.bBox ?? "end B"}</th></tr></thead>
+      <tbody>{rows.map((c) => <tr key={c.number} className={c.used ? "" : "free"}>
+        <td><i className="core-dot" style={{ background: color(c.number) }} title={colorName(c.number)} /> F{pad(c.number)}{c.proposed && <span className="state-pill state-amber core-proposed">proposed</span>}</td>
+        <td>{c.used ? c.towardsA.join(" → ") : <span className="table-secondary">free</span>}</td>
+        <td>{c.used ? c.towardsB.join(" → ") : <span className="table-secondary">free</span>}</td>
+      </tr>)}</tbody>
+    </table></div>}
   </div>;
 }

@@ -24,7 +24,7 @@ export type PathEndpoint = {
   box: { id: string; code: string; name: string; point: [number, number] | null } | null;
 };
 export type PathConnection = { endpointAId: string; endpointBId: string; status: string };
-export type PathSplitter = { name: string; ratio: number; status: string; inputEndpointId: string; outputs: { endpointId: string }[] };
+export type PathSplitter = { name: string; ratio: number; status: string; inputEndpointId: string; outputs: { endpointId: string | null }[] };
 export type PathCable = { id: string; code: string; line: [number, number][] | null; lengthM: number | null; lengthBasis: CableLengthBasis };
 
 /** How the cable's map line was matched to the direction of travel. */
@@ -80,7 +80,7 @@ export function buildFiberPath(
   }
   const live = splitters.filter((s) => s.status === "COMMISSIONED");
   const splitterByInput = new Map(live.map((s) => [s.inputEndpointId, s]));
-  const splitterByOutput = new Map(live.flatMap((s) => s.outputs.map((o) => [o.endpointId, s] as const)));
+  const splitterByOutput = new Map(live.flatMap((s) => s.outputs.filter((o) => o.endpointId).map((o) => [o.endpointId!, s] as const)));
 
   const segments: FiberSegment[] = [];
   const visited = new Set<string>();
