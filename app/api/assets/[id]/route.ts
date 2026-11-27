@@ -1,4 +1,5 @@
 import { AssetStatus, Ownership, Prisma } from "@prisma/client";
+import { recordCableEnds } from "@/lib/cable-ends";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { canEditTopology, forbidden, forbiddenAdmin, isAdminRole, requireSession } from "@/lib/api";
@@ -91,6 +92,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         const cur = await tx.asset.findFirst({ where: { id, organizationId: session.organizationId }, select: { version: true } });
         return cur ? { kind: "CONFLICT" as const, currentVersion: cur.version } : { kind: "NOT_FOUND" as const };
       }
+      // A cable redrawn onto boxes: fill in strand ends that have no location yet.
+      if (input.geometry !== undefined && existing.type === "CABLE") await recordCableEnds(tx, session.organizationId, id);
       if (input.projectId !== undefined) {
         await tx.asset.update({
           where: { id },

@@ -140,3 +140,26 @@ describe("alarm impact and incidents", () => {
     expect((await link(ids.sfp1, null))!.status).toBe(404);
   });
 });
+
+describe("a PON port linked at the PoP's ODF", () => {
+  it("offers and accepts strand ends on equipment placed in the PoP (the ODF), and traces from there", async () => {
+    const o = a.id; const t = a.tag;
+    const pop = await asset(o, `POP2-${t}`, "POP");
+    const odf = await prisma.asset.create({ data: { organizationId: o, code: `ODF2-${t}`, name: "ODF", type: "ODF", status: "INSTALLED", geometry: { type: "Point", coordinates: [3.6, 6.7] }, properties: { popId: pop.id, pop: { parentPopId: pop.id }, equipmentType: "ODF" } } });
+    const fat = await asset(o, `FAT2-${t}`, "FAT");
+    const cus = await prisma.customer.create({ data: { organizationId: o, accountRef: `ODF-${t}`, name: "Efe" } });
+    const feeder = await strand(o, `FDR2-${t}`, odf.id, fat.id);
+    await prisma.fatPort.create({ data: { organizationId: o, fatId: fat.id, number: 1, customerId: cus.id, strandId: feeder.strand.id } });
+    const olt = await prisma.nmsDevice.create({ data: { organizationId: o, name: "olt-2", kind: "OLT", managementIp: "10.46.0.9", siteAssetId: pop.id } });
+    const pon = await prisma.nmsInterface.create({ data: { organizationId: o, deviceId: olt.id, ifIndex: 1, name: "gpon0/1", adminStatus: "up", operStatus: "up" } });
+
+    await signInAs(a.users.NOC_ENGINEER);
+    const fibre = await readJson<{ candidates: Array<{ id: string; strand: string }> }>(await portFibre(request(`/api/nms/interfaces/${pon.id}/fibre`), params({ id: pon.id })));
+    expect(fibre.status).toBe(200);
+    const offered = fibre.body.candidates.find((c) => c.id === feeder.a.id);
+    expect(offered?.strand).toContain(`(ODF2-${t})`);
+    expect((await patchInterface(request(`/api/nms/interfaces/${pon.id}`, { method: "PATCH", body: { fiberEndpointId: feeder.a.id } }), params({ id: pon.id })))!.status).toBe(200);
+    const after = await readJson<{ impact?: { customers: Array<{ name: string }> } }>(await portFibre(request(`/api/nms/interfaces/${pon.id}/fibre`), params({ id: pon.id })));
+    expect(after.body.impact?.customers.map((c) => c.name)).toEqual(["Efe"]);
+  });
+});

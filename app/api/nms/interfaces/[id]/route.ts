@@ -43,12 +43,15 @@ export async function PATCH(request: Request, { params }: Context) {
   if (parsed.data.fiberEndpointId) {
     const end = await prisma.fiberEndpoint.findFirst({
       where: { id: parsed.data.fiberEndpointId, organizationId: session.organizationId },
-      select: { asset: { select: { type: true, name: true } }, strand: { select: { number: true, cable: { select: { code: true } } } }, nmsInterface: { select: { id: true, name: true, device: { select: { name: true } } } } },
+      select: { asset: { select: { type: true, name: true, properties: true } }, strand: { select: { number: true, cable: { select: { code: true } } } }, nmsInterface: { select: { id: true, name: true, device: { select: { name: true } } } } },
     });
     if (!end) return NextResponse.json({ error: "Strand end not found." }, { status: 404 });
-    if (end.asset?.type !== "POP") return NextResponse.json({ error: "Link the port to a strand end at a PoP (where the port's fibre starts)." }, { status: 400 });
+    // At a PoP: on the PoP itself, or on equipment placed in it (e.g. its ODF).
+    const props = (end.asset?.properties && typeof end.asset.properties === "object" ? end.asset.properties : {}) as Record<string, unknown>;
+    const inPop = typeof props.popId === "string" || typeof (props.pop as Record<string, unknown> | undefined)?.parentPopId === "string";
+    if (end.asset?.type !== "POP" && !inPop) return NextResponse.json({ error: "Link the port to a strand end at a PoP or its ODF (where the port's fibre starts)." }, { status: 400 });
     if (end.nmsInterface && end.nmsInterface.id !== id) return NextResponse.json({ error: `That strand is already linked to ${end.nmsInterface.device.name} · ${end.nmsInterface.name}. Unlink it there first.` }, { status: 409 });
-    fibreLabel = `${end.strand.cable.code} · F${String(end.strand.number).padStart(2, "0")} at ${end.asset.name}`;
+    fibreLabel = `${end.strand.cable.code} · F${String(end.strand.number).padStart(2, "0")} at ${end.asset?.name ?? "the PoP"}`;
   }
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.nmsInterface.update({ where: { id }, data, select: interfaceSelect });

@@ -66,12 +66,20 @@ export async function fibreImpact(organizationId: string, ports: Array<{ id: str
   };
 }
 
-/** Strand ends at the device's site (a PoP) that a port can be linked to. */
+/**
+ * Strand ends at the device's site that a port can be linked to: on the PoP itself or on equipment
+ * placed in it (an ODF, linked to the PoP from POP management), where feeder cables usually terminate.
+ */
 export async function linkCandidates(organizationId: string, siteAssetId: string) {
+  const inPop = await prisma.asset.findMany({
+    where: { organizationId, OR: [{ properties: { path: ["popId"], equals: siteAssetId } }, { properties: { path: ["pop", "parentPopId"], equals: siteAssetId } }] },
+    select: { id: true },
+  });
   const ends = await prisma.fiberEndpoint.findMany({
-    where: { organizationId, assetId: siteAssetId },
+    where: { organizationId, assetId: { in: [siteAssetId, ...inPop.map((a) => a.id)] } },
     select: {
       id: true,
+      asset: { select: { code: true, type: true } },
       strand: { select: { id: true, number: true, cable: { select: { code: true, name: true } }, endpoints: { select: { id: true, asset: { select: { code: true, name: true } } } } } },
       nmsInterface: { select: { id: true, name: true, device: { select: { name: true } } } },
     },
@@ -80,7 +88,7 @@ export async function linkCandidates(organizationId: string, siteAssetId: string
     const far = e.strand.endpoints.find((x) => x.id !== e.id);
     return {
       id: e.id,
-      strand: `${e.strand.cable.code} · F${String(e.strand.number).padStart(2, "0")}`,
+      strand: `${e.strand.cable.code} · F${String(e.strand.number).padStart(2, "0")}${e.asset?.type === "ODF" ? ` (${e.asset.code})` : ""}`,
       cableName: e.strand.cable.name,
       farEnd: far?.asset ? `${far.asset.name} (${far.asset.code})` : null,
       linkedTo: e.nmsInterface ? `${e.nmsInterface.device.name} · ${e.nmsInterface.name}` : null,

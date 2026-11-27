@@ -1,4 +1,5 @@
 import { AssetStatus, Prisma } from "@prisma/client";
+import { recordCableEnds } from "@/lib/cable-ends";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { canEditTopology, forbidden, requireSession } from "@/lib/api";
@@ -136,6 +137,8 @@ export async function POST(request: Request) {
             { organizationId: session.organizationId, strandId: id, end: "B" },
           ]),
         });
+        // Drawn snapped onto boxes: record where the strands end.
+        await recordCableEnds(tx, session.organizationId, created.id);
       }
       await tx.auditEvent.create({
         data: {

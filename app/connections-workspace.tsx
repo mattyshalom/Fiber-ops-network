@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, Check, CircleHelp, GitBranch, LoaderCircle, Plus, Radio, RefreshCw, ScanSearch } from "lucide-react";
 import { statusTone } from "@/app/status";
+import { SplicePlanner } from "@/app/splice-planner";
 import type { NetworkAsset } from "@/app/map-canvas";
 
 type TerminationType = "DOME" | "FAT" | "ODF" | "FDT" | "OLT" | "CUSTOMER_DEVICE";
@@ -247,9 +248,10 @@ export function ConnectionsWorkspace({ boxes, canEdit, canManage, initialAssetId
         <button className="soft-button" onClick={() => load().catch((reason) => setError(reason.message))}><RefreshCw size={15} /> Refresh</button>
       </div>
       <div className="phase-banner"><CircleHelp size={18} /><div><strong>Recorded topology only</strong><span>Map crossings never create connections. Commissioned splices and splitters are followed by customer traces; confirm the physical route before commissioning. OLTs are not modeled; customer traces include an estimated optical budget from recorded topology, not measured power.</span></div></div>
+      <SplicePlanner canEdit={canEdit} canManage={canManage} onChanged={() => { load().catch((reason) => setError(reason.message)); }} />
       <div className="connections-grid">
         {canEdit && <section className="panel splice-panel">
-          <div className="panel-heading"><div className="mini-icon blue"><GitBranch size={17} /></div><div><h2>Propose a splice</h2><p>Each endpoint can have one connection.</p></div></div>
+          <div className="panel-heading"><div className="mini-icon blue"><GitBranch size={17} /></div><div><h2>Single splice (advanced)</h2><p>One strand end to another, including ends not yet placed in a box. Each endpoint can have one connection.</p></div></div>
           <label className="field-label" htmlFor="splice-box">Splice location (box)</label>
           <select id="splice-box" className="select-input" value={spliceBox} onChange={(event) => setSpliceBox(event.target.value)}>
             <option value="">Not recorded</option>

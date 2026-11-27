@@ -3186,3 +3186,45 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .asset-hover-card dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-word; }
 .asset-hover-hint { font-size: 10px; color: var(--text-soft); font-style: italic; }
 @media (hover: none) { .layer-asset-actions { display: flex; } }
+
+/* Splice by joint */
+.splice-planner { margin-bottom: 16px; }
+.splice-planner .panel-heading { align-items: flex-start; }
+.splice-planner .panel-heading > div:nth-child(2) { flex: 1; }
+.splice-planner-grid { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 14px; margin-top: 10px; }
+@media (max-width: 860px) { .splice-planner-grid { grid-template-columns: 1fr; } }
+.splice-empty { display: flex; align-items: center; gap: 8px; padding: 24px; color: var(--text-soft); font-size: 13px; border: 1px dashed var(--edge-soft); border-radius: 10px; }
+.splice-joint-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.splice-joint-list ul { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; display: grid; gap: 4px; }
+.splice-joint { width: 100%; display: grid; grid-template-columns: 44px 1fr auto 14px; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid var(--edge-soft); border-radius: 8px; background: var(--panel); color: var(--text-body); text-align: left; cursor: pointer; }
+.splice-joint:hover { border-color: color-mix(in srgb, var(--accent, #1f6fd1) 40%, var(--edge-soft)); }
+.splice-joint.active { border-color: var(--accent, #1f6fd1); background: color-mix(in srgb, var(--accent-bg) 70%, var(--panel)); }
+.splice-joint-type { font-size: 9px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--text-soft); }
+.splice-joint-main { min-width: 0; display: grid; }
+.splice-joint-main strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.splice-joint-main small { font-size: 10px; color: var(--text-soft); }
+.splice-joint-hops { font-size: 10px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.splice-joint-view { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.splice-joint-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.splice-joint-head h3 { margin: 2px 0 0; font-size: 17px; }
+.splice-joint-head h3 small { font-size: 12px; color: var(--text-soft); font-weight: 400; }
+.splice-cables td small { display: block; }
+.splice-pop-pill { margin-left: 6px; font-size: 9px; }
+.splice-other-cables { list-style: none; margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge-soft); display: grid; gap: 3px; font-size: 12px; max-height: 200px; overflow-y: auto; }
+.splice-range-form { padding: 12px; border-radius: 10px; border: 1px solid var(--edge-soft); background: color-mix(in srgb, var(--panel-2) 60%, transparent); display: grid; gap: 10px; }
+.splice-range-form h4, .splice-joint-view > h4 { margin: 0; font-size: 13px; }
+.splice-range-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.splice-range-row label { display: grid; gap: 3px; }
+.splice-range-row select { min-width: 170px; }
+.splice-range-row input[type="number"] { width: 76px; }
+.splice-range-arrow { margin-bottom: 10px; color: var(--text-soft); }
+.splice-range-shortcuts { display: flex; flex-wrap: wrap; gap: 14px; }
+.splice-preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; max-height: 220px; overflow-y: auto; }
+.splice-preview-row { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--edge-soft); font-size: 10px; font-variant-numeric: tabular-nums; background: var(--panel); }
+.splice-preview-row i { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px #00000026; flex: none; }
+.splice-preview-row.bad { border-color: #d32f2f; background: color-mix(in srgb, #d32f2f 10%, var(--panel)); }
+.splice-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.splice-groups li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge-soft); background: var(--panel); }
+.splice-group-main { flex: 1; min-width: 200px; display: grid; }
+.splice-group-main small { color: var(--text-soft); font-size: 11px; }
+.splice-group-actions { display: flex; align-items: center; gap: 10px; font-size: 11px; }
