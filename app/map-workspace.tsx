@@ -773,7 +773,12 @@ workspace === "closure" ? <ClosureWorkspace /> :
                     onError={setError} />}
                   {selectedAsset && <AssetDrawer key={`${selectedAsset.id}-${editOnOpenId === selectedAsset.id}`} asset={selectedAsset} projects={projects} canManage={canManage} canChange={canChangeAsset(selectedAsset)} startEditing={editOnOpenId === selectedAsset.id} canCreateSurvey={canEditTopology(user.role)} canReportIncident={canReportIncidents(user.role)} onClose={() => setSelectedId("")} onStatus={updateStatus} onUpdate={updateAsset} onDelete={deleteAsset} onEditGeometry={startGeometryEdit} onOpenBoxRecords={(asset) => openAssetWorkspace("records", asset)} onOpenConnections={(asset) => openAssetWorkspace("connections", asset)} onCreateSurvey={(asset) => openSurveyWorkspace(asset.id)} onReportIncident={(asset) => openIncidentWorkspace(asset.id)} onOpenPopDetail={(asset) => openPopWorkspace(asset.id)} />}
                   {showCreate && pendingAsset && <CreateAssetModal type={pendingAsset.type} projects={projects} cableColor={cableColor} onCableColor={setCableColor} onCancel={() => { setShowCreate(false); setPendingAsset(null); }} onSubmit={createAsset} />}
-                  {showCreateCustomer && pendingCustomerLocation && <CreateCustomerModal location={pendingCustomerLocation} onCancel={() => { setShowCreateCustomer(false); setPendingCustomerLocation(null); }} onSubmit={createCustomer} />}
+                  {showCreateCustomer && pendingCustomerLocation && <CreateCustomerModal location={pendingCustomerLocation} onCancel={() => { setShowCreateCustomer(false); setPendingCustomerLocation(null); }} onSubmit={createCustomer}
+                    onPlaceExisting={async (id, name) => {
+                      const r = await fetch(`/api/customers/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pendingCustomerLocation) });
+                      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not place the customer.");
+                      setShowCreateCustomer(false); setPendingCustomerLocation(null); setToast(`${name} placed on the map.`); await reload();
+                    }} />}
 
 <div id="direction-overlay" style={{position: "absolute", top: "20px", right: "20px", zIndex: 100, background: "var(--card)", border: "1px var(--border)", borderRadius: "8px", padding: "1rem", minWidth: "200px", display: "none"}}>
   <div style={{fontSize: "0.875rem", fontWeight: 500, marginBottom: "0.75rem"}}>Directions to Asset</div>
@@ -799,23 +804,67 @@ workspace === "closure" ? <ClosureWorkspace /> :
   );
 }
 
-function CreateCustomerModal({ location, onCancel, onSubmit }: { location: { latitude: number; longitude: number }; onCancel: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+type ExistingCustomer = { id: string; accountRef: string; name: string; latitude: number | null };
+const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Place a customer: pick one who has no location yet (billing customers), or add a new one only if they are not there. */
+function CreateCustomerModal({ location, onCancel, onSubmit, onPlaceExisting }: {
+  location: { latitude: number; longitude: number }; onCancel: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onPlaceExisting: (id: string, name: string) => Promise<void>;
+}) {
   const accountRef = `CUST-${Date.now().toString().slice(-6)}`;
+  const [all, setAll] = useState<ExistingCustomer[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"existing" | "new">("existing");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newRef, setNewRef] = useState(accountRef);
+  useEffect(() => { fetch("/api/customers").then((r) => (r.ok ? r.json() : [])).then((rows: ExistingCustomer[]) => { setAll(rows); if (!rows.some((c) => c.latitude === null)) setMode("new"); }).catch(() => { setAll([]); setMode("new"); }); }, []);
+  const unplaced = (all ?? []).filter((c) => c.latitude === null);
+  const q = squash(query);
+  const shown = unplaced.filter((c) => !q || squash(c.name).includes(q) || squash(c.accountRef).includes(q)).slice(0, 50);
+  // Typing a new customer that already exists (by account number or name) is how copies were made.
+  const numberOf = (v: string) => v.match(/IFB[- ]?\d+/i)?.[0].replace(/[- ]/g, "").toUpperCase() ?? null;
+  const twin = mode === "new" && (newName.trim().length > 3 || numberOf(newRef)) ? (all ?? []).find((c) => {
+    const n = numberOf(newRef);
+    return (n && (numberOf(c.name) === n || numberOf(c.accountRef) === n)) || (newName.trim().length > 3 && squash(c.name).includes(squash(newName)));
+  }) : undefined;
+  const place = async (c: ExistingCustomer) => {
+    setBusy(true); setError("");
+    try { await onPlaceExisting(c.id, c.name); } catch (e) { setError(e instanceof Error ? e.message : "Could not place the customer."); setBusy(false); }
+  };
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
     <form className="asset-modal" onSubmit={onSubmit}>
-      <div className="modal-header"><div><span className="eyebrow">NEW CUSTOMER</span><h2>Add customer location</h2></div><button type="button" className="icon-button" onClick={onCancel} aria-label="Close"><X size={18} /></button></div>
+      <div className="modal-header"><div><span className="eyebrow">CUSTOMER LOCATION</span><h2>Place a customer here</h2></div><button type="button" className="icon-button" onClick={onCancel} aria-label="Close"><X size={18} /></button></div>
       <div className="modal-body">
-        <label className="field-label" htmlFor="customer-name">Customer name</label>
-        <input className="text-input" id="customer-name" name="name" placeholder="e.g. John Doe" required autoFocus />
-        <label className="field-label" htmlFor="customer-account">Account reference</label>
-        <input className="text-input" id="customer-account" name="accountRef" defaultValue={accountRef} required />
-        <label className="field-label" htmlFor="customer-phone">Phone</label>
-        <input className="text-input" id="customer-phone" name="phone" placeholder="e.g. +234 800 000 0000" />
-        <label className="field-label" htmlFor="customer-address">Address</label>
-        <input className="text-input" id="customer-address" name="address" placeholder="e.g. 123 Main Street, Lagos" />
-        <div className="geometry-note"><MapPin size={14} /> Location: {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} (WGS84)</div>
+        <div className="geometry-note"><MapPin size={14} /> {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)} (WGS84)</div>
+        <div className="splice-tabs small" role="tablist">
+          <button type="button" role="tab" aria-selected={mode === "existing"} className={mode === "existing" ? "active" : ""} onClick={() => setMode("existing")}>Existing customer ({all ? unplaced.length : "…"} without a location)</button>
+          <button type="button" role="tab" aria-selected={mode === "new"} className={mode === "new" ? "active" : ""} onClick={() => setMode("new")}>New customer</button>
+        </div>
+        {mode === "existing" ? <>
+          <input className="text-input" placeholder="Search name or account (e.g. IFB207)" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus aria-label="Search customers without a location" />
+          <ul className="place-customer-list">
+            {all === null ? <li className="subtle-note">Loading…</li> : !shown.length ? <li className="subtle-note">{unplaced.length ? "Nobody matches. If they are new, use New customer." : "Every customer already has a location."}</li>
+              : shown.map((c) => <li key={c.id}><span><strong>{c.name}</strong><small>{c.accountRef}</small></span>
+                <button type="button" className="soft-button" disabled={busy} onClick={() => void place(c)}><MapPin size={13} /> Place here</button></li>)}
+          </ul>
+          {error && <div className="form-error" role="alert">{error}</div>}
+        </> : <>
+          <label className="field-label" htmlFor="customer-name">Customer name</label>
+          <input className="text-input" id="customer-name" name="name" placeholder="e.g. John Doe" required autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <label className="field-label" htmlFor="customer-account">Account reference</label>
+          <input className="text-input" id="customer-account" name="accountRef" required value={newRef} onChange={(e) => setNewRef(e.target.value)} />
+          {twin && <div className="form-error" role="alert">{twin.name} ({twin.accountRef}) already exists{twin.latitude === null ? " without a location" : ""}. {twin.latitude === null ? <button type="button" className="text-action" onClick={() => void place(twin)}>Place them here instead</button> : "Check before adding a second record."}</div>}
+          <label className="field-label" htmlFor="customer-phone">Phone</label>
+          <input className="text-input" id="customer-phone" name="phone" placeholder="e.g. +234 800 000 0000" />
+          <label className="field-label" htmlFor="customer-address">Address</label>
+          <input className="text-input" id="customer-address" name="address" placeholder="e.g. 123 Main Street, Lagos" />
+        </>}
       </div>
-      <div className="modal-actions"><button type="button" className="soft-button" onClick={onCancel}>Cancel</button><button className="primary-button" type="submit"><Check size={15} /> Save customer</button></div>
+      <div className="modal-actions"><button type="button" className="soft-button" onClick={onCancel}>Cancel</button>
+        {mode === "new" && <button className="primary-button" type="submit"><Check size={15} /> Save new customer</button>}</div>
     </form>
   </div>;
 }

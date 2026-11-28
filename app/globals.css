@@ -3272,3 +3272,7 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .inventory-restock-sub { margin: 6px 0 0; font-size: 13px; }
 .inventory-restock-new { display: grid; grid-template-columns: 1fr 2fr 1.4fr 1fr 0.8fr 28px; gap: 6px; align-items: center; }
 @media (max-width: 700px) { .inventory-restock-new { grid-template-columns: 1fr 1fr; } }
+.place-customer-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; display: grid; gap: 4px; }
+.place-customer-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid var(--edge-soft); border-radius: 8px; }
+.place-customer-list li span { display: grid; min-width: 0; }
+.place-customer-list li small { color: var(--text-soft); font-size: 11px; }
