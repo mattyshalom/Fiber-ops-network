@@ -13,7 +13,12 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 → 2 → 3, then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
+**Suggested order:** 1 → 2 → 2a → 3, then the network records (6a to 6e) and monitoring (5, 6),
+then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
+
+Nothing in sections 2a and 6a to 6f touches your routers or OLTs: they are records in the app.
+The parts that can affect live customers are marked **(live network)**: RADIUS (13, 14, 20),
+billing going live (16) and messages to customers (18, 19).
 
 ---
 
@@ -38,10 +43,20 @@ Never put a real password, token or key in `.env.example`. That file is shared w
 4. Point the reverse proxy at `127.0.0.1:3000` (or your `APP_PORT`).
 5. Sign in with the bootstrap administrator and change the password when asked.
 6. Remove `BOOTSTRAP_ADMIN_PASSWORD` from `.env`.
+7. Make the platform operator (the company that runs the platform). On the server:
+   - A separate operator organization: `npm run platform-admin -- --setup "<Company name>" <e-mail> "<Full name>"`.
+   - Or your own organization as the platform's home: it must be marked as the platform
+     organization once, directly in the database (there is no button or command for it); then
+     `npm run platform-admin -- <administrator's e-mail>`.
+   Only operators in the platform organization see the **Platform console**; no ISP added later
+   ever does, and the role cannot be given from inside the app.
+8. **Never run the demo seed (`prisma db seed`) on a server with real data.** It resets an
+   organization's name and adds demo records.
 
 ### Check it worked
 - `scripts/deploy.sh --status` shows the containers running and the health check passing.
 - You can sign in at your HTTPS address. If sign-in does nothing, the site is being served over plain HTTP.
+- `npm run platform-admin` lists the platform organization and its operators.
 
 ---
 
@@ -64,6 +79,7 @@ Never put a real password, token or key in `.env.example`. That file is shared w
    | Customer support | Incidents, subscribers, office payments, the support queue |
    | Field engineer / Field supervisor | Fieldwork, surveys, incident work |
    | Network planner | Projects, plans and network records |
+   | Accounts | Payments, invoices and revenue reports only |
 
 4. Tick the **Regions covered** and **PoPs covered** so their queues show the right work.
 5. Send the person the address and the initial password by a private channel.
@@ -71,6 +87,32 @@ Never put a real password, token or key in `.env.example`. That file is shared w
 ### Check it worked
 - The person signs in, is asked to change the password, and sees only the menus their role allows.
 - The new account appears in **Audit history**.
+
+Staff management cannot give anyone the platform-operator role, and an administrator's own
+role cannot be changed there.
+
+---
+
+## 2a. Your organization: name, logo and the platform console
+
+**Who:** administrators; the platform operator for the console.
+
+### Steps: your organization
+1. Open **Staff management** → **Your organization**.
+2. **Upload logo**: PNG, JPEG or WebP up to 512 KB (a wide logo on a transparent background looks
+   best). It appears in the top bar for everyone in your organization. SVG is not accepted.
+3. If your organization started with **sample data**, remove it here (**Remove sample data**) once
+   you start on your own network. Only the sample records are removed; if one of your own records
+   uses a sample one, it tells you what to unlink first.
+
+### Steps: adding another organization (platform operator only)
+1. Open **Platform console** → **Add organization**: name, first administrator, modules.
+2. Tick **Start with sample data** to give them a small labelled network to learn on, or leave it
+   empty. The administrator gets a one-time password shown once.
+3. Switch modules on or off, or suspend an organization, from its row. Every change is audited.
+
+### Check it worked
+- The top bar shows your organization's name and logo (and **SAMPLE DATA** while the sample is loaded).
 
 ---
 
@@ -88,6 +130,10 @@ Several parts of the app are off until switched on in `.env`. Change the value, 
 | `BILLING_ENABLED=true` | Subscribers, RADIUS and prepaid billing (sections 12 to 20) |
 | `P5_WEBHOOKS_ENABLED=true` | Webhooks to other systems (section 10) |
 | `P5_DEGRADATION_JOB_ENABLED`, `P5_SLA_FORECAST_ENABLED` | Nightly network health and SLA forecasts |
+
+The switches turn a part on for the whole server; each organization's modules then decide who has
+it. If a menu item is missing for an organization that has the module, the switch is off: running
+the app without these lines in `.env` (for example a plain `npm run dev`) hides those parts.
 
 ### Check it worked
 - The matching item appears in the left-hand menu after the redeploy (for example **Network monitoring**, **Team chat**, **Performance**, **Subscribers**).
@@ -154,15 +200,23 @@ location ~ ^/api/(live|nms)/stream$ {
 }
 ```
 
-### Steps: OLTs and ONTs (Huawei)
+### Steps: OLTs and ONTs (Huawei, VSOL)
 1. Add the OLT with kind **OLT** and SNMP (read-only community). Within a few minutes its page shows an **ONTs** section: online count, lost signal (fibre), power off, weak light, PON ports.
-2. Match ONTs to customers with **Match customers** in the ONTs section: confirm the suggestions (from names, phone numbers or account numbers in the ONT descriptions, and from ONTs that go down together with a customer's PPPoE login), or import a CSV of `serial,account`. New installations match by their recorded serial automatically; single ONTs can be linked with **Link** on their row.
-3. Add an alert rule that includes PON alarms: "N ONTs lost signal (fibre)" and "N customers lost power".
+2. Set the OLT's **Upstream device** (Edit device) to the router it hangs off. When that router is down, the OLT's alarms are grouped under it instead of flooding the NOC.
+3. Match ONTs to customers with **Match customers** in the ONTs section, or let the network assistant (section 6e) suggest them. Suggestions come from names, phone numbers and account numbers (for example `IFB221`) in the ONT's description, or in the ONU name the OLT reports (VSOL: `GPON01ONU11 IFB221-…`), and from ONTs that go down together with a customer's PPPoE login. Or import a list of `serial,account`. **Tip:** write the account number into each ONT's description on the OLT when installing; it then matches by itself.
+4. Add an alert rule that includes PON alarms: "N ONTs lost signal (fibre)" and "N customers lost power".
+
+OLTs that list each customer's ONU as an interface (VSOL `GPON01ONU1`, `GPON01ONU2`…) have those
+entries shown as **ONT on a PON port**, not ports: a customer switching off is not a port-down
+alarm. The PON port itself (`GPON0/1`) still alarms. On MikroTik routers, PPPoE / L2TP / SSTP /
+OVPN customer sessions (`<pppoe-name>`) are not stored as ports either.
 
 ### Check it worked
 - Within a minute each device shows **Up** with its uptime, ports and, for MikroTik, temperature and SFP light levels.
 - **Degraded ("answers ping but not SNMP")** means a wrong community, SNMP disabled, or the server missing from the device's SNMP access list.
 - **"Not polled: outside the allowed management networks"** means you need to add its network under Allowed networks.
+- Each background worker (poller, alert sender, billing, SLA, webhooks) runs one copy only: a second copy stops with "Another copy is already running". Two alert senders would send every alert twice.
+- Only add your own organization's devices: another network's OLT shows its customers' alarms to your NOC.
 
 ---
 
@@ -177,11 +231,139 @@ location ~ ^/api/(live|nms)/stream$ {
 1. **Link a port to a customer**: on the device page, use the **Customer** column of the interface list (search, or add a new customer). This also turns on the port's history.
 2. **Usage report**: Network monitoring → **Customers** shows each linked customer's traffic for 24 hours, 7 or 30 days. Open one for the graph, CSV download and the monthly statement.
 3. **Share link for the customer**: on the customer's usage page, create a link valid for 1 to 90 days. It is shown once; copy it and send it. You can withdraw it at any time.
-4. **Link a port to its fibre**: click the port to open its interface page. Under **Fibre and customers**, pick the strand end the port lights.
+4. **Link a port to its fibre**: see section 6d (OLT PON ports to the ODF).
 
 ### Check it worked
 - The port list shows the customer's name and a **fibre** tag on linked ports.
 - Expanding a port-down alarm shows **Affects N customers** with the strands and boxes on the path. If the records stop part-way, it says where.
+
+---
+
+## 6a. Network records: PoPs, boxes, cables and customers on the map
+
+**Who:** network planners and administrators (field staff can view).
+
+### Steps
+1. **Add to map** (top left): PoP, FDT, FAT, closure, cable, customer. Boxes are coloured by kind
+   (PoP blue, FDT violet, FAT green, closure orange, ODF teal); the ring shows the status
+   (white when commissioned).
+2. **Draw cables onto the boxes**: start and finish each cable by clicking on a box (it snaps).
+   The app then records where every core ends, which splicing and tracing rely on. Choose the
+   strand count (4 to 144) when adding.
+3. **PoP equipment** (POP management → the PoP → Equipment): create the rack, ODF, OLT and routers,
+   or **Link existing asset** from the list. Feeder cables leaving the PoP should end at its ODF.
+4. **Customers**: **Add customer** → click their location → **Existing customer** lists everyone
+   who has no location yet (your billing customers); pick them and **Place here**. Use **New
+   customer** only for someone not in the list: it warns if the account number already exists.
+   Placing a new record for an existing customer creates a duplicate.
+5. Click a customer on the map to see who serves them and the path to the PoP, **Edit details**
+   or **Move on map**. Click a box or cable to edit it, or right-click → **Move on map** / **Re-route cable**.
+6. **Layers & filters** (right): each layer lists its assets with coordinates; click one to fly
+   to it, hover for details, copy coordinates, get Google Maps directions or download a CSV.
+
+### Check it worked
+- A cable drawn between two boxes shows both boxes in **Connections & splicing → By joint**.
+
+---
+
+## 6b. Splicing and core management
+
+**Who:** network planners propose; administrators commission.
+
+### Steps
+1. **Connections & splicing → By joint**: every closure, FDT, FAT and PoP where cables end,
+   ordered outward from the PoP. Pick one to see its cables, where each one goes and which side
+   faces the PoP.
+2. **Splice a range**: from cable / first core → to cable / first core / how many. The colour-coded
+   preview shows any core already used; nothing is saved if one is taken. Shortcuts: **Straight
+   through** and **All remaining cores**.
+3. **Route a core**: start box + cable + core (for example ODF core 4) and any destination box.
+   The app finds the path, keeps the same core number through each joint where it is free (or
+   moves to the lowest free one, shown at that joint), and proposes every splice at once. A route
+   may end on a splitter's input at the destination.
+4. **Commission** proposals per joint once the field work is confirmed (administrators). Until
+   then, traces and alarm impact ignore them.
+5. **Core map**: pick a cable to see where every core goes in each direction and how many are free.
+
+A cable that passes through a dome with branches is recorded as spans (A–C, C–E…): cores that
+run straight through are straight-through splices at that joint.
+
+---
+
+## 6c. Splitters and customer ports
+
+**Who:** network planners propose; administrators commission and link customers.
+
+### Steps
+1. **Box records** → choose the FDT or FAT → **Optical splitters**.
+2. Choose the **type** (PLC or FBT), **ratio** (1:2 to 1:64), **connector** and the **input**: the
+   core that arrives at the box.
+3. Outputs: leave **Outputs sent on to outgoing cores** empty in a FAT, so every output is a
+   customer **port**. In an FDT (or a FAT feeding the next FAT), pick the outgoing cores; those
+   outputs feed them and the rest stay ports.
+4. **Commission** the splitter, then pick a customer for each port.
+
+### Check it worked
+- On the map, the customer shows **Served by <box> · <splitter> · port n** and a path to the PoP.
+
+---
+
+## 6d. OLT PON ports to the ODF
+
+**Who:** NOC engineers and administrators.
+
+### Before you start
+- The OLT is monitored and its site is the PoP (section 5); feeder cables end at the PoP's ODF (6a).
+
+### Steps
+1. **Network monitoring** → the OLT → click the PON port (for example `GPON0/1`).
+2. Under **Fibre and customers**, **Link** the ODF core it is patched to.
+3. If the port feeds several ODF ports through a splitter in the rack, use **+ Another core this
+   port lights** for each (note, for example, "PoP splitter 1:8 output 2"). A core belongs to one port.
+
+### Check it worked
+- Expanding a port-down or PON alarm shows **Affects N customers**, the boxes on the path and the
+  customer list. If the records stop part-way, it says where.
+
+---
+
+## 6e. Network assistant
+
+**Who:** anyone who edits the network can see it; most suggestions need an administrator to apply.
+
+The assistant (top of **Connections & splicing**) reads your records and suggests what is missing.
+It runs on your server; no data leaves it.
+
+### Steps
+1. Read the **health score** and its meters: boxes fed from the PoP, customers traced end to end,
+   customers on the map, ODF cores linked to the OLT.
+2. **What I've learned about your network** shows the conventions it follows: your usual splitter,
+   which splitter port you feed the next box from, how far customers usually are from their box.
+3. Each suggestion says **why** and what it will create: commission pending work, connect a box
+   with no cable, feed an unfed box (from the box upstream or a core routed from the ODF), add a
+   splitter, merge duplicate customers, link customers to the nearest fed box, link ODF cores to the
+   OLT, match ONTs, fix codes that name the wrong type.
+4. **Apply**, **Apply all** for a group, or **Dismiss** with a reason. It remembers: dismissed
+   suggestions stay hidden (**Show them again** brings them back) and kinds you keep dismissing sink.
+5. Applying often unlocks the next step (a fed box then needs a splitter, then its customers).
+   Check guesses such as which OLT port lights an ODF core against the real patching.
+
+---
+
+## 6f. Inventory: stores, items and deliveries
+
+**Who:** inventory managers (administrators, planners, NOC, field supervisors).
+
+### Steps
+1. **Add stock location**: the main store (warehouse), field stores and PoPs. Edit or archive a
+   location from its card (only when it holds no stock).
+2. **Add catalog item**: SKU, name, category, **unit of measure** (m, pcs, roll: not a quantity),
+   and optionally its opening stock and where it is. Tick **Serialized** only for equipment with a
+   serial number (ONTs, routers); cable and boxes are bulk.
+3. **Receive a delivery → Restock**: every item you stock is listed with what is there now; type
+   only what arrived, and add new items in the same window.
+4. **Record stock action**: transfer from the store to a PoP, issue to a project or job, return
+   or adjust. If something is refused, the message says how much is available where.
 
 ---
 
@@ -326,7 +508,7 @@ Current plans (symmetric, VAT included):
 
 ---
 
-## 13. Billing: the RADIUS server
+## 13. Billing: the RADIUS server (live network)
 
 **Who:** whoever runs the server.
 
@@ -344,7 +526,7 @@ Current plans (symmetric, VAT included):
 
 ---
 
-## 14. Billing: adding a MikroTik router to RADIUS safely
+## 14. Billing: adding a MikroTik router to RADIUS safely (live network)
 
 **Who:** an administrator and the network engineer for that router.
 
@@ -406,7 +588,7 @@ Suspended customers are not cut off completely. They can reach DNS and the payme
 
 ---
 
-## 16. Billing: cycle settings, dry run and going live
+## 16. Billing: cycle settings, dry run and going live (live network)
 
 **Who:** administrators.
 
@@ -462,7 +644,7 @@ On the 1st of each month it also sends last month's revenue, unless you untick *
 
 ---
 
-## 18. Billing: Telegram messages to customers (free)
+## 18. Billing: Telegram messages to customers (free) (live network)
 
 **Who:** administrators; customers connect themselves.
 
@@ -515,7 +697,7 @@ Sign-in codes, receipts, reminders, suspension, outage and support messages go t
 
 ---
 
-## 19. Billing: the customer page and support queue
+## 19. Billing: the customer page and support queue (live network)
 
 **Who:** customer support and administrators.
 
@@ -544,7 +726,7 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 ---
 
-## 20. Billing: importing existing customers and switching to RADIUS
+## 20. Billing: importing existing customers and switching to RADIUS (live network)
 
 **Who:** administrators, with the network engineer for each router.
 
@@ -618,16 +800,23 @@ New customers ask for a connection on a public page. The request then moves thro
 
 ## Go-live checklist
 
-1. HTTPS address works; `APP_URL` set; backups copied off the server and verified.
-2. Staff accounts with the right roles; administrators' passwords changed.
-3. Monitoring: devices up, history on uplinks, alert rules added, Telegram test received.
-4. Billing: plans entered; RADIUS reachable from every router; test account passes suspend, activate and disconnect; walled garden checked.
-5. Paystack live key; webhook URL in Paystack; a real small payment credited.
-6. WhatsApp templates approved; test receipt received; consent recorded.
-7. Customers imported and moved; one month of dry run compared; switched to **Live**.
-8. Sign-up page opened and its link shared; a test request taken through to installed.
+1. HTTPS address works; `APP_URL` and the feature switches set; backups copied off the server and verified.
+   The deploy ran every database migration; the platform organization is marked; the demo seed was never run.
+2. Staff accounts with the right roles; every staff member has changed their starting password, and any
+   file of starting passwords is deleted.
+3. Network records: cables drawn onto boxes, splices and splitters commissioned, customers placed and linked;
+   the network assistant shows no suggestions you have not dealt with.
+4. Monitoring: only your own devices; each OLT has its upstream router; PON ports linked to the ODF;
+   ONTs matched to customers; history on uplinks; alert rules added; Telegram test received;
+   one poller and one alert sender running.
+5. Billing: plans entered; RADIUS reachable from every router; test account passes suspend, activate and disconnect; walled garden checked.
+6. Paystack live key; webhook URL in Paystack; a real small payment credited.
+7. WhatsApp templates approved; test receipt received; consent recorded.
+8. Customers imported and moved; one month of dry run compared; switched to **Live**.
+9. Sign-up page opened and its link shared; a test request taken through to installed.
 
 ## Where to get help
 
 - Server logs: `docker compose logs --tail 100 <service>` for `app`, `nms-poller`, `nms-notifier`, `radius` or `billing-worker`.
-- Full technical notes: `docs/operations.md`, `docs/p7-nms.md` and `docs/p9-billing.md`.
+- Full technical notes: `docs/operations.md`, `docs/p7-nms.md` (monitoring), `docs/p9-billing.md` (billing),
+  `docs/p11-modules.md` (organizations and the platform console) and `docs/p12-noc.md` (NOC wall).
