@@ -3,6 +3,8 @@ import { ConnectionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordCableEnds } from "@/lib/cable-ends";
 import { cableEnds, endState, hopsFromPop, loadNetwork, planRoute, proposeRoute, reviewGroup, type EndRow } from "@/lib/splicing";
+import { isConfident, suggestFor } from "@/lib/nms/ont-match";
+import { customerIndex, timingFor } from "@/lib/nms/ont-match-data";
 
 /**
  * Network assistant (rules, no AI service): reads the organization's records, finds what is
@@ -14,7 +16,7 @@ import { cableEnds, endState, hopsFromPop, loadNetwork, planRoute, proposeRoute,
 
 export type SuggestionKind =
   | "PENDING_APPROVAL" | "NO_CABLE" | "FEED_FROM_SPLITTER" | "FEED_FROM_ODF" | "ADD_SPLITTER"
-  | "LINK_CUSTOMER" | "MERGE_CUSTOMER" | "LINK_ODF_CORE" | "FIX_CODE";
+  | "LINK_CUSTOMER" | "MERGE_CUSTOMER" | "LINK_ODF_CORE" | "FIX_CODE" | "MATCH_ONT";
 
 export type Suggestion = {
   key: string;
@@ -230,7 +232,7 @@ export async function suggestions(organizationId: string): Promise<Suggestion[]>
       title: `Rename ${b.code} to ${next}`, why: `It is recorded as a ${b.type}, but its code says ${wrong[0]}.`, preview: [`Code ${b.code} → ${next}; links are unaffected.`] });
   }
 
-  const order: SuggestionKind[] = ["PENDING_APPROVAL", "NO_CABLE", "FEED_FROM_SPLITTER", "FEED_FROM_ODF", "ADD_SPLITTER", "MERGE_CUSTOMER", "LINK_CUSTOMER", "LINK_ODF_CORE", "FIX_CODE"];
+  const order: SuggestionKind[] = ["PENDING_APPROVAL", "NO_CABLE", "FEED_FROM_SPLITTER", "FEED_FROM_ODF", "ADD_SPLITTER", "MERGE_CUSTOMER", "LINK_CUSTOMER", "LINK_ODF_CORE", "MATCH_ONT", "FIX_CODE"];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.boxCode ?? "").localeCompare(b.boxCode ?? "", undefined, { numeric: true }));
 }
 
@@ -296,9 +298,43 @@ async function odfFeed(ctx: Ctx, boxId: string): Promise<Feed | null> {
   return null;
 }
 
+/** ONTs whose description (account number, phone, name) or up/down timing points clearly at one customer. */
+async function ontMatches(organizationId: string) {
+  const olts = await prisma.nmsDevice.findMany({ where: { organizationId, kind: "OLT" }, select: { id: true, name: true } });
+  if (!olts.length) return [];
+  const { index, list } = await customerIndex(organizationId);
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const found: Array<{ ontId: string; customerId: string; olt: string; ont: number; serial: string | null; description: string | null; customer: string; reason: string }> = [];
+  for (const olt of olts) {
+    const onts = await prisma.nmsOnt.findMany({ where: { deviceId: olt.id, customerId: null, status: { not: "REMOVED" } }, select: { id: true, ontId: true, serial: true, description: true } });
+    if (!onts.length) continue;
+    const timing = await timingFor(organizationId, olt.id, list);
+    for (const o of onts) {
+      const sug = suggestFor(o.description, index);
+      const t = timing.get(o.id);
+      if (t) {
+        const c = byId.get(t.customerId)!;
+        const reason = `went down / came back with PPPoE login ${t.username} (${t.hits} times)`;
+        const hit = sug.find((x) => x.customerId === t.customerId);
+        if (hit) { hit.score += 4 + t.hits; hit.reason += ` + ${reason}`; } else sug.push({ customerId: c.id, accountRef: c.accountRef, name: c.name, score: 4 + t.hits, reason });
+        sug.sort((x, y) => y.score - x.score);
+      }
+      if (!isConfident(sug)) continue;
+      found.push({ ontId: o.id, customerId: sug[0].customerId, olt: olt.name, ont: o.ontId, serial: o.serial, description: o.description, customer: sug[0].name, reason: sug[0].reason });
+    }
+  }
+  return found;
+}
+
 /** Suggestions including the routed-feed ones (they need the route planner, so they are worked out here). */
 export async function allSuggestions(organizationId: string): Promise<Suggestion[]> {
   const list = await suggestions(organizationId);
+  for (const m of await ontMatches(organizationId)) {
+    list.push({ key: `MATCH_ONT:${m.ontId}:${m.customerId}`, kind: "MATCH_ONT", adminOnly: false,
+      title: `Match ONT ${m.ont}${m.serial ? ` (${m.serial})` : ""} on ${m.olt} to ${m.customer}`,
+      why: `${m.description ? `Its description "${m.description}"` : "It"} points at ${m.customer}: ${m.reason}. Matched ONTs make PON alarms name the customers who dropped.`,
+      preview: [`ONT ${m.ont} on ${m.olt} → ${m.customer}.`] });
+  }
   const ctx = await context(organizationId);
   for (const b of ctx.net.boxes) {
     if (!isServingBox(b.type) || ctx.fedBoxes.has(b.id) || list.some((s) => s.boxCode === b.code && (s.kind === "FEED_FROM_SPLITTER" || s.kind === "NO_CABLE"))) continue;
@@ -309,7 +345,7 @@ export async function allSuggestions(organizationId: string): Promise<Suggestion
       title: `Feed ${b.code}: route ODF core ${feed.core} to it`, why: `${b.code} is not reached from the PoP and no fed box next to it has a free splitter port. Core ${feed.core} is the first free core from ${feed.fromCode}.`,
       preview: [`${feed.splices} splice${feed.splices === 1 ? "" : "s"}: ${feed.label}.`, "Proposed and commissioned in one step."] });
   }
-  const order: SuggestionKind[] = ["PENDING_APPROVAL", "NO_CABLE", "FEED_FROM_SPLITTER", "FEED_FROM_ODF", "ADD_SPLITTER", "MERGE_CUSTOMER", "LINK_CUSTOMER", "LINK_ODF_CORE", "FIX_CODE"];
+  const order: SuggestionKind[] = ["PENDING_APPROVAL", "NO_CABLE", "FEED_FROM_SPLITTER", "FEED_FROM_ODF", "ADD_SPLITTER", "MERGE_CUSTOMER", "LINK_CUSTOMER", "LINK_ODF_CORE", "MATCH_ONT", "FIX_CODE"];
   return list.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.boxCode ?? "").localeCompare(b.boxCode ?? "", undefined, { numeric: true }));
 }
 
@@ -421,6 +457,14 @@ export async function applySuggestion(organizationId: string, actor: { id: strin
       await prisma.nmsPortFibre.create({ data: { organizationId, interfaceId: port.id, endpointId: e.id, note: "PoP splitter" } });
       await audit("NMS_PORT_FIBRE_LINKED", "NmsInterface", port.id, `${port.device.name} · ${port.name}: also lights ${ctx.cable.get(e.strand.cableId)?.code} · F${pad(e.strand.number)} (network assistant)`);
       return `${port.device.name} · ${port.name} now also lights that core.`;
+    }
+    case "MATCH_ONT": {
+      const ont = await prisma.nmsOnt.findFirst({ where: { id: a, organizationId, customerId: null }, select: { id: true, ontId: true, device: { select: { name: true } } } });
+      const customer = await prisma.customer.findFirst({ where: { id: b, organizationId }, select: { id: true, name: true } });
+      if (!ont || !customer) throw new AssistantError("The ONT is already matched or the customer is gone. Refresh the list.", 409);
+      await prisma.nmsOnt.update({ where: { id: ont.id }, data: { customerId: customer.id, matchedBy: "MANUAL" } });
+      await audit("NMS_ONT_CUSTOMERS_LINKED", "NmsOnt", ont.id, `ONT ${ont.ontId} on ${ont.device.name} → ${customer.name}`);
+      return `ONT ${ont.ontId} on ${ont.device.name} matched to ${customer.name}.`;
     }
     case "FIX_CODE": {
       const bx = ctx.box.get(a)!;

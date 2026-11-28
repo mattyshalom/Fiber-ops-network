@@ -16,6 +16,18 @@ export const words = (text: string | null) => (text ?? "").toLowerCase().split(/
 const nameWords = (name: string) => words(name).filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w));
 const digits = (s: string | null) => (s ?? "").replace(/\D/g, "");
 
+/** "IFB231", "IFB-232", "TN 00012" → "ifb231", "ifb232", "tn00012" (letters then digits, at least 5 characters). */
+export function accountNumber(text: string | null): string | null {
+  const m = (text ?? "").toLowerCase().match(/(?:^|[^a-z])([a-z]{2,5})[- ]?(\d{2,6})(?!\d)/);
+  return m && m[1].length + m[2].length >= 5 ? m[1] + m[2] : null;
+}
+
+/** `ref` inside `text`, but a number never matches the start of a longer one (IFB23 is not IFB231). */
+const containsRef = (text: string, ref: string) => {
+  for (let i = text.indexOf(ref); i >= 0; i = text.indexOf(ref, i + 1)) if (!(/\d$/.test(ref) && /\d/.test(text[i + ref.length] ?? ""))) return true;
+  return false;
+};
+
 /** An index of customers by the words of their names, phone tails and account / PPPoE names. */
 export function buildIndex(customers: CustomerForMatch[]) {
   const byWord = new Map<string, Set<string>>();
@@ -26,6 +38,8 @@ export function buildIndex(customers: CustomerForMatch[]) {
     for (const w of new Set(nameWords(c.name))) add(byWord, w, c.id);
     const p = digits(c.phone); if (p.length >= 10) add(byPhone, p.slice(-10), c.id);
     for (const r of [c.accountRef, ...c.usernames]) { const k = r.toLowerCase().replace(/[^a-z0-9]/g, ""); if (k.length >= 4) add(byRef, k, c.id); }
+    // The account number on its own (e.g. IFB231 from "IFB231-OLUWASAYO-MOSES"), as staff write it in ONT descriptions.
+    for (const r of [c.accountRef, c.name]) { const n = accountNumber(r); if (n) add(byRef, n, c.id); }
   }
   return { byWord, byPhone, byRef, customers: new Map(customers.map((c) => [c.id, c])) };
 }
@@ -48,7 +62,7 @@ export function suggestFor(description: string | null, index: MatchIndex): Sugge
   }
   // Account number or PPPoE name, ignoring punctuation (e.g. "tn00012" for TN-00012).
   const squashed = new Set([...ws.map((w) => w.replace(/[^a-z0-9]/g, "")), description.toLowerCase().replace(/[^a-z0-9]/g, "")]);
-  for (const [ref, ids] of index.byRef) if ([...squashed].some((w) => w === ref || (ref.length >= 6 && w.includes(ref)))) for (const id of ids) bump(id, 4, "account / PPPoE name");
+  for (const [ref, ids] of index.byRef) if ([...squashed].some((w) => w === ref || (ref.length >= 6 && containsRef(w, ref)))) for (const id of new Set(ids)) bump(id, 4, "account / PPPoE name");
   // Name words.
   const hits = new Map<string, number>();
   for (const w of new Set(ws)) for (const id of index.byWord.get(w) ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);

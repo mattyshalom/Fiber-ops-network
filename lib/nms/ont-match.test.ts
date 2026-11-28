@@ -41,3 +41,20 @@ describe("importing serial + account lists", () => {
     expect(parseMatchCsv("a,b\n1,2").error).toMatch(/Name the columns/);
   });
 });
+
+describe("account numbers inside descriptions", () => {
+  it("finds IFB231 in \"IFB231-OLUWASAYO-UNITY-ESTATE-2\" and IFB-232 for account IFB232, never IFB23 for IFB231", async () => {
+    const { accountNumber, buildIndex, suggestFor } = await import("./ont-match");
+    expect(accountNumber("IFB231-OLUWASAYO-MOSES")).toBe("ifb231");
+    expect(accountNumber("IFB-232-KOYI")).toBe("ifb232");
+    expect(accountNumber("hello")).toBeNull();
+    const index = buildIndex([
+      { id: "a", accountRef: "IFB231-OLUWASAYO-MOSES", name: "IFB231-OLUWASAYO-MOSES", phone: null, usernames: [] },
+      { id: "b", accountRef: "IFB23", name: "IFB23-SOMEONE ELSE", phone: null, usernames: [] },
+      { id: "c", accountRef: "IFB232", name: "IFB232-KOYI-OLUWASEGUN", phone: null, usernames: [] },
+    ]);
+    expect(suggestFor("IFB231-OLUWASAYO-UNITY-ESTATE-2", index)[0].customerId).toBe("a");
+    expect(suggestFor("IFB231-OLUWASAYO-UNITY-ESTATE-2", index).some((s) => s.customerId === "b")).toBe(false);
+    expect(suggestFor("IFB-232-KOYI-UNITY-ESTATE", index)[0].customerId).toBe("c");
+  });
+});

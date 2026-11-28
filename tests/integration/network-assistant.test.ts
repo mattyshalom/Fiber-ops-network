@@ -78,6 +78,16 @@ describe("network assistant", () => {
     expect((await get()).health.boxes).toEqual({ fed: 2, serving: 2 });
   });
 
+  it("matches an ONT whose description carries the account number", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const olt = await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `olt-${a.tag}`, kind: "OLT", managementIp: "10.77.0.1", siteAssetId: ids.pop } });
+    const ont = await prisma.nmsOnt.create({ data: { organizationId: a.id, deviceId: olt.id, ponIfIndex: 1, ontId: 7, serial: "ZTEGTEST0001", description: "AC-100-ESTATE-2", status: "ONLINE" } });
+    const s = (await get()).suggestions.find((x) => x.kind === "MATCH_ONT")!;
+    expect(s.title).toContain("AC100-ADA-OKON");
+    expect((await post({ action: "apply", keys: [s.key] })).body.results?.[0].ok).toBe(true);
+    expect((await prisma.nmsOnt.findUniqueOrThrow({ where: { id: ont.id } })).customerId).toBe(ids.ada);
+  });
+
   it("remembers dismissals and can show them again; is scoped to the organization", async () => {
     await signInAs(a.users.ORG_ADMIN);
     const before = (await get()).suggestions;

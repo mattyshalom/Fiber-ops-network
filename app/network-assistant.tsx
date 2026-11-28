@@ -13,7 +13,7 @@ type Data = { suggestions: Suggestion[]; hiddenCount: number; canApplyAdmin: boo
 const GROUPS: Record<string, string> = {
   PENDING_APPROVAL: "Waiting for approval", NO_CABLE: "Boxes with no cable", FEED_FROM_SPLITTER: "Feed from the box upstream",
   FEED_FROM_ODF: "Feed from the ODF", ADD_SPLITTER: "Fed boxes without a splitter", MERGE_CUSTOMER: "Duplicate customers",
-  LINK_CUSTOMER: "Customers to link", LINK_ODF_CORE: "ODF cores to link to the OLT", FIX_CODE: "Codes to correct",
+  LINK_CUSTOMER: "Customers to link", LINK_ODF_CORE: "ODF cores to link to the OLT", MATCH_ONT: "ONTs to match to customers", FIX_CODE: "Codes to correct",
 };
 
 async function api<T>(init?: RequestInit): Promise<T> {
