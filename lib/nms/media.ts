@@ -45,6 +45,9 @@ const IF_TYPE: Record<number, [Media, string]> = {
 };
 
 const NAME_RULES: Array<[RegExp, Media, string]> = [
+  // A customer's ONU listed as its own interface by the OLT (VSOL: "GPON01ONU16 IFB232-…"): an ONT, not a port.
+  // ONTs are watched by the ONT and PON checks, so a customer switching off is not a port-down alarm.
+  [/^(xgs-?pon|xg-?pon|gpon|epon)\d+onu\d+/i, "VIRTUAL", "ONT on a PON port"],
   [/^(vlan|bridge|br[-\d]|lo\d*$|loopback|bond|lag|port-?channel|po\d|tun|gre|eoip|ipip|vrrp|wg\d|wireguard|pppoe|l2tp|ovpn|sstp|vxlan|veth|docker|null)/i, "VIRTUAL", "Virtual interface"],
   [/(^|[^a-z])(xgs-?pon|xg-?pon|gpon|epon|xpon|pon)([^a-z]|$)/i, "OPTICAL", "PON port"],
   [/(^|[^a-z])(q?sfp(28|56|dd|\+|plus)?|xfp|cfp\d?|osfp)([^a-z]|$)/i, "OPTICAL", "SFP slot"],

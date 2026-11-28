@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireNms, UUID } from "@/lib/nms/api";
 import { isConfident, suggestFor } from "@/lib/nms/ont-match";
-import { customerIndex, timingFor } from "@/lib/nms/ont-match-data";
+import { customerIndex, onuNameDescriptions, timingFor } from "@/lib/nms/ont-match-data";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
@@ -25,6 +25,8 @@ export async function GET(_request: Request, { params }: Context) {
     customerIndex(session.organizationId),
   ]);
   const portName = new Map(ports.map((p) => [p.ifIndex, p.name]));
+  const fromNames = await onuNameDescriptions(id);
+  for (const o of onts) o.description = o.description || fromNames.get(`${o.ponIfIndex}:${o.ontId}`) || null;
   const timing = await timingFor(session.organizationId, id, list);
   const byId = new Map(list.map((c) => [c.id, c]));
   const rows = onts.map((o) => {

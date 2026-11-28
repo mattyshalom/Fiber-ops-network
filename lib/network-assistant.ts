@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { recordCableEnds } from "@/lib/cable-ends";
 import { cableEnds, endState, hopsFromPop, loadNetwork, planRoute, proposeRoute, reviewGroup, type EndRow } from "@/lib/splicing";
 import { isConfident, suggestFor } from "@/lib/nms/ont-match";
-import { customerIndex, timingFor } from "@/lib/nms/ont-match-data";
+import { customerIndex, onuNameDescriptions, timingFor } from "@/lib/nms/ont-match-data";
 
 /**
  * Network assistant (rules, no AI service): reads the organization's records, finds what is
@@ -306,10 +306,13 @@ async function ontMatches(organizationId: string) {
   const byId = new Map(list.map((c) => [c.id, c]));
   const found: Array<{ ontId: string; customerId: string; olt: string; ont: number; serial: string | null; description: string | null; customer: string; reason: string }> = [];
   for (const olt of olts) {
-    const onts = await prisma.nmsOnt.findMany({ where: { deviceId: olt.id, customerId: null, status: { not: "REMOVED" } }, select: { id: true, ontId: true, serial: true, description: true } });
+    const onts = await prisma.nmsOnt.findMany({ where: { deviceId: olt.id, customerId: null, status: { not: "REMOVED" } }, select: { id: true, ontId: true, ponIfIndex: true, serial: true, description: true } });
     if (!onts.length) continue;
     const timing = await timingFor(organizationId, olt.id, list);
+    const fromNames = await onuNameDescriptions(olt.id);
     for (const o of onts) {
+      // The ONT's description, or what the OLT wrote in the ONU's interface name.
+      o.description = o.description || fromNames.get(`${o.ponIfIndex}:${o.ontId}`) || null;
       const sug = suggestFor(o.description, index);
       const t = timing.get(o.id);
       if (t) {

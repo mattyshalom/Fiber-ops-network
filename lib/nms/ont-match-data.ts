@@ -40,3 +40,22 @@ export async function timingFor(organizationId: string, deviceId: string, list: 
   return out;
 }
 
+
+/**
+ * Some OLTs (VSOL) list each ONU as an interface whose name carries the ONU's description:
+ * "GPON01ONU11 IFB221-ADEDAMOLA-OLAYEMI" is ONU 11 on PON port GPON0/1. Returns, per ONT
+ * ("<ponIfIndex>:<ontId>"), that text, for matching when the ONT's own description is empty.
+ */
+export async function onuNameDescriptions(deviceId: string) {
+  const ifaces = await prisma.nmsInterface.findMany({ where: { deviceId }, select: { ifIndex: true, name: true } });
+  const ponByDigits = new Map<string, number>();
+  for (const i of ifaces) if (/^(xgs-?pon|xg-?pon|gpon|epon)[\d/ -]+$/i.test(i.name)) ponByDigits.set(i.name.replace(/\D/g, ""), i.ifIndex);
+  const out = new Map<string, string>();
+  for (const i of ifaces) {
+    const m = i.name.match(/^(?:xgs-?pon|xg-?pon|gpon|epon)(\d+)onu(\d+)\s+(.+)$/i);
+    if (!m) continue;
+    const pon = ponByDigits.get(m[1]) ?? (ponByDigits.size === 1 ? [...ponByDigits.values()][0] : undefined);
+    if (pon !== undefined) out.set(`${pon}:${Number(m[2])}`, m[3].trim());
+  }
+  return out;
+}

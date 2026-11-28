@@ -88,6 +88,21 @@ describe("network assistant", () => {
     expect((await prisma.nmsOnt.findUniqueOrThrow({ where: { id: ont.id } })).customerId).toBe(ids.ada);
   });
 
+  it("reads an ONT's description from the OLT's ONU interface name when the ONT has none", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    const bea = await prisma.customer.create({ data: { organizationId: a.id, accountRef: `AC200-${a.tag}`, name: "AC200-BEATRICE-ODU" } });
+    const olt = await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `vsol-${a.tag}`, kind: "OLT", managementIp: "10.77.0.2", siteAssetId: ids.pop } });
+    await prisma.nmsInterface.createMany({ data: [
+      { organizationId: a.id, deviceId: olt.id, ifIndex: 4, name: "GPON0/1", adminStatus: "up", operStatus: "up" },
+      { organizationId: a.id, deviceId: olt.id, ifIndex: 9, name: "GPON01ONU5 AC200-BEATRICE-ODU-ESTATE", adminStatus: "up", operStatus: "up" },
+    ] });
+    const ont = await prisma.nmsOnt.create({ data: { organizationId: a.id, deviceId: olt.id, ponIfIndex: 4, ontId: 5, serial: "ZTEGTEST0005", status: "ONLINE" } });
+    const s = (await get()).suggestions.find((x) => x.kind === "MATCH_ONT" && x.title.includes("ZTEGTEST0005"))!;
+    expect(s.title).toContain("AC200-BEATRICE-ODU");
+    expect((await post({ action: "apply", keys: [s.key] })).body.results?.[0].ok).toBe(true);
+    expect((await prisma.nmsOnt.findUniqueOrThrow({ where: { id: ont.id } })).customerId).toBe(bea.id);
+  });
+
   it("remembers dismissals and can show them again; is scoped to the organization", async () => {
     await signInAs(a.users.ORG_ADMIN);
     const before = (await get()).suggestions;
