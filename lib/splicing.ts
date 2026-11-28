@@ -310,17 +310,21 @@ export async function planRoute(organizationId: string, input: { fromBoxId: stri
   if (!paths.length) throw new SpliceError(`No recorded cable path from ${box.get(input.fromBoxId)!.code} to ${box.get(input.toBoxId)!.code}${input.cableId ? " starting on that cable" : ""}. Check that the cables between them end at the boxes on the map.`);
   const idx = endIndex(ends);
   const stateOf = (cableId: string, n: number, end: string) => { const e = idx.get(`${cableId}|${n}|${end}`); return e ? endState(e) : "missing"; };
+  // At the destination a core may end on a splitter's input: feeding that splitter is what the route is for.
+  const feedsSplitter = (cableId: string, n: number, end: string) => { const e = idx.get(`${cableId}|${n}|${end}`); return !!e && !e.connectionSlot && !e.customerId && e._count.splitterInput > 0; };
   const options = paths.map((path, pi) => {
     let prev = input.core;
     const hops: RouteHop[] = path.map((span, i) => {
       const fixed = pi === (input.pathIndex ?? 0) ? input.cores?.[i] : undefined;
-      const usable = (n: number) => n >= 1 && n <= span.strandCount && stateOf(span.cableId, n, span.endIn) === "free" && stateOf(span.cableId, n, span.endOut) === "free";
+      const last = i === path.length - 1;
+      const outOk = (n: number) => stateOf(span.cableId, n, span.endOut) === "free" || (last && feedsSplitter(span.cableId, n, span.endOut));
+      const usable = (n: number) => n >= 1 && n <= span.strandCount && stateOf(span.cableId, n, span.endIn) === "free" && outOk(n);
       let core = fixed ?? (i === 0 ? input.core : usable(prev) ? prev : 0);
       if (!core) { for (let n = 1; n <= span.strandCount; n += 1) if (usable(n)) { core = n; break; } }
       const sIn = stateOf(span.cableId, core, span.endIn), sOut = stateOf(span.cableId, core, span.endOut);
       const problem = !core ? `${span.code} has no free core` : core > span.strandCount ? `${span.code} has only ${span.strandCount} cores`
         : sIn !== "free" ? `${span.code} F${pad(core)} is ${sIn} at ${box.get(span.fromBox)?.code}`
-        : sOut !== "free" ? `${span.code} F${pad(core)} is ${sOut} at ${box.get(span.toBox)?.code}` : null;
+        : !outOk(core) ? `${span.code} F${pad(core)} is ${sOut} at ${box.get(span.toBox)?.code}` : null;
       prev = core || prev;
       return { cableId: span.cableId, code: span.code, strandCount: span.strandCount, fromBox: { id: span.fromBox, code: box.get(span.fromBox)?.code ?? "?" }, toBox: { id: span.toBox, code: box.get(span.toBox)?.code ?? "?" }, core, problem };
     });

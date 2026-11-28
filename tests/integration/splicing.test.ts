@@ -125,6 +125,17 @@ describe("routing a core through several joints (A ─ C ─ E ─ F, branch at 
     expect((await post({ action: "propose-route", fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 5, cores: [5, 5, 5], pathIndex: 0 })).status).toBe(409);
   });
 
+  it("can end on the input of a splitter at the destination (feeding it)", async () => {
+    const input = await prisma.fiberEndpoint.findFirstOrThrow({ where: { end: "B", strand: { cableId: r.ef, number: 7 } } });
+    await prisma.opticalSplitter.create({ data: { organizationId: a.id, boxId: r.F, name: `SPL-F-${a.tag}`, ratio: 8, status: "COMMISSIONED", inputEndpointId: input.id } });
+    await signInAs(a.users.NETWORK_PLANNER);
+    const p = await plan({ fromBoxId: r.A, toBoxId: r.F, cableId: r.ac, core: 7, cores: [7, 7, 7], pathIndex: 0 });
+    expect(p.body.options[0].ok).toBe(true);
+    // In the middle of a route a splitter input is still taken.
+    const mid = await plan({ fromBoxId: r.A, toBoxId: r.E, cableId: r.ac, core: 7, cores: [7, 7], pathIndex: 0 });
+    expect(mid.body.options[0].ok).toBe(true);
+  });
+
   it("shows where each core of a cable goes", async () => {
     await signInAs(a.users.NETWORK_PLANNER);
     const map = await readJson<{ cores: Array<{ number: number; used: boolean; towardsA: string[]; towardsB: string[] }> }>(await GET(request(`/api/splicing?cableId=${r.ce}`)));
