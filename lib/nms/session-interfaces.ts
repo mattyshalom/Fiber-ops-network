@@ -14,5 +14,6 @@ export const unusedSessionInterfaces = {
   monitored: false,
   customerId: null,
   fiberEndpointId: null,
+  extraFibres: { none: {} },
   OR: ["<pppoe-", "<l2tp-", "<sstp-", "<ovpn-", "<pptp-"].map((prefix) => ({ name: { startsWith: prefix, mode: "insensitive" as const } })),
 };

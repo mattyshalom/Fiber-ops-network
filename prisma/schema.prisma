@@ -598,6 +598,7 @@ model FiberEndpoint {
   splitterOutput       SplitterOutput[]          @relation("splitterOutput")
   splitterReservations OpticalSplitterEndpoint[]
   nmsInterface         NmsInterface?
+  extraPortFibre       NmsPortFibre?
 
   @@unique([strandId, end])
   @@index([organizationId])
@@ -1364,6 +1365,8 @@ model NmsInterface {
   /// The fibre this port lights: its strand end at the PoP (docs/p7-nms.md §25). One port per strand end.
   fiberEndpointId String?           @unique @db.Uuid
   fiberEndpoint   FiberEndpoint?    @relation(fields: [fiberEndpointId], references: [id], onDelete: SetNull)
+  /// More cores this port lights, e.g. through a splitter at the PoP feeding several ODF ports.
+  extraFibres     NmsPortFibre[]
   inBps           Float?
   outBps          Float?
   inErrorsPerMin  Float?
@@ -2472,4 +2475,20 @@ model NmsPingTargetHour {
 
   @@id([targetId, hour])
   @@index([organizationId, hour])
+}
+
+/// A further strand end a port lights (beyond NmsInterface.fiberEndpointId), e.g. one PON port
+/// through a splitter at the PoP feeding several ODF ports. A strand end belongs to one port.
+model NmsPortFibre {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  interfaceId    String        @db.Uuid
+  endpointId     String        @unique @db.Uuid
+  /// How it reaches this core, e.g. "PoP splitter 1:8 output 2".
+  note           String?
+  createdAt      DateTime      @default(now())
+  interface      NmsInterface  @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+  endpoint       FiberEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, interfaceId])
 }

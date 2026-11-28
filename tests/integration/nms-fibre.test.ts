@@ -163,3 +163,37 @@ describe("a PON port linked at the PoP's ODF", () => {
     expect(after.body.impact?.customers.map((c) => c.name)).toEqual(["Efe"]);
   });
 });
+
+describe("one PON port through a PoP splitter feeding several ODF cores", () => {
+  it("links extra cores, counts customers behind all of them, and promotes the next core when the main one is unlinked", async () => {
+    const o = a.id; const t = a.tag;
+    const pop = await asset(o, `POP3-${t}`, "POP");
+    const odf = await prisma.asset.create({ data: { organizationId: o, code: `ODF3-${t}`, name: "ODF", type: "ODF", status: "INSTALLED", geometry: { type: "Point", coordinates: [3.6, 6.7] }, properties: { popId: pop.id } } });
+    const fatA = await asset(o, `FATA-${t}`, "FAT"); const fatB = await asset(o, `FATB-${t}`, "FAT");
+    const [c1, c2] = await Promise.all(["Ife", "Jide"].map((name, i) => prisma.customer.create({ data: { organizationId: o, accountRef: `M${i}-${t}`, name } })));
+    const s1 = await strand(o, `F4-${t}`, odf.id, fatA.id); const s2 = await strand(o, `F5-${t}`, odf.id, fatB.id);
+    await prisma.fatPort.create({ data: { organizationId: o, fatId: fatA.id, number: 1, customerId: c1.id, strandId: s1.strand.id } });
+    await prisma.fatPort.create({ data: { organizationId: o, fatId: fatB.id, number: 1, customerId: c2.id, strandId: s2.strand.id } });
+    const olt = await prisma.nmsDevice.create({ data: { organizationId: o, name: "olt-3", kind: "OLT", managementIp: "10.46.0.33", siteAssetId: pop.id } });
+    const pon = await prisma.nmsInterface.create({ data: { organizationId: o, deviceId: olt.id, ifIndex: 1, name: "GPON0/1", adminStatus: "up", operStatus: "up" } });
+    const patch = (body: Record<string, unknown>) => patchInterface(request("/x", { method: "PATCH", body }), params({ id: pon.id }));
+    const impact = async () => (await readJson<{ links: Array<{ endpointId: string }>; impact: { customers: Array<{ name: string }> } }>(await portFibre(request("/x"), params({ id: pon.id })))).body;
+
+    await signInAs(a.users.NOC_ENGINEER);
+    expect((await patch({ addFiberEndpointId: s1.a.id }))!.status).toBe(200); // first becomes the main link
+    expect((await patch({ addFiberEndpointId: s2.a.id, fibreNote: "PoP splitter 1:4 output 2" }))!.status).toBe(200);
+    expect((await patch({ addFiberEndpointId: s2.a.id }))!.status).toBe(409); // already lit by this port
+    let now = await impact();
+    expect(now.links.map((l) => l.endpointId)).toEqual([s1.a.id, s2.a.id]);
+    expect(now.impact.customers.map((c) => c.name).sort()).toEqual(["Ife", "Jide"]);
+
+    const other = await prisma.nmsInterface.create({ data: { organizationId: o, deviceId: olt.id, ifIndex: 2, name: "GE0/1", adminStatus: "up", operStatus: "up" } });
+    expect((await patchInterface(request("/x", { method: "PATCH", body: { addFiberEndpointId: s2.a.id } }), params({ id: other.id })))!.status).toBe(409); // one port per core
+
+    expect((await patch({ removeFiberEndpointId: s1.a.id }))!.status).toBe(200);
+    now = await impact();
+    expect(now.links.map((l) => l.endpointId)).toEqual([s2.a.id]);
+    expect((await prisma.nmsInterface.findUniqueOrThrow({ where: { id: pon.id } })).fiberEndpointId).toBe(s2.a.id);
+    expect(now.impact.customers.map((c) => c.name)).toEqual(["Jide"]);
+  });
+});

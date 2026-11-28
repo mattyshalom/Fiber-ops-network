@@ -20,7 +20,7 @@ export type Impact = {
   pops: Array<{ id: string; code: string; name: string }>;
 };
 type Candidate = { id: string; strand: string; cableName: string; farEnd: string | null; linkedTo: string | null; linkedInterfaceId: string | null };
-type PortFibre = { site: { id: string; code: string; name: string; type: string } | null; canLink: boolean; link: Link | null; impact: Impact; candidates: Candidate[] | null };
+type PortFibre = { site: { id: string; code: string; name: string; type: string } | null; canLink: boolean; link: Link | null; links?: Link[]; impact: Impact; candidates: Candidate[] | null };
 type Draft = { assetId: string | null; deviceId?: string | null; servingPopId: string | null; regionId: string | null; title: string; description: string; category: string; severity: string; customerIds: string[] };
 type AlarmImpactData = { scope: "PORT" | "DEVICE"; impact: Impact; incident: { canOpen: boolean; reason: string | null; regions: Array<{ id: string; name: string }>; draft: Draft } };
 
@@ -65,6 +65,9 @@ export function PortFibre({ interfaceId, onChanged }: { interfaceId: string; onC
   const [choosing, setChoosing] = useState(false);
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addChoice, setAddChoice] = useState("");
+  const [addNote, setAddNote] = useState("");
   const load = () => api<PortFibre>(`/api/nms/interfaces/${interfaceId}/fibre`).then((d) => { setData(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the fibre."));
   useEffect(() => { void load(); }, [interfaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,6 +75,13 @@ export function PortFibre({ interfaceId, onChanged }: { interfaceId: string; onC
     setBusy(true); setError("");
     try { await api(`/api/nms/interfaces/${interfaceId}`, { method: "PATCH", body: JSON.stringify({ fiberEndpointId }) }); setChoosing(false); setChoice(""); await load(); await onChanged(); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to link the fibre."); }
+    finally { setBusy(false); }
+  };
+
+  const change = async (body: Record<string, unknown>) => {
+    setBusy(true); setError("");
+    try { await api(`/api/nms/interfaces/${interfaceId}`, { method: "PATCH", body: JSON.stringify(body) }); setAdding(false); setAddChoice(""); setAddNote(""); await load(); await onChanged(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to change the fibre."); }
     finally { setBusy(false); }
   };
 
@@ -92,6 +102,18 @@ export function PortFibre({ interfaceId, onChanged }: { interfaceId: string; onC
           <button type="button" className="soft-button" disabled={!choice || busy} onClick={() => void save(choice)}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : <Cable size={13} aria-hidden />} Link</button>
           {choosing && <button type="button" className="text-action" onClick={() => setChoosing(false)}>Cancel</button>}</>
         : <p className="nms-meter-caption nms-ifview-wrap">No strand ends are recorded at {data.site.name} yet. Record where the feeder cables end at this PoP (Box records or the map) and they appear here.</p>}
+    </div>}
+    {(data.links ?? []).slice(1).map((l) => <p className="nms-fibre-link" key={l.endpointId}><Cable size={13} aria-hidden /> Also lights <strong>{l.strand}</strong>{l.farEnd ? <> towards <strong>{l.farEnd}</strong></> : ", far end not recorded"}
+      {data.canLink && <> · <button type="button" className="text-action" disabled={busy} onClick={() => void change({ removeFiberEndpointId: l.endpointId })}>Unlink</button></>}</p>)}
+    {data.canLink && data.link && !choosing && !adding && <button type="button" className="text-action" onClick={() => setAdding(true)}>+ Another core this port lights (through a splitter at the PoP)</button>}
+    {adding && data.site && <div className="nms-fibre-choose">
+      <select className="select-input" value={addChoice} onChange={(e) => setAddChoice(e.target.value)} aria-label="Another strand this port lights">
+        <option value="">Choose a strand at {data.site.name}…</option>
+        {(data.candidates ?? []).filter((c) => !c.linkedInterfaceId).map((c) => <option key={c.id} value={c.id}>{c.strand}{c.farEnd ? ` → ${c.farEnd}` : " → far end not placed"}</option>)}
+      </select>
+      <input className="text-input" placeholder="How (e.g. PoP splitter 1:8 output 2)" maxLength={120} value={addNote} onChange={(e) => setAddNote(e.target.value)} aria-label="How this core is reached" />
+      <button type="button" className="soft-button" disabled={!addChoice || busy} onClick={() => void change({ addFiberEndpointId: addChoice, ...(addNote.trim() ? { fibreNote: addNote.trim() } : {}) })}><Cable size={13} aria-hidden /> Add</button>
+      <button type="button" className="text-action" onClick={() => setAdding(false)}>Cancel</button>
     </div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     {(data.link || data.impact.customers.length > 0) && <ImpactSummary impact={data.impact} />}

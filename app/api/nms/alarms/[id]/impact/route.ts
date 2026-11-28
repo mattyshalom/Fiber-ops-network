@@ -29,8 +29,8 @@ export async function GET(_request: Request, { params }: Context) {
   if (alarm.type !== "INTERFACE_DOWN" && alarm.type !== "DEVICE_DOWN" && !pon) return NextResponse.json({ error: "Only port-down, device-down and PON alarms have a fibre impact." }, { status: 400 });
 
   const ports = await prisma.nmsInterface.findMany({
-    where: alarm.type === "INTERFACE_DOWN" || pon ? { id: alarm.interfaceId ?? undefined, organizationId: session.organizationId } : { deviceId: alarm.device.id, OR: [{ fiberEndpointId: { not: null } }, { customerId: { not: null } }] },
-    select: { id: true, name: true, fiberEndpointId: true, customerId: true },
+    where: alarm.type === "INTERFACE_DOWN" || pon ? { id: alarm.interfaceId ?? undefined, organizationId: session.organizationId } : { deviceId: alarm.device.id, OR: [{ fiberEndpointId: { not: null } }, { extraFibres: { some: {} } }, { customerId: { not: null } }] },
+    select: { id: true, name: true, fiberEndpointId: true, customerId: true, extraFibres: { select: { endpointId: true } } },
   });
   const impact = await fibreImpact(session.organizationId, ports);
   if (pon) {

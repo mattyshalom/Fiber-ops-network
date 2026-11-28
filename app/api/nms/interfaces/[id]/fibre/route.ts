@@ -18,7 +18,7 @@ export async function GET(_request: Request, { params }: Context) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Interface not found." }, { status: 404 });
   const port = await prisma.nmsInterface.findFirst({
     where: { id, organizationId: session.organizationId },
-    select: { id: true, name: true, fiberEndpointId: true, customerId: true, device: { select: { siteAsset: { select: { id: true, code: true, name: true, type: true } } } } },
+    select: { id: true, name: true, fiberEndpointId: true, customerId: true, extraFibres: { select: { endpointId: true } }, device: { select: { siteAsset: { select: { id: true, code: true, name: true, type: true } } } } },
   });
   if (!port) return NextResponse.json({ error: "Interface not found." }, { status: 404 });
   const site = port.device.siteAsset;
@@ -27,5 +27,5 @@ export async function GET(_request: Request, { params }: Context) {
     fibreImpact(session.organizationId, [port]),
     canLink && site?.type === "POP" ? linkCandidates(session.organizationId, site.id) : Promise.resolve(null),
   ]);
-  return NextResponse.json({ site, canLink, link: impact.links[0] ?? null, impact, candidates });
+  return NextResponse.json({ site, canLink, link: impact.links[0] ?? null, links: impact.links, impact, candidates });
 }
