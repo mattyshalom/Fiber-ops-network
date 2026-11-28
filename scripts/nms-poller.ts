@@ -5,6 +5,7 @@ import { runOntCycle } from "@/lib/nms/onts";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
 import { pruneRollups, runRollups } from "@/lib/nms/rollups";
 import { prisma } from "@/lib/prisma";
+import { acquireWorkerLease } from "@/lib/worker-lease";
 
 /**
  * NMS poller (docs/p7-nms.md): every NMS_CYCLE_MS (default 5 s) it polls the
@@ -38,6 +39,9 @@ function sleep(ms: number) {
 }
 
 async function main() {
+  // One running copy only: a second one would double-send or double-act (lib/worker-lease.ts).
+  const lease = await acquireWorkerLease("nms-poller");
+  if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   if (!flags.nms) {
     console.info("[nms] NMS_ENABLED is off. Idle until stopped.");
     // Node exits when only a pending promise remains; keep the process alive.

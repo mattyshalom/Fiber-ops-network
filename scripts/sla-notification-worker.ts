@@ -19,6 +19,7 @@ import {
 import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { expirePortReservations } from "@/lib/reservations";
+import { acquireWorkerLease } from "@/lib/worker-lease";
 
 const notificationInclude = {
   incident: {
@@ -318,6 +319,9 @@ process.once("SIGINT", stopWorker);
 process.once("SIGTERM", stopWorker);
 
 async function main() {
+  // One running copy only: a second one would double-send or double-act (lib/worker-lease.ts).
+  const lease = await acquireWorkerLease("sla-notification-worker");
+  if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   console.info(`SLA notification worker started; polling every ${incidentSlaWorkerPollIntervalMs / 1000}s (also lapses expired port reservations).`);
   while (!stopRequested) {
     try {

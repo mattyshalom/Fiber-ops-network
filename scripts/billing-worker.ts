@@ -15,6 +15,7 @@ import { reconcilePaystack } from "@/lib/billing/paystack-credit";
 import { runAllDue } from "@/lib/billing/run";
 import { flags } from "@/lib/feature-flags";
 import { prisma } from "@/lib/prisma";
+import { acquireWorkerLease } from "@/lib/worker-lease";
 
 const CYCLE_MS = Number(process.env.BILLING_CYCLE_MS ?? 2000);
 /** Billing runs (renew, grace, suspend; dry run until switched to live in the app). */
@@ -31,6 +32,9 @@ let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { stopping = true; });
 
 async function main() {
+  // One running copy only: a second one would double-send or double-act (lib/worker-lease.ts).
+  const lease = await acquireWorkerLease("billing-worker");
+  if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   if (!flags.billing) {
     console.log("[billing] BILLING_ENABLED is not true; the worker is idle.");
     while (!stopping) await new Promise((r) => setTimeout(r, 60_000));

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { flags } from "@/lib/feature-flags";
 import { prisma } from "@/lib/prisma";
 import { deliverDueWebhooks } from "@/lib/webhooks/deliver";
+import { acquireWorkerLease } from "@/lib/worker-lease";
 
 /**
  * Long-running webhook sender: every WEBHOOK_POLL_MS (default 5 s) it sends
@@ -18,6 +19,9 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 
 async function main() {
+  // One running copy only: a second one would double-send or double-act (lib/worker-lease.ts).
+  const lease = await acquireWorkerLease("webhook-worker");
+  if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   if (!flags.p5Webhooks) {
     console.info("[webhooks] P5_WEBHOOKS_ENABLED is off. Idle until stopped.");
     // Node exits when only a pending promise remains; keep the process alive

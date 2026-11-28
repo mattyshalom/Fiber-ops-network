@@ -5,6 +5,7 @@ import { configuredSenders, channelStatus, deliverNotifications, planNotificatio
 import { telegramConfig } from "@/lib/nms/telegram";
 import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
 import { prisma } from "@/lib/prisma";
+import { acquireWorkerLease } from "@/lib/worker-lease";
 
 /**
  * Notifier (docs/p7-nms.md §17, docs/p8-chat.md): every NMS_NOTIFY_MS (default
@@ -31,6 +32,9 @@ function sleep(ms: number) {
 }
 
 async function main() {
+  // One running copy only: a second one would double-send or double-act (lib/worker-lease.ts).
+  const lease = await acquireWorkerLease("nms-notifier");
+  if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   // The Telegram bot also serves customers (billing), so billing alone keeps it running.
   if (!flags.nms && !flags.chat && !flags.billing) {
     console.info("[nms-notifier] NMS_ENABLED, CHAT_ENABLED and BILLING_ENABLED are off. Idle until stopped.");

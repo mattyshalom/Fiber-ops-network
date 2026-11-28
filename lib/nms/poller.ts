@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { isSessionInterface, unusedSessionInterfaces } from "@/lib/nms/session-interfaces";
 import { decryptCredentials } from "@/lib/nms/credentials";
 import { alarmKey, evaluateAlarms } from "@/lib/nms/alarm-rules";
 import { correlateAlarms, syncDeviceAlarms } from "@/lib/nms/alarms";
@@ -136,6 +137,8 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
     const known = new Map(device.interfaces.map((row) => [row.ifIndex, row]));
     const seen = new Set<number>();
     for (const item of reading.interfaces) {
+      // Customer sessions (<pppoe-…> and similar) are not ports: not stored, not polled.
+      if (isSessionInterface(item.name) && !known.get(item.ifIndex)?.monitored) continue;
       seen.add(item.ifIndex);
       const existing = known.get(item.ifIndex);
       const snapshot: CounterSnapshot = { at: now.getTime(), uptime: reading.uptimeSeconds, in: item.in, out: item.out, inErr: item.inErr, outErr: item.outErr, bits: item.bits };
@@ -183,7 +186,9 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
       }
     }
     // Interfaces no longer in the device's table (removed line card, deleted VLAN interface).
-    const gone = device.interfaces.filter((row) => !seen.has(row.ifIndex) && row.operStatus !== "notPresent").map((row) => row.id);
+    const gone = device.interfaces.filter((row) => !seen.has(row.ifIndex) && row.operStatus !== "notPresent" && !isSessionInterface(row.name)).map((row) => row.id);
+    // Session interfaces stored before they were skipped: remove the unused ones.
+    await tx.nmsInterface.deleteMany({ where: { deviceId: device.id, ...unusedSessionInterfaces } });
     if (gone.length) {
       await tx.nmsInterface.updateMany({ where: { id: { in: gone } }, data: { operStatus: "notPresent", inBps: null, outBps: null, inErrorsPerMin: null, outErrorsPerMin: null } });
     }
