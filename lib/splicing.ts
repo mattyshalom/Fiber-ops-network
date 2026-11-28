@@ -14,14 +14,14 @@ export class SpliceError extends Error {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-type EndRow = {
+export type EndRow = {
   id: string; end: string; assetId: string | null; customerId: string | null;
   strand: { number: number; cableId: string };
   connectionSlot: { connection: { id: string; status: ConnectionStatus; assetId: string | null } } | null;
   _count: { splitterInput: number; splitterOutput: number };
 };
 
-async function loadNetwork(organizationId: string) {
+export async function loadNetwork(organizationId: string) {
   const [boxes, cables, ends] = await Promise.all([
     prisma.asset.findMany({ where: { organizationId, type: { not: "CABLE" } }, select: { id: true, code: true, name: true, type: true, geometry: true, properties: true } }),
     prisma.asset.findMany({ where: { organizationId, type: "CABLE" }, select: { id: true, code: true, name: true, strandCount: true }, orderBy: { code: "asc" } }),
@@ -38,12 +38,12 @@ async function loadNetwork(organizationId: string) {
   return { boxes, cables, ends };
 }
 
-const endState = (e: EndRow) => e.customerId ? "customer"
+export const endState = (e: EndRow) => e.customerId ? "customer"
   : e.connectionSlot ? (e.connectionSlot.connection.status === "COMMISSIONED" ? "commissioned" : "proposed")
   : e._count.splitterInput || e._count.splitterOutput ? "splitter" : "free";
 
 /** Which end (A/B) of each cable sits at each box, and the box at each cable's other end. */
-function cableEnds(ends: EndRow[]) {
+export function cableEnds(ends: EndRow[]) {
   const at = new Map<string, Map<string, string>>(); // cableId -> end -> assetId (most common)
   const tally = new Map<string, number>();
   for (const e of ends) {
@@ -66,7 +66,7 @@ function cableEnds(ends: EndRow[]) {
 }
 
 /** Hops from the PoP over the cable graph (PoPs and equipment placed in them are 0). */
-function hopsFromPop(boxes: Array<{ id: string; type: string; properties: unknown }>, at: Map<string, Map<string, string>>) {
+export function hopsFromPop(boxes: Array<{ id: string; type: string; properties: unknown }>, at: Map<string, Map<string, string>>) {
   const adj = new Map<string, Set<string>>();
   for (const ends of at.values()) {
     const a = ends.get("A"), b = ends.get("B");

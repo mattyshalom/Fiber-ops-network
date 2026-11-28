@@ -78,7 +78,7 @@ export async function orgsWithModule(key: ModuleKey): Promise<string[]> {
  * listed are core. Used by requireSession() with the path middleware.ts stamps.
  */
 const API_MODULES: Record<string, ModuleKey> = {
-  assets: "network", projects: "network", connections: "network", splicing: "network", boxes: "network", closures: "network",
+  assets: "network", projects: "network", connections: "network", splicing: "network", assistant: "network", boxes: "network", closures: "network",
   pops: "network", surveys: "network", splitters: "network", strands: "network", endpoints: "network",
   ports: "network", reservations: "network", imports: "network", exports: "network", direction: "network",
   inventory: "inventory",

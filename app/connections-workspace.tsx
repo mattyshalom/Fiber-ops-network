@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, Check, CircleHelp, GitBranch, LoaderCircle, Plus, Radio, RefreshCw, ScanSearch } from "lucide-react";
 import { statusTone } from "@/app/status";
 import { SplicePlanner } from "@/app/splice-planner";
+import { NetworkAssistant } from "@/app/network-assistant";
 import type { NetworkAsset } from "@/app/map-canvas";
 
 type TerminationType = "DOME" | "FAT" | "ODF" | "FDT" | "OLT" | "CUSTOMER_DEVICE";
@@ -248,6 +249,7 @@ export function ConnectionsWorkspace({ boxes, canEdit, canManage, initialAssetId
         <button className="soft-button" onClick={() => load().catch((reason) => setError(reason.message))}><RefreshCw size={15} /> Refresh</button>
       </div>
       <div className="phase-banner"><CircleHelp size={18} /><div><strong>Recorded topology only</strong><span>Map crossings never create connections. Commissioned splices and splitters are followed by customer traces; confirm the physical route before commissioning. OLTs are not modeled; customer traces include an estimated optical budget from recorded topology, not measured power.</span></div></div>
+      {(canEdit || canManage) && <NetworkAssistant onChanged={() => { load().catch((reason) => setError(reason.message)); }} />}
       <SplicePlanner canEdit={canEdit} canManage={canManage} onChanged={() => { load().catch((reason) => setError(reason.message)); }} />
       <div className="connections-grid">
         {canEdit && <section className="panel splice-panel">

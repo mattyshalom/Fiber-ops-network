@@ -2492,3 +2492,20 @@ model NmsPortFibre {
 
   @@index([organizationId, interfaceId])
 }
+
+/// What people did with a network-assistant suggestion: the assistant learns from it
+/// (dismissed suggestions stay hidden; kinds people accept rise in the list).
+model AssistantFeedback {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  key            String
+  kind           String
+  /// APPLIED or DISMISSED
+  action         String
+  reason         String?
+  userId         String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, kind])
+  @@index([organizationId, key])
+}
