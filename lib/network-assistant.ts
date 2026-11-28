@@ -45,6 +45,11 @@ const SERVE_RADIUS_M = 300;
 
 type Ctx = Awaited<ReturnType<typeof context>>;
 
+/** The assistant's picture of the network, built once per request and shared by every part. */
+export async function assistantContext(organizationId: string) {
+  return context(organizationId);
+}
+
 async function context(organizationId: string) {
   const net = await loadNetwork(organizationId);
   const at = cableEnds(net.ends);
@@ -124,8 +129,8 @@ const freeCore = (ctx: Ctx, cableId: string, a: string, b: string) => {
 };
 
 /** Everything the assistant would suggest now, most useful first. */
-export async function suggestions(organizationId: string): Promise<Suggestion[]> {
-  const ctx = await context(organizationId);
+export async function suggestions(organizationId: string, given?: Ctx): Promise<Suggestion[]> {
+  const ctx = given ?? await context(organizationId);
   const out: Suggestion[] = [];
 
   // 1. Waiting approvals.
@@ -236,7 +241,36 @@ export async function suggestions(organizationId: string): Promise<Suggestion[]>
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.boxCode ?? "").localeCompare(b.boxCode ?? "", undefined, { numeric: true }));
 }
 
+const reachCache = new WeakMap<object, Set<string>>();
 function servesCustomers(ctx: Ctx, start: EndRow, customerInputs: Set<string>) {
+  let reach = reachCache.get(ctx);
+  if (!reach) { reach = customerReach(ctx, customerInputs); reachCache.set(ctx, reach); }
+  return reach.has(start.id);
+}
+
+/** Every strand end from which customers are reached through commissioned records (one backwards pass). */
+function customerReach(ctx: Ctx, customerInputs: Set<string>) {
+  const byStrand = new Map<string, string[]>();
+  for (const e of ctx.net.ends) { const k = `${e.strand.cableId}|${e.strand.number}`; byStrand.set(k, [...(byStrand.get(k) ?? []), e.id]); }
+  const strandOf = new Map(ctx.net.ends.map((e) => [e.id, `${e.strand.cableId}|${e.strand.number}`]));
+  const partner = new Map<string, string>();
+  for (const c of ctx.connections) if (c.status === "COMMISSIONED") { partner.set(c.endpointAId, c.endpointBId); partner.set(c.endpointBId, c.endpointAId); }
+  // Going backwards, a splitter output leads to the splitter's input.
+  const inputOfOutput = new Map<string, string>();
+  for (const sp of ctx.splitters) if (sp.status === "COMMISSIONED") for (const o of sp.outputs) if (o.endpointId) inputOfOutput.set(o.endpointId, sp.inputEndpointId);
+  const reach = new Set<string>();
+  const queue = [...ctx.net.ends.filter((e) => e.customerId).map((e) => e.id), ...customerInputs];
+  for (const id of queue) reach.add(id);
+  for (let i = 0; i < queue.length; i += 1) {
+    const id = queue[i];
+    const next = [...(byStrand.get(strandOf.get(id) ?? "") ?? []), ...(partner.get(id) ? [partner.get(id)!] : []), ...(inputOfOutput.get(id) ? [inputOfOutput.get(id)!] : [])];
+    for (const n of next) if (!reach.has(n)) { reach.add(n); queue.push(n); }
+  }
+  return reach;
+}
+
+/** The previous forward search, kept for reference in tests. */
+export function servesCustomersSlow(ctx: Ctx, start: EndRow, customerInputs: Set<string>) {
   const endsByStrand = (e: EndRow) => ctx.net.ends.filter((o) => o.strand.cableId === e.strand.cableId && o.strand.number === e.strand.number && o.id !== e.id);
   const partner = new Map<string, string>();
   for (const c of ctx.connections) if (c.status === "COMMISSIONED") { partner.set(c.endpointAId, c.endpointBId); partner.set(c.endpointBId, c.endpointAId); }
@@ -330,15 +364,16 @@ async function ontMatches(organizationId: string) {
 }
 
 /** Suggestions including the routed-feed ones (they need the route planner, so they are worked out here). */
-export async function allSuggestions(organizationId: string): Promise<Suggestion[]> {
-  const list = await suggestions(organizationId);
+export async function allSuggestions(organizationId: string, given?: Ctx): Promise<Suggestion[]> {
+  const ctx = given ?? await context(organizationId);
+  const list = await suggestions(organizationId, ctx);
   for (const m of await ontMatches(organizationId)) {
     list.push({ key: `MATCH_ONT:${m.ontId}:${m.customerId}`, kind: "MATCH_ONT", adminOnly: false,
       title: `Match ONT ${m.ont}${m.serial ? ` (${m.serial})` : ""} on ${m.olt} to ${m.customer}`,
       why: `${m.description ? `Its description "${m.description}"` : "It"} points at ${m.customer}: ${m.reason}. Matched ONTs make PON alarms name the customers who dropped.`,
       preview: [`ONT ${m.ont} on ${m.olt} → ${m.customer}.`] });
   }
-  const ctx = await context(organizationId);
+  // (ctx built above)
   for (const b of ctx.net.boxes) {
     if (!isServingBox(b.type) || ctx.fedBoxes.has(b.id) || list.some((s) => s.boxCode === b.code && (s.kind === "FEED_FROM_SPLITTER" || s.kind === "NO_CABLE"))) continue;
     if (!ctx.net.ends.some((e) => e.assetId === b.id)) continue;
@@ -486,8 +521,8 @@ export type NetworkHealth = {
 };
 
 /** What the assistant learned about this network, and how complete the records are. */
-export async function learnAndMeasure(organizationId: string): Promise<{ profile: AssistantProfile; health: NetworkHealth; notes: string[] }> {
-  const ctx = await context(organizationId);
+export async function learnAndMeasure(organizationId: string, given?: Ctx): Promise<{ profile: AssistantProfile; health: NetworkHealth; notes: string[] }> {
+  const ctx = given ?? await context(organizationId);
   const serving = ctx.net.boxes.filter((b) => isServingBox(b.type) && ctx.net.ends.some((e) => e.assetId === b.id));
   const fed = serving.filter((b) => ctx.fedBoxes.has(b.id)).length;
   const located = ctx.customers.filter((c) => c.latitude !== null);

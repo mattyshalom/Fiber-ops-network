@@ -112,7 +112,8 @@ describe("PPPoE: telling the router at once", () => {
     await signInAs(a.users.ORG_ADMIN);
     const res = await readJson<{ speedChanges: number }>(await patchPlan(request("/x", { method: "PATCH", body: { downloadKbps: 20000 } }), params({ id: ids.plan })));
     expect(res.body.speedChanges).toBe(1);
-    expect(await runDue(10)).toMatchObject({ due: 1, finished: 1 });
+    // This organization's actions only: other test files may leave actions of their own pending.
+    expect(await runDue(10, undefined, a.id)).toMatchObject({ due: 1, finished: 1 });
     expect(got[0]).toMatchObject({ code: CODE.COA_REQUEST, rate: "15000k/20000k" });
   });
 

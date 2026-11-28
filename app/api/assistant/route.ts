@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { canEditTopology, isAdminRole, requireSession } from "@/lib/api";
-import { allSuggestions, applySuggestion, AssistantError, learnAndMeasure } from "@/lib/network-assistant";
+import { allSuggestions, applySuggestion, assistantContext, AssistantError, learnAndMeasure } from "@/lib/network-assistant";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -22,8 +22,9 @@ export async function GET() {
   if (response || !session) return response;
   if (!canEditTopology(session.role) && !isAdminRole(session.role)) return NextResponse.json({ error: "Your role cannot use the network assistant." }, { status: 403 });
   const org = session.organizationId;
+  const ctx = await assistantContext(org); // one picture of the network for the whole request
   const [list, learned, feedback] = await Promise.all([
-    allSuggestions(org), learnAndMeasure(org),
+    allSuggestions(org, ctx), learnAndMeasure(org, ctx),
     prisma.assistantFeedback.findMany({ where: { organizationId: org }, select: { key: true, kind: true, action: true } }),
   ]);
   const dismissed = new Set(feedback.filter((f) => f.action === "DISMISSED").map((f) => f.key));

@@ -143,9 +143,9 @@ export async function runForSubscription(subscriptionId: string, deps: EnforceDe
   return out.filter(Boolean).map((a) => ({ kind: a!.kind, status: a!.status, result: a!.result, lastError: a!.lastError }));
 }
 
-/** billing-worker: every due action, a few at a time. */
-export async function runDue(limit = 50, deps: EnforceDeps = defaultDeps) {
-  const due = await prisma.radiusAction.findMany({ where: { status: "PENDING", nextAttemptAt: { lte: deps.now() }, organization: moduleWhere("subscribers") }, select: { id: true }, orderBy: { nextAttemptAt: "asc" }, take: limit });
+/** billing-worker: every due action, a few at a time (optionally one organization's only). */
+export async function runDue(limit = 50, deps: EnforceDeps = defaultDeps, organizationId?: string) {
+  const due = await prisma.radiusAction.findMany({ where: { status: "PENDING", nextAttemptAt: { lte: deps.now() }, organization: moduleWhere("subscribers"), ...(organizationId ? { organizationId } : {}) }, select: { id: true }, orderBy: { nextAttemptAt: "asc" }, take: limit });
   let done = 0;
   for (let i = 0; i < due.length; i += 8) {
     const batch = await Promise.all(due.slice(i, i + 8).map((a) => processAction(a.id, deps)));

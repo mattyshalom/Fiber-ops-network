@@ -103,6 +103,15 @@ describe("network assistant", () => {
     expect((await prisma.nmsOnt.findUniqueOrThrow({ where: { id: ont.id } })).customerId).toBe(bea.id);
   });
 
+  it("the fast customer-reach check agrees with the full search for every PoP strand end", async () => {
+    const { assistantContext, learnAndMeasure, servesCustomersSlow } = await import("@/lib/network-assistant");
+    const ctx = await assistantContext(a.id);
+    const inputs = new Set(ctx.splitters.filter((s) => s.status === "COMMISSIONED" && s.outputs.some((o) => o.customerId)).map((s) => s.inputEndpointId));
+    const slow = ctx.net.ends.filter((e) => e.assetId && ctx.popBoxes.has(e.assetId) && servesCustomersSlow(ctx, e, inputs)).length;
+    expect((await learnAndMeasure(a.id, ctx)).health.odfCores.carryingCustomers).toBe(slow);
+    expect(slow).toBeGreaterThan(0);
+  });
+
   it("remembers dismissals and can show them again; is scoped to the organization", async () => {
     await signInAs(a.users.ORG_ADMIN);
     const before = (await get()).suggestions;

@@ -239,6 +239,11 @@ export async function startSimulatedDevice(options: SimulatedDeviceOptions) {
       advanceCounters();
       writeValues(mib);
       timer = setInterval(() => { advanceCounters(); writeValues(mib); }, 250);
+      // Like a real device, answer with counters as they are at the moment of the request, not as
+      // of the last timer tick: a busy machine delays timers, which made measured rates come out low.
+      const agentWithMsg = created as unknown as { onMsg: (...args: unknown[]) => unknown };
+      const onMsg = agentWithMsg.onMsg.bind(created);
+      agentWithMsg.onMsg = (...args: unknown[]) => { advanceCounters(); writeValues(mib); return onMsg(...args); };
       timer.unref();
       agent = created;
       currentMib = mib;
