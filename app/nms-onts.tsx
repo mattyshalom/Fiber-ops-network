@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, Power, Unplug } from "lucide-react";
+import { LoaderCircle, Power, RefreshCw, Unplug } from "lucide-react";
 import { PortCustomerPicker } from "@/app/nms-customers";
 import { OntMatcher } from "@/app/nms-ont-match";
 
@@ -23,6 +23,8 @@ const FILTERS: Array<{ key: Filter; label: string; query: string }> = [
   { key: "los", label: "Lost signal (fibre)", query: "cause=LOS" }, { key: "power", label: "Power off", query: "cause=DYING_GASP" },
   { key: "weak", label: "Weak light", query: "light=weak" }, { key: "unmatched", label: "No customer", query: "unmatched=1" },
 ];
+// A read made due by "Refresh now" carries the year 2000 until the poller has run it.
+const pending = (iso: string | null) => !!iso && iso.startsWith("2000-");
 const ago = (iso: string | null) => {
   if (!iso) return "not yet";
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -55,6 +57,22 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
   }, [deviceId, filter, pon, q, offset]);
   useEffect(() => { const t = setTimeout(() => void load(), q ? 300 : 0); return () => clearTimeout(t); }, [load, q, reloadKey]);
   useEffect(() => { setOffset(0); }, [filter, pon, q]);
+  const [refreshing, setRefreshing] = useState(false);
+  // "Refresh now": ask the poller to read the OLT at once, then follow until the reads are back.
+  const refreshNow = async () => {
+    setRefreshing(true); setError("");
+    try {
+      const r = await fetch(`/api/nms/devices/${deviceId}/onts`, { method: "POST", credentials: "include" });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Unable to refresh.");
+      for (let i = 0; i < 12; i += 1) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const view = await api<View>(`/api/nms/devices/${deviceId}/onts?limit=100&offset=${offset}`);
+        setV(view);
+        if (![view.lastRead.status, view.lastRead.config].some(pending)) break;
+      }
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to refresh."); } finally { setRefreshing(false); }
+  };
 
   if (!v) return <section className="nms-onts">{error ? <div className="form-error">{error}</div> : <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading ONTs…</div>}</section>;
   const s = v.summary;
@@ -66,7 +84,10 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
 
   return <section className="nms-onts">
     <div className="ops-panel-heading"><div><span className="eyebrow">ONTS</span><h2>{s.online} of {s.total} ONTs online</h2></div>
-      <small className="nms-sub">Status {ago(v.lastRead.status)} · light {ago(v.lastRead.light)} · serials {ago(v.lastRead.config)}</small>
+      <small className="nms-sub">{[v.lastRead.status, v.lastRead.light, v.lastRead.config].some(pending) ? <><LoaderCircle size={11} className="spin" aria-hidden /> Reading the OLT now…</>
+        : <>Status {ago(v.lastRead.status)} · light {ago(v.lastRead.light)} · serials and names {ago(v.lastRead.config)}</>}</small>
+      {canOperate && <button type="button" className="soft-button" disabled={refreshing} title="Read ONT status, light, serials and names from the OLT now" onClick={() => void refreshNow()}>
+        {refreshing ? <LoaderCircle size={13} className="spin" /> : <RefreshCw size={13} />} Refresh now</button>}
       {canOperate && (s.total ?? 0) > (s.matched ?? 0) && <button type="button" className="soft-button" onClick={() => setMatching(!matching)}>{matching ? "Close matching" : `Match customers (${(s.total ?? 0) - (s.matched ?? 0)} without)`}</button>}</div>
     {matching && <OntMatcher deviceId={deviceId} onDone={() => void load()} />}
     <div className="nms-ont-tiles">

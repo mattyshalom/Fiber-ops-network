@@ -6,6 +6,8 @@ import { openSession } from "@/lib/nms/snmp";
 import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
 import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
+import { accountNumber } from "@/lib/nms/ont-match";
+import { onuNameDescriptions } from "@/lib/nms/ont-match-data";
 
 /**
  * ONTs on OLTs (docs/p7-nms.md §26, §28). OLTs answer big tables slowly (a 3,300-ONT
@@ -21,6 +23,26 @@ import { prisma } from "@/lib/prisma";
 const STATUS_MS = Math.max(1, Number(process.env.NMS_ONT_STATUS_MINUTES) || 5) * 60_000;
 const LIGHT_MS = Math.max(5, Number(process.env.NMS_ONT_LIGHT_MINUTES) || 30) * 60_000;
 const CONFIG_MS = Math.max(1, Number(process.env.NMS_ONT_CONFIG_HOURS) || 6) * 3_600_000;
+/**
+ * A small OLT (up to SMALL_OLT ONTs) answers a full read in a second or two, so it is read far
+ * more often: status every minute, light every 10 minutes, serials and descriptions every 15
+ * minutes. Large OLTs keep the defaults above (each read walks thousands of rows). Explicit
+ * NMS_ONT_* settings always win.
+ */
+const SMALL_OLT = 512;
+export function ontIntervals(onts: number) {
+  const small = onts <= SMALL_OLT;
+  return {
+    status: process.env.NMS_ONT_STATUS_MINUTES || !small ? STATUS_MS : 60_000,
+    light: process.env.NMS_ONT_LIGHT_MINUTES || !small ? LIGHT_MS : 10 * 60_000,
+    config: process.env.NMS_ONT_CONFIG_HOURS || !small ? CONFIG_MS : 15 * 60_000,
+  };
+}
+
+/** "Refresh now": make every ONT read for this OLT due, so the poller runs them within seconds. */
+export async function refreshOntsNow(deviceId: string) {
+  await prisma.nmsWorkerState.updateMany({ where: { key: { in: [`ont.status.${deviceId}`, `ont.config.${deviceId}`, `ont.light.${deviceId}`] } }, data: { value: "2000-01-01T00:00:00.000Z" } });
+}
 
 type Device = { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string };
 export type OntTaskResult = { device: string; task: "status" | "light" | "config"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number };
@@ -200,24 +222,33 @@ const TOKEN = /[A-Za-z0-9._@-]+/g;
  *     as a whole word (at least 4 characters; a word that fits several customers is ignored).
  */
 export async function matchOnts(organizationId: string, deviceId?: string) {
-  const onts = await prisma.nmsOnt.findMany({ where: { organizationId, ...(deviceId ? { deviceId } : {}), customerId: null, matchedBy: null, status: { not: "REMOVED" } }, select: { id: true, serial: true, description: true } });
+  const onts = await prisma.nmsOnt.findMany({ where: { organizationId, ...(deviceId ? { deviceId } : {}), customerId: null, matchedBy: null, status: { not: "REMOVED" } }, select: { id: true, ontId: true, ponIfIndex: true, serial: true, description: true } });
   if (!onts.length) return 0;
   const [installs, customers, subs] = await Promise.all([
     prisma.serviceRequest.findMany({ where: { organizationId, ontSerial: { not: null }, customerId: { not: null } }, select: { ontSerial: true, customerId: true } }),
-    prisma.customer.findMany({ where: { organizationId }, select: { id: true, accountRef: true } }),
+    prisma.customer.findMany({ where: { organizationId }, select: { id: true, accountRef: true, name: true } }),
     prisma.subscription.findMany({ where: { organizationId, username: { not: null }, status: { not: "TERMINATED" } }, select: { username: true, customerId: true } }),
   ]);
   const bySerial = new Map(installs.map((i) => [normalizeSerial(i.ontSerial), i.customerId!]));
   const words = new Map<string, Set<string>>();
   const add = (word: string, customerId: string) => { const w = word.toLowerCase(); if (w.length < 4) return; const set = words.get(w) ?? new Set(); set.add(customerId); words.set(w, set); };
-  for (const c of customers) add(c.accountRef, c.id);
+  for (const c of customers) {
+    add(c.accountRef, c.id);
+    // The account number alone ("IFB231" for "IFB231-OLUWASAYO-MOSES"), as staff write it on the OLT.
+    for (const n of new Set([accountNumber(c.accountRef), accountNumber(c.name)])) if (n) add(n, c.id);
+  }
+  // What the OLT writes in each ONU's interface name, for ONTs whose own description is empty.
+  const fromNames = deviceId ? await onuNameDescriptions(deviceId) : new Map<string, string>();
   for (const s of subs) add(s.username!, s.customerId);
   const updates: Array<{ id: string; customerId: string; by: string }> = [];
   for (const o of onts) {
     const serialHit = o.serial ? bySerial.get(normalizeSerial(o.serial)) : undefined;
     if (serialHit) { updates.push({ id: o.id, customerId: serialHit, by: "SERIAL" }); continue; }
     const hits = new Set<string>();
-    for (const t of o.description?.match(TOKEN) ?? []) { const set = words.get(t.toLowerCase()); if (set?.size === 1) hits.add([...set][0]); }
+    const text = o.description || fromNames.get(`${o.ponIfIndex}:${o.ontId}`) || null;
+    for (const t of text?.match(TOKEN) ?? []) { const set = words.get(t.toLowerCase()); if (set?.size === 1) hits.add([...set][0]); }
+    const n = accountNumber(text);
+    if (n) { const set = words.get(n); if (set?.size === 1) hits.add([...set][0]); }
     if (hits.size === 1) updates.push({ id: o.id, customerId: [...hits][0], by: "DESCRIPTION" });
   }
   for (const u of updates) await prisma.nmsOnt.update({ where: { id: u.id }, data: { customerId: u.customerId, matchedBy: u.by } });
@@ -234,12 +265,14 @@ export async function runOntCycle(now = new Date()) {
   const results: OntTaskResult[] = [];
   for (const o of olts) {
     const d = o as Device;
-    const first = (await prisma.nmsOnt.count({ where: { deviceId: d.id } })) === 0;
+    const count = await prisma.nmsOnt.count({ where: { deviceId: d.id } });
+    const first = count === 0;
+    const every = ontIntervals(count);
     const tasks: Array<"status" | "light" | "config"> = [];
-    if (await claim(`ont.status.${d.id}`, STATUS_MS, now)) tasks.push("status");
-    const configDue = await claim(`ont.config.${d.id}`, CONFIG_MS, now);
+    if (await claim(`ont.status.${d.id}`, every.status, now)) tasks.push("status");
+    const configDue = await claim(`ont.config.${d.id}`, every.config, now);
     if (first || configDue) tasks.push("config");
-    if (!first && await claim(`ont.light.${d.id}`, LIGHT_MS, now)) tasks.push("light");
+    if (!first && await claim(`ont.light.${d.id}`, every.light, now)) tasks.push("light");
     if (!tasks.length) continue;
     const s = session(d);
     try {

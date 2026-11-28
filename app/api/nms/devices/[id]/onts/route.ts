@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { requireNms, UUID } from "@/lib/nms/api";
 import { prisma } from "@/lib/prisma";
+import { refreshOntsNow } from "@/lib/nms/onts";
 
 type Context = { params: Promise<{ id: string }> };
 const WEAK = -27; const CRITICAL = -28;
@@ -64,4 +65,20 @@ export async function GET(request: Request, { params }: Context) {
     total,
     onts: rows.map((o) => ({ ...o, port: portName.get(o.ponIfIndex) ?? `PON ${o.ponIfIndex}`, customer: o.customer ? { id: o.customer.id, accountRef: o.customer.accountRef, name: showCustomers ? o.customer.name : null } : null })),
   });
+}
+
+/**
+ * POST /api/nms/devices/:id/onts — "Refresh now": the poller reads this OLT's ONT status, light and
+ * serials/descriptions within seconds instead of waiting for the next scheduled read (NOC and
+ * administrators). Read-only towards the OLT.
+ */
+export async function POST(_request: Request, { params }: Context) {
+  const { session, response } = await requireNms("operate");
+  if (!session) return response;
+  const { id } = await params;
+  if (!UUID.test(id)) return NextResponse.json({ error: "Device not found." }, { status: 404 });
+  const device = await prisma.nmsDevice.findFirst({ where: { id, organizationId: session.organizationId, kind: "OLT" }, select: { id: true } });
+  if (!device) return NextResponse.json({ error: "OLT not found." }, { status: 404 });
+  await refreshOntsNow(id);
+  return NextResponse.json({ ok: true });
 }
