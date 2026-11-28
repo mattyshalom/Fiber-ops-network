@@ -17,6 +17,12 @@ export async function GET() {
     select: {
       id: true, accountRef: true, name: true, address: true, status: true, latitude: true, longitude: true, slaRiskScore: true,
       ports: { select: { number: true, dropStrandId: true, fat: { select: { id: true, code: true, name: true, type: true } } }, take: 1 },
+      // A customer on a splitter port in a FAT/FDT (Box records): served by that box.
+      splitterOutputs: {
+        where: { endpointId: null, splitter: { status: { not: SplitterStatus.RETIRED } } },
+        select: { number: true, splitter: { select: { name: true, status: true, inputEndpointId: true, box: { select: { id: true, code: true, name: true, type: true } } } } },
+        take: 1,
+      },
     },
     orderBy: { name: "asc" },
     take: 2000,
@@ -55,6 +61,7 @@ export async function GET() {
 
   return NextResponse.json(customers.map((customer) => {
     const port = customer.ports[0];
+    const splitterPort = port ? undefined : customer.splitterOutputs[0];
     const base = {
       id: customer.id,
       accountRef: customer.accountRef,
@@ -63,11 +70,20 @@ export async function GET() {
       customerStatus: customer.status,
       latitude: customer.latitude,
       longitude: customer.longitude,
-      fat: port?.fat ?? null,
-      portNumber: port?.number ?? null,
+      fat: port?.fat ?? splitterPort?.splitter.box ?? null,
+      portNumber: port?.number ?? splitterPort?.number ?? null,
+      splitter: splitterPort ? splitterPort.splitter.name : null,
       // Stored by the P5 SLA forecast job; withheld while that feature is off.
       slaRiskScore: showRisk ? customer.slaRiskScore : null,
     };
+    if (splitterPort) {
+      const box = splitterPort.splitter.box;
+      // Trace back to the PoP from the core feeding the splitter (only a commissioned splitter is in service).
+      if (splitterPort.splitter.status !== SplitterStatus.COMMISSIONED) return { ...base, status: "INCOMPLETE", chain: [box] };
+      const trace = tracer.trace(splitterPort.splitter.inputEndpointId);
+      const chain = trace.pathBoxes[0]?.id === box.id ? trace.pathBoxes : [box, ...trace.pathBoxes];
+      return { ...base, status: trace.status, chain };
+    }
     if (!port) return { ...base, status: "UNASSIGNED", chain: [] };
     const start = port.dropStrandId ? findDropEnd(customer.id, port.dropStrandId) : undefined;
     if (!start) return { ...base, status: "INCOMPLETE", chain: [port.fat] };

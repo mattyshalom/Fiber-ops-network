@@ -140,6 +140,9 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
   const [showCustomers, setShowCustomers] = useState(false);
   const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  // Bring the add / edit form into view when it opens.
+  useEffect(() => { if (panel === "add" || panel === "edit") window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); }, [panel]);
   const openDevice = useCallback((deviceId: string, interfaceId: string | null = null) => {
     setSelectedId(deviceId);
     setFocusInterfaceId(interfaceId);
@@ -267,14 +270,14 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     {showReport && <AvailabilityPanel onClose={() => setShowReport(false)} onOpenDevice={(id) => { setSelectedId(id); setDetailKey((k) => k + 1); }} />}
     {showMaintenance && <MaintenancePanel windows={windows} devices={devices} sites={sites} canOperate={canOperate} onChanged={load} onClose={() => setShowMaintenance(false)} />}
     {panel === "import" && <ImportForm onClose={() => setPanel(null)} onImported={async () => { setPanel(null); await load(); }} />}
-    {(panel === "add" || (panel === "edit" && selected)) && <DeviceForm
-      key={panel === "edit" ? `edit-${selected!.id}` : "new"}
-      device={panel === "edit" ? selected : null}
+    {panel === "add" && <div ref={formRef}><DeviceForm
+      key="new"
+      device={null}
       devices={devices}
       sites={sites}
       onClose={() => setPanel(null)}
       onSaved={async (id) => { setPanel(null); await load(); setSelectedId(id); setDetailKey((k) => k + 1); }}
-    />}
+    /></div>}
 
     <NetworkOverview summary={summary} deviceCount={devices.length} loading={loading && !updatedAt} stateFilter={stateFilter} onStateFilter={setStateFilter}
       fleet={{ devices: devices.length, interfaces: totals?.interfaces ?? null, interfacesUp: totals?.interfacesUp ?? null, monitoredInterfaces: totals?.monitoredInterfaces ?? null, ...fleet }}
@@ -324,6 +327,15 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     </section>
 
     <div ref={detailRef} />
+    {/* Edit opens next to the device it belongs to (the Edit button is in the device panel below). */}
+    {panel === "edit" && selected && <div ref={formRef}><DeviceForm
+      key={`edit-${selected.id}`}
+      device={selected}
+      devices={devices}
+      sites={sites}
+      onClose={() => setPanel(null)}
+      onSaved={async (id) => { setPanel(null); await load(); setSelectedId(id); setDetailKey((k) => k + 1); }}
+    /></div>}
     {selected && <DevicePanel
       key={`device-${selected.id}`}
       reloadKey={detailKey}

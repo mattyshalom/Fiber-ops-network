@@ -45,7 +45,7 @@ import { ProjectCloseoutPanel } from "@/app/project-closeout-panel";
 import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
-import { CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
+import { BOX_TYPE_COLORS, CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
 import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, isAdminRole } from "@/lib/roles";
 
 type User = { id: string; name: string; email: string; role: string };
@@ -171,6 +171,8 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const [showOtdrFaults, setShowOtdrFaults] = useState(true);
   const [mapFocus, setMapFocus] = useState<{ point: [number, number]; key: number } | null>(null);
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [movingCustomerId, setMovingCustomerId] = useState("");
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   // Each role lands on its own home (docs/p11-modules.md §8).
   const [workspace, setWorkspace] = useState<Workspace>(() => roleHome(user.role, modules));
@@ -195,6 +197,8 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const [workspaceAssetId, setWorkspaceAssetId] = useState<string | null>(null);
   const [workspaceIncidentId, setWorkspaceIncidentId] = useState<string | null>(null);
   const [drawType, setDrawType] = useState<string | null>(null);
+  // A cancelled "Move on map" must not turn the next customer placement into a move.
+  useEffect(() => { if (!drawType) setMovingCustomerId(""); }, [drawType]);
   const [geometryEditId, setGeometryEditId] = useState<string | null>(null);
   const [pendingAsset, setPendingAsset] = useState<CreateAsset>(null);
   const [cableColor, setCableColor] = useState(DEFAULT_CABLE_COLOR);
@@ -438,6 +442,16 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
         return;
       }
       updateGeometry(editTarget, geometry).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not update asset geometry."));
+      return;
+    }
+    if (drawType === "CUSTOMER" && movingCustomerId) {
+      const id = movingCustomerId;
+      setMovingCustomerId(""); setDrawType(null); setToast("");
+      if (geometry.type !== "Point") return;
+      const [longitude, latitude] = geometry.coordinates as [number, number];
+      void fetch(`/api/customers/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ latitude, longitude }) })
+        .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not move the customer."); setToast("Customer location moved."); await reload(); setSelectedCustomerId(id); })
+        .catch((reason) => setError(reason instanceof Error ? reason.message : "Could not move the customer."));
       return;
     }
     if (drawType === "CUSTOMER") {
@@ -686,7 +700,7 @@ workspace === "closure" ? <ClosureWorkspace /> :
                 </div>
                 {error && <div className="error-banner" role="alert"><AlertTriangle size={16} />{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
                 <div className="map-stage">
-                  <MapCanvas assets={filteredAssets} snapAssets={assets.filter((asset) => visibleAssetTypes.has(asset.type))} allAssets={assets} customers={showCustomers ? customers : []} healthOverlay={healthOverlayAvailable && showHealthOverlay} predictiveHealth={predictiveHealth} otdrFaults={otdrEnabled && showOtdrFaults ? otdrFaults : []} focus={mapFocus} drawType={drawType} cableColor={cableColor} pendingGeometry={showCreate ? pendingAsset?.geometry ?? null : null} onGeometry={onGeometry} onSelect={(id) => { setContextMenu(null); setEditOnOpenId(""); setSelectedId(id); }} onContextMenu={setContextMenu} />
+                  <MapCanvas assets={filteredAssets} snapAssets={assets.filter((asset) => visibleAssetTypes.has(asset.type))} allAssets={assets} customers={showCustomers ? customers : []} healthOverlay={healthOverlayAvailable && showHealthOverlay} predictiveHealth={predictiveHealth} otdrFaults={otdrEnabled && showOtdrFaults ? otdrFaults : []} focus={mapFocus} drawType={drawType} cableColor={cableColor} pendingGeometry={showCreate ? pendingAsset?.geometry ?? null : null} onGeometry={onGeometry} onSelect={(id) => { setContextMenu(null); setEditOnOpenId(""); setSelectedCustomerId(""); setSelectedId(id); }} onSelectCustomer={(id) => { setContextMenu(null); setSelectedId(""); setSelectedCustomerId(id); }} onContextMenu={setContextMenu} />
                   <div className="map-intro-card">
                     <div className="intro-icon"><MapPin size={17} /></div>
                     <div><strong>Lagos–Ogun axis</strong><span>Alagbole · Akute · Ajuwon · Lambe</span></div>
@@ -711,7 +725,7 @@ workspace === "closure" ? <ClosureWorkspace /> :
                         const open = expandedLayer === type;
                         return <div key={type} className={`layer-group ${open ? "open" : ""}`}><div className="layer-row-wrap"><button type="button" className={`layer-row ${visible ? "active" : "hidden"}`} aria-pressed={visible} aria-label={`${visible ? "Hide" : "Show"} ${layerLabel}`} title={`${visible ? "Hide" : "Show"} ${layerLabel}`} onClick={() => toggleAssetType(type)}>
                           <span className={`layer-check ${visible ? "checked" : ""}`}>{visible && <Check size={11} />}</span>
-                          <span className={`layer-swatch ${color}`} />
+                          <span className={`layer-swatch ${color}`} style={BOX_TYPE_COLORS[type] ? { background: BOX_TYPE_COLORS[type] } : undefined} />
                           <span>{layerLabel}</span>
                           <small>{layerAssets.length}</small>
                         </button>
@@ -740,7 +754,8 @@ workspace === "closure" ? <ClosureWorkspace /> :
                     </button>}
                     {healthOverlayAvailable && showHealthOverlay && <div className="layer-legend health-legend"><span className="filter-label">AT-RISK KEY</span>{(Object.keys(HEALTH_LEVEL_LABELS) as Array<keyof typeof HEALTH_LEVEL_LABELS>).filter((level) => level !== "medium" || predictiveHealth.customers).map((level) => <div className="legend-row" key={level}><i className={`health-ring-swatch ${level}`} />{HEALTH_LEVEL_LABELS[level]}</div>)}{otdrEnabled && showOtdrFaults && <div className="legend-row"><i className="otdr-fault-swatch" />OTDR fault</div>}</div>}
                     {otdrEnabled && showOtdrFaults && !(healthOverlayAvailable && showHealthOverlay) && otdrFaults.length > 0 && <div className="layer-legend health-legend"><span className="filter-label">FAULT KEY</span><div className="legend-row"><i className="otdr-fault-swatch" />OTDR fault (unresolved)</div></div>}
-                    <div className="layer-legend"><span className="filter-label">STATUS KEY</span>{[["COMMISSIONED", "Commissioned"], ["INSTALLED", "Installed"], ["PLANNED", "Planned"], ["DAMAGED", "Damaged"]].map(([status, label]) => <div className="legend-row" key={status}><i style={{ background: statusColor(status) }} />{label}</div>)}</div>
+                    <div className="layer-legend"><span className="filter-label">BOX KEY (FILL)</span>{[["POP", "PoP"], ["FDT", "FDT"], ["FAT", "FAT"], ["CLOSURE", "Closure / dome"], ["ODF", "ODF"]].map(([type, label]) => <div className="legend-row" key={type}><i style={{ background: BOX_TYPE_COLORS[type] }} />{label}</div>)}
+                      <span className="filter-label">STATUS (RING, CABLE COLOUR)</span>{[["COMMISSIONED", "Commissioned (white ring)"], ["INSTALLED", "Installed"], ["PLANNED", "Planned"], ["DAMAGED", "Damaged"]].map(([status, label]) => <div className="legend-row" key={status}><i style={status === "COMMISSIONED" ? { background: statusColor(status) } : { background: "transparent", boxShadow: `0 0 0 2px ${statusColor(status)}` }} />{label}</div>)}</div>
                   </div>
                   <div className="map-bottom-card"><span><strong>{filteredAssets.length}</strong> assets visible</span><span className="bottom-card-divider" /><span><span className="health-dot" /> {filteredAssets.filter((asset) => asset.status === "COMMISSIONED").length} commissioned</span><span className="synthetic-caption">{dataLabel}</span></div>
                   {drawType && <div className="draw-instruction">{geometryEditId ? <>Editing asset geometry. {drawType === "CABLE" ? "Click to retrace the cable path and finish at its endpoint." : `Click to place the ${drawType.toLowerCase()} at its new location.`}</> : drawType === "CABLE" ? <><span className="draw-step">1</span> Click to trace the cable path. Click near a node or cable end to snap; finish at a connected asset where possible.</> : <>Click map to place {drawType.toLowerCase()}</>} <button onClick={() => { setDrawType(null); setGeometryEditId(null); setToast(""); }} aria-label={geometryEditId ? "Cancel geometry edit" : "Cancel placement"}><X size={14} /></button></div>}
@@ -751,6 +766,11 @@ workspace === "closure" ? <ClosureWorkspace /> :
                     onGeometry={() => { setContextMenu(null); startGeometryEdit(contextAsset); }}
                     onDelete={() => { setContextMenu(null); void deleteAsset(contextAsset); }} />}
                   {loading && <div className="map-loading">Loading network…</div>}
+                  {selectedCustomerId && customers.find((c) => c.id === selectedCustomerId) && <CustomerMapPanel key={selectedCustomerId} customer={customers.find((c) => c.id === selectedCustomerId)!} canEdit={canManage}
+                    onClose={() => setSelectedCustomerId("")}
+                    onMove={() => { setMovingCustomerId(selectedCustomerId); setDrawType("CUSTOMER"); setToast("Click the customer's new location on the map."); }}
+                    onSaved={async (message) => { setToast(message); await reload(); }}
+                    onError={setError} />}
                   {selectedAsset && <AssetDrawer key={`${selectedAsset.id}-${editOnOpenId === selectedAsset.id}`} asset={selectedAsset} projects={projects} canManage={canManage} canChange={canChangeAsset(selectedAsset)} startEditing={editOnOpenId === selectedAsset.id} canCreateSurvey={canEditTopology(user.role)} canReportIncident={canReportIncidents(user.role)} onClose={() => setSelectedId("")} onStatus={updateStatus} onUpdate={updateAsset} onDelete={deleteAsset} onEditGeometry={startGeometryEdit} onOpenBoxRecords={(asset) => openAssetWorkspace("records", asset)} onOpenConnections={(asset) => openAssetWorkspace("connections", asset)} onCreateSurvey={(asset) => openSurveyWorkspace(asset.id)} onReportIncident={(asset) => openIncidentWorkspace(asset.id)} onOpenPopDetail={(asset) => openPopWorkspace(asset.id)} />}
                   {showCreate && pendingAsset && <CreateAssetModal type={pendingAsset.type} projects={projects} cableColor={cableColor} onCableColor={setCableColor} onCancel={() => { setShowCreate(false); setPendingAsset(null); }} onSubmit={createAsset} />}
                   {showCreateCustomer && pendingCustomerLocation && <CreateCustomerModal location={pendingCustomerLocation} onCancel={() => { setShowCreateCustomer(false); setPendingCustomerLocation(null); }} onSubmit={createCustomer} />}
@@ -1396,4 +1416,47 @@ function AssetHoverCard({ asset, top, right }: { asset: NetworkAsset; top: numbe
     <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <span className="asset-hover-hint">Click to go to it on the map</span>
   </div>;
+}
+
+/** A customer clicked on the map: details, where they are served from, edit and move the pin. */
+function CustomerMapPanel({ customer, canEdit, onClose, onMove, onSaved, onError }: {
+  customer: CustomerMapPoint; canEdit: boolean; onClose: () => void; onMove: () => void; onSaved: (message: string) => Promise<void>; onError: (message: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ accountRef: customer.accountRef, name: customer.name, address: customer.address ?? "" });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/customers/${customer.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountRef: f.accountRef.trim(), name: f.name.trim(), address: f.address.trim() || null }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not save the customer.");
+      setEditing(false);
+      await onSaved("Customer updated.");
+    } catch (e) { onError(e instanceof Error ? e.message : "Could not save the customer."); } finally { setBusy(false); }
+  };
+  const path: Record<string, string> = { CONNECTED: "Traced to the PoP", INCOMPLETE: "Path incomplete in the records", AMBIGUOUS: "Path ambiguous", UNASSIGNED: "Not linked to a FAT or splitter port" };
+  return <aside className="asset-drawer customer-map-panel" aria-label={`Customer ${customer.name}`}>
+    <div className="drawer-header"><div><span className="eyebrow">CUSTOMER</span><h2>{customer.name}</h2><p>{customer.accountRef}</p></div>
+      <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
+    {editing ? <div className="customer-map-form">
+      <label><span className="field-label">Account</span><input className="text-input" value={f.accountRef} maxLength={60} onChange={(e) => setF({ ...f, accountRef: e.target.value })} /></label>
+      <label><span className="field-label">Name</span><input className="text-input" value={f.name} maxLength={160} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label><span className="field-label">Address</span><input className="text-input" value={f.address} maxLength={300} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>
+      <div className="customer-map-actions"><button type="button" className="primary-button" disabled={busy || !f.name.trim() || !f.accountRef.trim()} onClick={() => void save()}>Save</button>
+        <button type="button" className="text-action" onClick={() => setEditing(false)}>Cancel</button></div>
+    </div> : <dl className="customer-map-facts">
+      <div><dt>Address</dt><dd>{customer.address || "—"}</dd></div>
+      <div><dt>Location</dt><dd>{customer.latitude.toFixed(6)}, {customer.longitude.toFixed(6)}</dd></div>
+      <div><dt>Served by</dt><dd>{customer.fat ? `${customer.fat.code}${customer.splitter ? ` · ${customer.splitter}` : ""}${customer.portNumber ? ` · port ${customer.portNumber}` : ""}` : "Not linked yet: link a FAT or splitter port in Box records"}</dd></div>
+      <div><dt>Path</dt><dd>{path[customer.status] ?? customer.status}{customer.chain.length > 1 ? ` (${customer.chain.map((b) => b.code).join(" → ")})` : ""}</dd></div>
+      <div><dt>Account status</dt><dd>{customer.customerStatus.toLowerCase()}</dd></div>
+    </dl>}
+    {canEdit && !editing && <div className="customer-map-actions">
+      <button type="button" className="soft-button" onClick={() => setEditing(true)}>Edit details</button>
+      <button type="button" className="soft-button" onClick={onMove}><Compass size={13} /> Move on map</button>
+    </div>}
+    {!canEdit && <p className="subtle-note">Administrators can edit customers and move them on the map.</p>}
+    <p className="subtle-note">Phone, e-mail and billing details are edited under Subscribers.</p>
+  </aside>;
 }

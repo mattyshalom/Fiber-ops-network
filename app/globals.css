@@ -3249,3 +3249,26 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .core-map-table tr.free td { opacity: .6; }
 .core-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 0 1px #00000026; vertical-align: middle; }
 .core-proposed { margin-left: 6px; font-size: 9px; }
+.customer-map-panel { display: flex; flex-direction: column; gap: 10px; }
+.customer-map-facts { margin: 0; display: grid; gap: 6px; font-size: 12px; }
+.customer-map-facts div { display: grid; grid-template-columns: 96px 1fr; gap: 8px; }
+.customer-map-facts dt { color: var(--text-soft); }
+.customer-map-facts dd { margin: 0; word-break: break-word; }
+.customer-map-form { display: grid; gap: 8px; }
+.customer-map-form label { display: grid; gap: 3px; }
+.customer-map-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inventory-restock-cta .panel-heading { align-items: center; }
+.inventory-restock-cta .panel-heading > div:nth-child(2) { flex: 1; }
+.inventory-restock { width: min(980px, 96vw); max-height: 92vh; overflow-y: auto; display: grid; gap: 10px; }
+.inventory-restock-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.inventory-restock-head label { display: grid; gap: 3px; }
+.inventory-restock-table { max-height: 46vh; overflow-y: auto; }
+.inventory-restock-table tr.filled td { background: color-mix(in srgb, #12a150 9%, transparent); }
+.inventory-restock-table td small { display: block; }
+.inventory-restock-qty { display: flex; align-items: center; gap: 6px; }
+.inventory-restock-qty input { width: 110px; }
+.inventory-restock-qty span { font-size: 11px; color: var(--text-soft); }
+.inventory-restock-lot { margin-top: 4px; width: 170px; }
+.inventory-restock-sub { margin: 6px 0 0; font-size: 13px; }
+.inventory-restock-new { display: grid; grid-template-columns: 1fr 2fr 1.4fr 1fr 0.8fr 28px; gap: 6px; align-items: center; }
+@media (max-width: 700px) { .inventory-restock-new { grid-template-columns: 1fr 1fr; } }

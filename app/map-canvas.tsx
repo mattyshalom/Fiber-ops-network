@@ -21,6 +21,11 @@ export type NetworkAsset = {
   project?: { id: string; name: string; code: string } | null;
 };
 
+/** One colour per kind of box on the map; deployment status is the ring around it. */
+export const BOX_TYPE_COLORS: Record<string, string> = {
+  POP: "#1f5fbf", FDT: "#7b3fc4", FAT: "#12a150", CLOSURE: "#e07b00", ODF: "#0e9aa7", TERMINAL: "#5b6b7a",
+};
+
 export type CustomerMapPoint = {
   id: string;
   accountRef: string;
@@ -31,6 +36,8 @@ export type CustomerMapPoint = {
   longitude: number;
   fat: { id: string; code: string; name: string; type: string } | null;
   portNumber: number | null;
+  /** Splitter whose port serves the customer, when linked in Box records. */
+  splitter?: string | null;
   status: string;
   chain: { id: string; code: string; name: string; type: string }[];
   /** P5 SLA forecast; null when the feature is off. */
@@ -67,6 +74,8 @@ type Props = {
   pendingGeometry: GeoJSON.Geometry | null;
   onGeometry: (geometry: GeoJSON.Geometry) => void;
   onSelect: (id: string) => void;
+  /** A customer pin was clicked. */
+  onSelectCustomer?: (id: string) => void;
   onContextMenu: (menu: { id: string; x: number; y: number } | null) => void;
 };
 
@@ -185,7 +194,7 @@ function networkStatusColors(): Record<string, string> {
   };
 }
 
-export function MapCanvas({ assets, snapAssets, allAssets, customers, healthOverlay, predictiveHealth, otdrFaults, focus, drawType, cableColor, pendingGeometry, onGeometry, onSelect, onContextMenu }: Props) {
+export function MapCanvas({ assets, snapAssets, allAssets, customers, healthOverlay, predictiveHealth, otdrFaults, focus, drawType, cableColor, pendingGeometry, onGeometry, onSelect, onSelectCustomer, onContextMenu }: Props) {
   const { theme } = useTheme();
   const darkRef = useRef(theme === "dark");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -292,6 +301,8 @@ export function MapCanvas({ assets, snapAssets, allAssets, customers, healthOver
   }, [drawType]);
   useEffect(() => { onGeometryRef.current = onGeometry; }, [onGeometry]);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  const onSelectCustomerRef = useRef(onSelectCustomer);
+  useEffect(() => { onSelectCustomerRef.current = onSelectCustomer; }, [onSelectCustomer]);
   useEffect(() => { onContextMenuRef.current = onContextMenu; }, [onContextMenu]);
 
   useEffect(() => {
@@ -339,9 +350,10 @@ export function MapCanvas({ assets, snapAssets, allAssets, customers, healthOver
           filter: ["==", ["geometry-type"], "Point"],
           paint: {
             "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 4, 15, 8],
-            "circle-color": ["match", ["get", "status"], "COMMISSIONED", colors.COMMISSIONED, "INSTALLED", colors.INSTALLED, "DAMAGED", colors.DAMAGED, "PLANNED", colors.PLANNED, colors.RETIRED],
-            "circle-stroke-color": "#ffffff",
-            "circle-stroke-width": 2,
+            // Fill: the kind of box. Ring: its status (white when commissioned, so the kind stays clear).
+            "circle-color": ["match", ["get", "type"], ...Object.entries(BOX_TYPE_COLORS).flat(), "#8a99a8"] as unknown as maplibregl.ExpressionSpecification,
+            "circle-stroke-color": ["match", ["get", "status"], "COMMISSIONED", "#ffffff", "INSTALLED", colors.INSTALLED, "DAMAGED", colors.DAMAGED, "PLANNED", colors.PLANNED, colors.RETIRED],
+            "circle-stroke-width": ["match", ["get", "status"], "COMMISSIONED", 2, 3],
           },
         });
       }
@@ -550,6 +562,11 @@ export function MapCanvas({ assets, snapAssets, allAssets, customers, healthOver
           onGeometryRef.current({ type: "Point", coordinates: coordinate });
         }
         return;
+      }
+      // A customer pin on top wins the click.
+      if (map.getLayer("customer-points")) {
+        const hit = map.queryRenderedFeatures(event.point, { layers: ["customer-points"] })[0]?.properties?.id;
+        if (typeof hit === "string" && onSelectCustomerRef.current) { onSelectCustomerRef.current(hit); return; }
       }
       const assetLayers = ["asset-points", "asset-lines"].filter((layer) => map.getLayer(layer));
       if (!assetLayers.length) return;
@@ -1046,7 +1063,7 @@ function customerHoverContent(customer: CustomerMapPoint) {
   };
   row("Customer", customer.name || customer.accountRef, true);
   row("Account", customer.accountRef);
-  if (customer.fat) row("Served by", `${customer.fat.name}${customer.portNumber ? ` · port ${customer.portNumber}` : ""}`);
+  if (customer.fat) row("Served by", `${customer.fat.code}${customer.splitter ? ` · ${customer.splitter}` : ""}${customer.portNumber ? ` · port ${customer.portNumber}` : ""}`);
   row("Path", customerStatusLabels[customer.status] ?? customer.status);
   if (customer.slaRiskScore) row("SLA risk", slaRiskLabels[customer.slaRiskScore] ?? customer.slaRiskScore, customerHealthLevel(customer.slaRiskScore) !== null);
   return root;

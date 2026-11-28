@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, Pencil, Plus, RefreshCw, Warehouse, X } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, PackagePlus, Pencil, Plus, RefreshCw, Trash2, Warehouse, X } from "lucide-react";
 
 type Balance = { quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
 type InventoryItem = {
@@ -84,6 +84,8 @@ export function InventoryWorkspace() {
   }), [data]);
   const lowStockCount = stockTotals.filter(({ low }) => low).length;
   const totalUnits = stockTotals.reduce((total, entry) => total + entry.quantity, 0);
+
+  const [restocking, setRestocking] = useState(false);
 
   async function post(payload: Record<string, unknown>, successMessage: string) {
     setSaving(true);
@@ -218,6 +220,14 @@ export function InventoryWorkspace() {
       <div className="summary-card"><span>LOW STOCK</span><strong className={lowStockCount ? "inventory-warning-value" : ""}>{lowStockCount}</strong><small>At or below reorder level</small></div>
       <div className="summary-card"><span>OPEN RESERVATIONS</span><strong>{data?.reservations.length ?? "—"}</strong><small>Held for field or project work</small></div>
     </div>
+
+    {manager && <section className="panel inventory-restock-cta">
+      <div className="panel-heading"><div className="mini-icon green"><PackagePlus size={17} /></div><div><h2>Receive a delivery</h2><p>Restock in one go: every item you already stock is listed, just type how much arrived. Add any new item in the same place.</p></div>
+        <button type="button" className="primary-button" disabled={!activeLocations.length} onClick={() => setRestocking(true)}><PackagePlus size={15} /> Restock</button></div>
+      {!activeLocations.length && <p className="subtle-note">Add a stock location first.</p>}
+    </section>}
+    {restocking && data && <RestockModal items={activeItems} locations={activeLocations} onClose={() => setRestocking(false)}
+      onDone={async (message) => { setRestocking(false); await reload(); setNotice(message); window.setTimeout(() => setNotice(""), 5000); }} />}
 
     {manager && <div className="inventory-admin-grid">
       <section className="panel inventory-form-panel">
@@ -427,6 +437,93 @@ function EditLocation({ location, pops, types, holding, saving, onClose, onSave 
         {location.isActive && holding && <p className="table-secondary">This location still holds or has reserved stock: transfer or issue it out (and release reservations) before archiving.</p>}
         <p className="table-secondary">Every change is recorded in the audit history with the old and new values.</p>
       </form>
+    </div>
+  </div>;
+}
+
+type NewRow = { key: number; sku: string; name: string; category: string; unit: string; quantity: string };
+
+/** Restock: every active item with how much is here, type only what arrived; new items in the same request. */
+function RestockModal({ items, locations, onClose, onDone }: { items: InventoryItem[]; locations: Location[]; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+  const [locationId, setLocationId] = useState((locations.find((l) => l.type === "WAREHOUSE") ?? locations[0])?.id ?? "");
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [lots, setLots] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<NewRow[]>([]);
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  const categories = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items]);
+  const q = query.trim().toLowerCase();
+  const bulk = items.filter((i) => !i.serialized).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  const shown = bulk.filter((i) => !q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
+  const serialized = items.filter((i) => i.serialized);
+  const hereOf = (i: InventoryItem) => numberValue(i.balances.find((b) => b.location.id === locationId)?.quantity ?? "0");
+  const lines = Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([itemId, quantity]) => ({ itemId, quantity: quantity.trim(), ...(lots[itemId]?.trim() ? { lotCode: lots[itemId].trim() } : {}) }));
+  const newItems = rows.filter((r) => r.name.trim() || r.sku.trim() || Number(r.quantity) > 0);
+  const lotMissing = lines.some((l) => items.find((i) => i.id === l.itemId)?.trackLot && !l.lotCode);
+  const newIncomplete = newItems.some((r) => !r.sku.trim() || r.name.trim().length < 2 || !r.category.trim() || !r.unit.trim() || /^\d/.test(r.unit.trim()) || !(Number(r.quantity) > 0));
+  const skuClash = newItems.find((r) => items.some((i) => i.sku.toLowerCase() === r.sku.trim().toLowerCase()));
+  const nameClash = newItems.find((r) => r.name.trim() && items.some((i) => i.name.toLowerCase() === r.name.trim().toLowerCase()));
+  const addRow = () => setRows([...rows, { key: Date.now(), sku: "", name: "", category: categories[0] ?? "", unit: "pcs", quantity: "" }]);
+  const setRow = (key: number, patch: Partial<NewRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+
+  const submit = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await fetch("/api/inventory/restock", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locationId, notes: notes.trim() || undefined, lines, newItems: newItems.map((n) => ({ sku: n.sku.trim(), name: n.name.trim(), category: n.category.trim(), unit: n.unit.trim(), quantity: n.quantity.trim() })) }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error || "Restock failed.");
+      await onDone(`Received ${body.received} item${body.received === 1 ? "" : "s"}${body.created ? ` and added ${body.created} new item${body.created === 1 ? "" : "s"}` : ""} at ${body.location}.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Restock failed."); setBusy(false); }
+  };
+
+  return <div className="nms-chart-modal" role="dialog" aria-modal="true" aria-label="Restock" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="nms-chart-modal-box inventory-restock">
+      <div className="nms-chart-modal-bar"><h2><PackagePlus size={15} aria-hidden /> Receive a delivery</h2><button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
+      <div className="inventory-restock-head">
+        <label><span className="field-label">Received at</span><select className="select-input" value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}</select></label>
+        <label><span className="field-label">Find an item</span><input className="text-input" value={query} placeholder="Name, SKU or category" onChange={(e) => setQuery(e.target.value)} /></label>
+        <label><span className="field-label">Note (supplier, waybill…)</span><input className="text-input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></label>
+      </div>
+      <div className="table-wrap inventory-restock-table"><table className="inventory-table">
+        <thead><tr><th>Item</th><th>Category</th><th>Here now</th><th>Received</th></tr></thead>
+        <tbody>{shown.map((i) => <tr key={i.id} className={Number(qty[i.id]) > 0 ? "filled" : ""}>
+          <td><strong>{i.name}</strong><small className="table-secondary">{i.sku}</small></td>
+          <td>{i.category}</td>
+          <td>{hereOf(i).toLocaleString("en-GB")} {i.unit}</td>
+          <td><div className="inventory-restock-qty"><input className="text-input" inputMode="decimal" placeholder="0" aria-label={`Received ${i.name}`} value={qty[i.id] ?? ""} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value.replace(/[^0-9.]/g, "") })} /><span>{i.unit}</span></div>
+            {i.trackLot && Number(qty[i.id]) > 0 && <input className="text-input inventory-restock-lot" placeholder="Lot / batch code" value={lots[i.id] ?? ""} onChange={(e) => setLots({ ...lots, [i.id]: e.target.value })} />}</td>
+        </tr>)}
+          {!shown.length && <tr><td colSpan={4} className="table-secondary">{bulk.length ? "Nothing matches: add it below as a new item." : "No items yet: add them below."}</td></tr>}
+        </tbody>
+      </table></div>
+      {serialized.length > 0 && <p className="subtle-note">Serialized equipment ({serialized.map((i) => i.name).slice(0, 4).join(", ")}{serialized.length > 4 ? "…" : ""}) is received one unit at a time with its serial number in Record stock action.</p>}
+
+      <h3 className="inventory-restock-sub">Not in the list? Add new items</h3>
+      {rows.map((r) => <div className="inventory-restock-new" key={r.key}>
+        <input className="text-input" placeholder="SKU" value={r.sku} maxLength={60} onChange={(e) => setRow(r.key, { sku: e.target.value })} aria-label="New item SKU" />
+        <input className="text-input" placeholder="Name" value={r.name} maxLength={160} onChange={(e) => setRow(r.key, { name: e.target.value })} aria-label="New item name" />
+        <input className="text-input" placeholder="Category" list="restock-categories" value={r.category} maxLength={80} onChange={(e) => setRow(r.key, { category: e.target.value })} aria-label="New item category" />
+        <input className="text-input" placeholder="Unit (m, pcs…)" list="restock-units" value={r.unit} maxLength={20} onChange={(e) => setRow(r.key, { unit: e.target.value })} aria-label="New item unit" />
+        <input className="text-input" placeholder="Qty" inputMode="decimal" value={r.quantity} onChange={(e) => setRow(r.key, { quantity: e.target.value.replace(/[^0-9.]/g, "") })} aria-label="New item quantity" />
+        <button type="button" className="icon-button small" aria-label="Remove row" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 size={13} /></button>
+      </div>)}
+      <datalist id="restock-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+      <datalist id="restock-units">{["m", "pcs", "roll", "box", "drum", "pair", "set"].map((u) => <option key={u} value={u} />)}</datalist>
+      <button type="button" className="text-action" onClick={addRow}><Plus size={13} /> Add a new item</button>
+      {skuClash && <p className="form-error">SKU {skuClash.sku} is already in the list above: type its quantity there instead.</p>}
+      {!skuClash && nameClash && <p className="subtle-note">&quot;{nameClash.name}&quot; looks like an item you already stock: use the list above unless it is really different.</p>}
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      <div className="inventory-edit-actions">
+        <button type="button" className="primary-button" disabled={busy || !locationId || (!lines.length && !newItems.length) || lotMissing || newIncomplete || !!skuClash} onClick={() => void submit()}>
+          <PackagePlus size={14} /> Receive {lines.length} item{lines.length === 1 ? "" : "s"}{newItems.length ? ` + ${newItems.length} new` : ""}</button>
+        <button type="button" className="text-action" onClick={onClose}>Cancel</button>
+        {lotMissing && <span className="form-error">Enter the lot code for lot-tracked items.</span>}
+        {newIncomplete && <span className="form-error">Complete each new item: SKU, name, category, unit (m, pcs…) and quantity.</span>}
+      </div>
     </div>
   </div>;
 }

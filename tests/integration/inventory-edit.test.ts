@@ -127,3 +127,37 @@ describe("receiving and moving stock (the mistakes seen in practice)", () => {
     expect(await prisma.inventoryItem.count({ where: { organizationId: a.id, sku: `ONT-${a.tag}` } })).toBe(0); // nothing half-created
   });
 });
+
+describe("restock: receive a delivery in one go", () => {
+  it("adds quantities to existing items and creates new ones, all at once", async () => {
+    const { POST: restock } = await import("@/app/api/inventory/restock/route");
+    await signInAs(a.users.ORG_ADMIN);
+    const cable = (await post({ action: "CREATE_ITEM", sku: `RS1-${a.tag}`, name: "Restock cable", category: "Fibre", unit: "m", openingQuantity: "100", openingLocationId: ids.store })).body.id!;
+    const r = await readJson<{ received?: number; created?: number; error?: string }>(await restock(request("/api/inventory/restock", { body: {
+      locationId: ids.store, notes: "Waybill 42",
+      lines: [{ itemId: cable, quantity: "250" }],
+      newItems: [{ sku: `RSN-${a.tag}`, name: "Patch cord SC/APC 3m", category: "Accessories", unit: "pcs", quantity: "40" }],
+    } })));
+    expect(r.status).toBe(201);
+    expect([r.body.received, r.body.created]).toEqual([1, 1]);
+    expect((await prisma.inventoryBalance.findFirstOrThrow({ where: { itemId: cable, locationId: ids.store } })).quantity.toString()).toBe("350");
+    const fresh = await prisma.inventoryItem.findFirstOrThrow({ where: { organizationId: a.id, sku: `RSN-${a.tag}` } });
+    expect((await prisma.inventoryBalance.findFirstOrThrow({ where: { itemId: fresh.id, locationId: ids.store } })).quantity.toString()).toBe("40");
+    expect(await prisma.inventoryMovement.count({ where: { organizationId: a.id, notes: "Restock: Waybill 42" } })).toBe(2);
+  });
+
+  it("refuses the whole delivery if one line is wrong; serialized items and taken SKUs are turned away", async () => {
+    const { POST: restock } = await import("@/app/api/inventory/restock/route");
+    await signInAs(a.users.ORG_ADMIN);
+    const ont = (await post({ action: "CREATE_ITEM", sku: `RSO-${a.tag}`, name: "ONT", category: "CPE", unit: "pcs", serialized: true })).body.id!;
+    const before = await prisma.inventoryMovement.count({ where: { organizationId: a.id } });
+    const serial = await readJson<{ error: string }>(await restock(request("/x", { body: { locationId: ids.store, lines: [{ itemId: ids.cable, quantity: "5" }, { itemId: ont, quantity: "2" }] } })));
+    expect(serial.status).toBe(400);
+    expect(serial.body.error).toContain("serial number");
+    const dup = await readJson<{ error: string }>(await restock(request("/x", { body: { locationId: ids.store, newItems: [{ sku: `RSN-${a.tag}`, name: "Again", category: "X", unit: "pcs", quantity: "1" }] } })));
+    expect(dup.status).toBe(409);
+    expect(await prisma.inventoryMovement.count({ where: { organizationId: a.id } })).toBe(before); // nothing half-received
+    await signInAs(a.users.ENGINEER);
+    expect((await restock(request("/x", { body: { locationId: ids.store, lines: [{ itemId: ids.cable, quantity: "1" }] } })))!.status).toBe(403);
+  });
+});
