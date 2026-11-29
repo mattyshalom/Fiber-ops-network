@@ -181,6 +181,8 @@ enum ConnectionSide {
 }
 
 model Organization {
+  loginEvents              LoginEvent[]
+  deviceOperations         DeviceOperation[]
   nmsOnts                  NmsOnt[]
   nmsHandoverNotes         NmsHandoverNote[]
   nmsWallDisplays          NmsWallDisplay[]
@@ -291,6 +293,18 @@ model User {
   passwordSetByAdmin        Boolean                      @default(false)
   isActive                  Boolean                      @default(true)
   sessionVersion            Int                          @default(0)
+  /// Two-step sign-in (docs/p13-operations-platform-plan.md T1): authenticator secret, encrypted
+  /// like device credentials; the pending one is kept only while it is being set up.
+  totpSecret                String?
+  totpPendingSecret         String?
+  totpEnabledAt             DateTime?
+  /// Last 30-second step accepted, so one code cannot be used twice.
+  totpLastStep              Int?
+  /// SHA-256 of the unused one-time recovery codes.
+  totpRecoveryCodes         String[]                     @default([])
+  loginEvents               LoginEvent[]
+  deviceOperationsRequested DeviceOperation[]            @relation("DeviceOperationRequester")
+  deviceOperationsApproved  DeviceOperation[]            @relation("DeviceOperationApprover")
   createdAt                 DateTime                     @default(now())
   organization              Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   audit                     AuditEvent[]
@@ -834,6 +848,11 @@ model Incident {
   outageNotices         OutageNotice[]
   /// Automatic outage / restored messages to the affected customers are off for this incident.
   customerNoticesOff    Boolean                   @default(false)
+  /// Opened automatically from a monitoring alarm (docs/p13-operations-platform-plan.md T3).
+  fromAlarm             Boolean                   @default(false)
+  /// When every alarm linked to it had cleared (staff still confirm and resolve).
+  alarmsClearedAt       DateTime?
+  alarms                NmsAlarm[]
   inventoryMovements    InventoryMovement[]
   inventoryReservations InventoryReservation[]
 
@@ -1269,6 +1288,11 @@ enum SnmpVersion {
 
 model NmsDevice {
   onts               NmsOnt[]
+  /// Changes from FiberOps are allowed on this device (T1); off until an administrator turns it on.
+  writeEnabled       Boolean                @default(false)
+  writeEnabledAt     DateTime?
+  writeEnabledById   String?                @db.Uuid
+  operations         DeviceOperation[]
   id                 String                 @id @default(uuid()) @db.Uuid
   organizationId     String                 @db.Uuid
   name               String
@@ -1418,45 +1442,50 @@ enum NmsAlarmState {
 /// An alarm raised by the poller (lib/nms/alarms.ts). At most one open alarm per
 /// device, interface and type (partial unique index in the migration).
 model NmsAlarm {
-  notifications    NmsNotification[]
-  id               String            @id @default(uuid()) @db.Uuid
-  organizationId   String            @db.Uuid
-  deviceId         String            @db.Uuid
-  interfaceId      String?           @db.Uuid
+  notifications     NmsNotification[]
+  id                String            @id @default(uuid()) @db.Uuid
+  organizationId    String            @db.Uuid
+  deviceId          String            @db.Uuid
+  interfaceId       String?           @db.Uuid
   /// DEVICE_DOWN / DEVICE_DEGRADED / DEVICE_REBOOTED / INTERFACE_DOWN / HIGH_UTILIZATION / INTERFACE_ERRORS / HIGH_CPU / HIGH_MEMORY
-  type             String
-  severity         NmsAlarmSeverity
-  state            NmsAlarmState     @default(OPEN)
-  title            String
-  detail           String?
-  openedAt         DateTime          @default(now())
+  type              String
+  severity          NmsAlarmSeverity
+  state             NmsAlarmState     @default(OPEN)
+  title             String
+  detail            String?
+  openedAt          DateTime          @default(now())
   /// Last poll that still saw the condition.
-  lastSeenAt       DateTime          @default(now())
+  lastSeenAt        DateTime          @default(now())
   /// Times the same condition came back within the flap window (1 = once).
-  occurrences      Int               @default(1)
-  acknowledgedAt   DateTime?
-  acknowledgedById String?           @db.Uuid
-  clearedAt        DateTime?
+  occurrences       Int               @default(1)
+  acknowledgedAt    DateTime?
+  acknowledgedById  String?           @db.Uuid
+  clearedAt         DateTime?
   /// Set when someone cleared it by hand; null when the condition ended by itself.
-  clearedById      String?           @db.Uuid
+  clearedById       String?           @db.Uuid
   /// Recorded but not announced: MAINTENANCE or UPSTREAM_DOWN.
-  suppressedReason String?
+  suppressedReason  String?
   /// Root-cause alarm when suppressed because an upstream device is down.
-  parentAlarmId    String?           @db.Uuid
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  device           NmsDevice         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  interface        NmsInterface?     @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
-  acknowledgedBy   User?             @relation("NmsAlarmAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
-  clearedBy        User?             @relation("NmsAlarmClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
-  parentAlarm      NmsAlarm?         @relation("NmsAlarmParent", fields: [parentAlarmId], references: [id], onDelete: SetNull)
-  childAlarms      NmsAlarm[]        @relation("NmsAlarmParent")
-  events           NmsAlarmEvent[]
+  parentAlarmId     String?           @db.Uuid
+  /// The incident it opened or joined (T3), and when that was decided (also when it was skipped).
+  incidentId        String?           @db.Uuid
+  incidentDecidedAt DateTime?
+  incident          Incident?         @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device            NmsDevice         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  interface         NmsInterface?     @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+  acknowledgedBy    User?             @relation("NmsAlarmAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  clearedBy         User?             @relation("NmsAlarmClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  parentAlarm       NmsAlarm?         @relation("NmsAlarmParent", fields: [parentAlarmId], references: [id], onDelete: SetNull)
+  childAlarms       NmsAlarm[]        @relation("NmsAlarmParent")
+  events            NmsAlarmEvent[]
 
   @@index([organizationId, state, openedAt])
   @@index([deviceId, type, state])
   @@index([organizationId, clearedAt])
+  @@index([incidentId])
 }
 
 /// Timeline of every alarm, and the cursor browsers follow for live alerts.
@@ -2508,4 +2537,72 @@ model AssistantFeedback {
 
   @@index([organizationId, kind])
   @@index([organizationId, key])
+}
+
+/// One sign-in attempt for a known account (docs/p13-operations-platform-plan.md T1). Kept 180 days.
+model LoginEvent {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  userId         String       @db.Uuid
+  /// SUCCESS / WRONG_PASSWORD / LOCKED_OUT / INACTIVE / ORG_SUSPENDED / CODE_NEEDED / WRONG_CODE
+  outcome        String
+  /// PASSWORD / AUTHENTICATOR / RECOVERY_CODE (how a successful sign-in finished)
+  method         String?
+  ip             String?
+  userAgent      String?
+  at             DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, at])
+  @@index([userId, at])
+}
+
+enum DeviceOperationStatus {
+  AWAITING_APPROVAL
+  APPROVED
+  RUNNING
+  DONE
+  FAILED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+/// A change FiberOps is asked to make on a device (docs/p13-operations-platform-plan.md T1).
+/// Every write to network equipment goes through one of these: requested, previewed, approved
+/// (by a second person when destructive), run once, read back, and kept as the audit record.
+model DeviceOperation {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  deviceId       String                @db.Uuid
+  /// What is done, e.g. ONT_AUTHORIZE, ONT_REBOOT (each adapter declares the kinds it supports).
+  kind           String
+  /// What it is done to (PON port, ONT number, serial ...), validated by the adapter.
+  target         Json                  @default("{}")
+  summary        String
+  /// The exact commands that will be sent, shown before approval.
+  preview        String                @db.Text
+  destructive    Boolean               @default(false)
+  status         DeviceOperationStatus
+  requestedById  String?               @db.Uuid
+  approvedById   String?               @db.Uuid
+  approvedAt     DateTime?
+  decisionNote   String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  /// What the device answered.
+  output         String?               @db.Text
+  /// Read back from the device afterwards: true only when the device confirms the change.
+  verified       Boolean?
+  verifyNote     String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice             @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  requestedBy    User?                 @relation("DeviceOperationRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  approvedBy     User?                 @relation("DeviceOperationApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@index([deviceId, status])
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Blocks, Building2, ImageUp, LoaderCircle, ShieldCheck, Trash2, Users } from "lucide-react";
 import { MODULE_LABELS, MODULES } from "@/lib/module-keys";
+import { deviceLabel, METHOD_LABEL, OUTCOME_LABEL } from "@/app/account-security";
 
 type StaffUser = {
   id: string;
@@ -186,6 +187,7 @@ export function StaffManagementWorkspace({ modules = MODULES, sampleData = false
     {error && <div className="error-banner incident-report-message" role="alert"><AlertTriangle size={15} />{error}</div>}
     {notice && <div className="incident-notice" role="status">{notice}</div>}
     <OrganizationPanel sampleData={sampleData} logoUrl={logoUrl} onError={setError} />
+    <SecurityPanel />
     <section className="incident-routing-admin panel">
       <div className="incident-panel-title"><Blocks size={16} /><div><strong>Your plan</strong><span>Modules switched on for your organization. To add one, ask your FiberOps provider.</span></div></div>
       <ul className="plan-modules">{MODULES.filter((m) => m !== "core").map((m) => <li key={m} className={modules.includes(m) ? "on" : "off"}>{modules.includes(m) ? "✓" : "—"} {MODULE_LABELS[m]}</li>)}</ul>
@@ -273,5 +275,73 @@ function OrganizationPanel({ sampleData, logoUrl, onError }: { sampleData: boole
       <p><strong>Sample data is loaded.</strong> Your organization started with a small labelled sample (SAMPLE-POP-01, its FDT and FATs, a sample store and three stock items) to show how the app works. Remove it once you start entering your own network.</p>
       <button type="button" className="soft-button danger" disabled={busy} onClick={() => { if (window.confirm("Remove all sample data? Your own records are not touched.")) void send("/api/organization/sample-data", { method: "DELETE" }); }}><Trash2 size={14} /> Remove sample data</button>
     </div>}
+  </section>;
+}
+
+type SecurityData = { requireTwoFactor: boolean; staff: Array<{ id: string; name: string; role: string; twoFactor: boolean }> };
+type OrgSignIn = { id: string; outcome: string; method: string | null; ip: string | null; userAgent: string | null; at: string; user: { id: string; displayName: string; email: string } };
+const TWO_FACTOR_ROLES = new Set(["PLATFORM_ADMIN", "ORG_ADMIN", "NOC_ENGINEER"]);
+
+/** Two-step sign-in for the organization and its sign-in history (docs/p13-operations-platform-plan.md T1). */
+function SecurityPanel() {
+  const [data, setData] = useState<SecurityData | null>(null);
+  const [signIns, setSignIns] = useState<OrgSignIn[]>([]);
+  const [failedOnly, setFailedOnly] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    const [s, h] = await Promise.all([fetch("/api/organization/security"), fetch(`/api/admin/sign-ins${failedOnly ? "?failed=1" : ""}`)]);
+    const [sb, hb] = await Promise.all([s.json(), h.json()]);
+    if (!s.ok) throw new Error(sb.error ?? "Unable to load security settings.");
+    if (!h.ok) throw new Error(hb.error ?? "Unable to load sign-ins.");
+    setData(sb); setSignIns(hb.signIns);
+  }, [failedOnly]);
+  useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : "Unable to load.")); }, [load]);
+
+  const act = async (work: () => Promise<Response>, done: string) => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await work();
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "That did not work.");
+      setNotice(done); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "That did not work."); }
+    finally { setBusy(false); }
+  };
+  const setRequired = (requireTwoFactor: boolean) => act(() => fetch("/api/organization/security", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requireTwoFactor }) }),
+    requireTwoFactor ? "Two-step sign-in is now required for administrators and NOC engineers. Those without it set it up at their next page load." : "Two-step sign-in is now optional.");
+  const reset = (id: string, name: string) => { if (window.confirm(`Clear ${name}'s two-step sign-in? They are signed out and set it up again on their new phone.`)) void act(() => fetch(`/api/admin/users/${id}/two-factor`, { method: "DELETE" }), `${name}'s two-step sign-in was cleared.`); };
+
+  const missing = data?.staff.filter((u) => TWO_FACTOR_ROLES.has(u.role) && !u.twoFactor) ?? [];
+  return <section className="incident-routing-admin panel">
+    <div className="incident-panel-title"><ShieldCheck size={16} /><div><strong>Security</strong><span>Two-step sign-in (a code from an authenticator app after the password) and who signed in. Each person turns it on with the shield button in the top bar.</span></div></div>
+    {!data ? <div className="empty-state"><LoaderCircle size={17} className="spin" /> Loading…</div> : <>
+      <label className="incident-whatsapp-consent"><input type="checkbox" checked={data.requireTwoFactor} disabled={busy} onChange={(e) => void setRequired(e.target.checked)} /><span><strong>Require two-step sign-in for administrators and NOC engineers.</strong> These roles will approve and run changes on network equipment. Turning this on needs your own two-step sign-in first.</span></label>
+      {data.requireTwoFactor && missing.length > 0 && <p className="table-secondary">Not set up yet (asked at their next page load): {missing.map((u) => u.name).join(", ")}.</p>}
+      <div className="security-scroll"><table className="security-table">
+        <thead><tr><th>Staff</th><th>Role</th><th>Two-step sign-in</th><th /></tr></thead>
+        <tbody>{data.staff.map((u) => <tr key={u.id}>
+          <td>{u.name}</td><td>{humanize(u.role)}</td>
+          <td><span className={`status-pill ${u.twoFactor ? "good" : TWO_FACTOR_ROLES.has(u.role) && data.requireTwoFactor ? "bad" : ""}`}>{u.twoFactor ? "On" : "Off"}</span></td>
+          <td>{u.twoFactor && u.role !== "ORG_ADMIN" && u.role !== "PLATFORM_ADMIN" && <button type="button" className="text-action" disabled={busy} onClick={() => reset(u.id, u.name)}>Reset (lost phone)</button>}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <div className="security-filter"><strong className="field-label">Sign-in history</strong>
+        <label className="incident-whatsapp-consent"><input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} /><span>Failed only</span></label>
+        <span className="table-secondary">Last 200, kept 180 days.</span></div>
+      <div className="security-scroll"><table className="security-table">
+        <thead><tr><th>When</th><th>Who</th><th>Result</th><th>Device</th></tr></thead>
+        <tbody>{signIns.length ? signIns.map((s) => <tr key={s.id} className={s.outcome === "SUCCESS" || s.outcome === "CODE_NEEDED" ? "" : "bad"}>
+          <td>{new Date(s.at).toLocaleString()}</td>
+          <td>{s.user.displayName}<span className="table-secondary">{s.user.email}</span></td>
+          <td>{OUTCOME_LABEL[s.outcome] ?? s.outcome}{s.method ? <span className="table-secondary">{METHOD_LABEL[s.method] ?? s.method}</span> : null}</td>
+          <td>{deviceLabel(s.userAgent)}{s.ip ? <span className="table-secondary">{s.ip}</span> : null}</td>
+        </tr>) : <tr><td colSpan={4} className="table-secondary">No sign-ins recorded yet.</td></tr>}</tbody>
+      </table></div>
+    </>}
+    {notice && <p className="incident-notice" role="status">{notice}</p>}
+    {error && <div className="error-banner" role="alert">{error}</div>}
   </section>;
 }

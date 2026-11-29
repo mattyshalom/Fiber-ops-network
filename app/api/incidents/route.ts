@@ -4,6 +4,7 @@ import { z } from "zod";
 import { canReportIncidents, canViewIncidentQueue, requireSession } from "@/lib/api";
 import { getIncidentSlaState } from "@/lib/incident-sla";
 import { incidentLabel } from "@/lib/incident-ref";
+import { linkAlarmToIncident } from "@/lib/nms/alarm-incidents";
 import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 
@@ -36,6 +37,8 @@ const createSchema = z.object({
   description: z.string().trim().min(5).max(5000),
   category: z.enum(["CABLE_DAMAGE", "POWER_FAILURE", "EQUIPMENT_FAILURE", "SERVICE_OUTAGE", "ACCESS_ISSUE", "SAFETY", "OTHER"]),
   severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
+  /** Opened from a monitoring alarm's Open incident button: the alarm is linked to it (docs/p13 T3). */
+  alarmId: z.uuid().nullable().optional(),
 }).refine((value) => new Set(value.customerIds).size === value.customerIds.length, {
   message: "Affected customers must be unique.",
   path: ["customerIds"],
@@ -220,5 +223,6 @@ export async function POST(request: Request) {
   if (result.kind === "POP_NOT_FOUND") return NextResponse.json({ error: "Serving PoP not found in this organization." }, { status: 404 });
   if (result.kind === "POP_REGION_MISMATCH") return NextResponse.json({ error: "The serving PoP does not belong to the selected region." }, { status: 400 });
   if (result.kind === "CUSTOMERS_NOT_FOUND") return NextResponse.json({ error: "One or more affected customers are not active in this organization." }, { status: 404 });
+  if (input.alarmId) await linkAlarmToIncident(session.organizationId, input.alarmId, result.incident.id, session.id);
   return NextResponse.json(result.incident, { status: 201 });
 }

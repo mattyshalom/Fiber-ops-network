@@ -67,6 +67,9 @@ type Incident = {
   status: IncidentStatus;
   currentTeam: Team;
   resolutionNotes: string | null;
+  /** Opened automatically from a monitoring alarm, and when its alarms all cleared (docs/p13 T3). */
+  fromAlarm?: boolean;
+  alarmsClearedAt?: string | null;
   acknowledgedAt: string | null;
   resolvedAt: string | null;
   closedAt: string | null;
@@ -418,7 +421,7 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
               <span className={`incident-severity severity-${incident.severity.toLowerCase()}`}>{humanize(incident.severity)}</span>
               <strong>{incidentRef(incident)} · {incident.title}</strong>
               <span>{incidentPlace(incident)} · {incident.region?.name ?? "Region not set"}</span>
-              <small><span className={`incident-status status-${incident.status.toLowerCase()}`}>{humanize(incident.status)}</span> · {humanize(incident.currentTeam)} · {formatDate(incident.updatedAt)}{incident.sla?.overdue && <span className="incident-sla-badge">SLA overdue</span>}</small>
+              <small><span className={`incident-status status-${incident.status.toLowerCase()}`}>{humanize(incident.status)}</span> · {humanize(incident.currentTeam)} · {formatDate(incident.updatedAt)}{incident.sla?.overdue && <span className="incident-sla-badge">SLA overdue</span>}{incident.fromAlarm && <span className="incident-auto-badge" title="Opened automatically by network monitoring">Auto</span>}</small>
             </button>
           </li>)}
         </ul>}
@@ -430,6 +433,9 @@ export function IncidentsWorkspace({ assets, currentUserId, role, initialAssetId
             <div><span className="eyebrow">{selectedIncident.asset ? `${selectedIncident.asset.type} · ${selectedIncident.asset.code}` : selectedIncident.device ? `DEVICE · ${selectedIncident.device.name}` : "CUSTOMER"} · {humanize(selectedIncident.category)}</span><h2>{selectedIncident.title}</h2><p>{incidentPlace(selectedIncident)} · {selectedIncident.region?.name ?? "Region not set"}{selectedIncident.servingPop ? ` · ${selectedIncident.servingPop.code}` : ""}</p></div>
             <div className="incident-detail-badges"><span className={`incident-severity severity-${selectedIncident.severity.toLowerCase()}`}>{humanize(selectedIncident.severity)}</span><span className={`incident-status status-${selectedIncident.status.toLowerCase()}`}>{humanize(selectedIncident.status)}</span></div>
           </div>
+          {selectedIncident.fromAlarm && <p className="incident-notice" role="status">{selectedIncident.alarmsClearedAt
+            ? `Opened automatically by network monitoring. Its alarms cleared at ${formatDate(selectedIncident.alarmsClearedAt)}: confirm with the affected customers, then resolve it.`
+            : "Opened automatically by network monitoring; its alarm is still active. Customer messages started off for this incident."}</p>}
           <div className="incident-description"><span className="field-label">Incident description</span><p>{selectedIncident.description}</p></div>
           <div className="incident-routing-summary">
             <span><strong>Current owner</strong>{humanize(selectedIncident.currentTeam)}</span>

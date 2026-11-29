@@ -13,7 +13,7 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 (or 1a on a laptop) → 2 → 2a → 3, then the network records (6a to 6e) and monitoring (5, 6),
+**Suggested order:** 1 (or 1a on a laptop) → 2 → 2a → 2b → 3, then the network records (6a to 6e) and monitoring (5, 6),
 then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
 
 Nothing in sections 2a and 6a to 6f touches your routers or OLTs: they are records in the app.
@@ -210,6 +210,39 @@ role cannot be changed there.
 
 ### Check it worked
 - The top bar shows your organization's name and logo (and **SAMPLE DATA** while the sample is loaded).
+
+---
+
+## 2b. Two-step sign-in and sign-in history
+
+**Who:** everyone sets up their own; administrators require it and reset lost phones.
+
+After the password, FiberOps asks for a 6-digit code from an authenticator app on the phone
+(Google Authenticator, Microsoft Authenticator, Authy or similar), so a stolen password alone
+cannot sign in. It will be needed by anyone who approves or makes changes on network equipment.
+
+### Steps: your own account
+1. Press the **shield** button in the top bar → **Set up two-step sign-in**.
+2. In the authenticator app, add an account and scan the QR code (or type the setup key shown).
+3. Enter the 6-digit code the app shows → **Turn on**.
+4. **Save the 10 recovery codes** (print them or keep them in a password manager). Each signs you
+   in once if you lose your phone. They are not shown again; **New recovery codes** replaces them.
+
+### Steps: administrators
+1. **Staff management** → **Security**: tick **Require two-step sign-in for administrators and
+   NOC engineers**. Your own must be on first. Those without it are asked to set it up as soon as
+   they open FiberOps, and cannot continue until they do.
+2. A colleague lost their phone and their recovery codes: **Reset (lost phone)** next to their
+   name. They are signed out and set it up again on the new phone.
+3. An administrator lost both: on the server, `npm run reset-two-factor -- <e-mail>`
+   (in Docker: `docker compose run --rm app npm run reset-two-factor -- <e-mail>`).
+4. **Sign-in history** (same panel) lists the last 200 attempts with the device and address;
+   tick **Failed only** to see wrong passwords and codes. Everyone sees their own under the
+   shield button. Kept 180 days.
+
+### Check it worked
+- Sign out and in again: after the password, the code is asked.
+- The staff list shows **On** next to the people who set it up.
 
 ---
 
@@ -505,6 +538,22 @@ It runs on your server; no data leaves it.
 - **Send test** arrives in Telegram.
 - Unplug a test port or use a lab device: the alert arrives by the channels in your rule.
 - The server person can see what was planned and sent with `docker compose logs --tail 50 nms-notifier`.
+
+### Steps: incidents opened by alarms (optional)
+1. **Network monitoring** → **Alerts** → **Incidents** (administrators).
+2. Tick **Open incidents automatically from alarms**, choose the delay (default 5 minutes: a
+   short blip opens nothing) and which alarms: a device down, a PON fibre or power alarm, or a
+   port down that feeds recorded fibre or customers.
+3. What happens: the incident goes to the NOC with the affected customers attached (from the fibre
+   records, or the ONTs that dropped), and the alarms of the same device join it. Alarms during
+   maintenance, or behind a device already down, open nothing. **Customer messages start off**
+   for these incidents: turn them on in the incident if customers should be told.
+4. When the alarms clear, the incident says so. Confirm with the customers, then resolve it; it
+   never closes by itself.
+
+### Check it worked
+- **Incidents** tab lists the last incidents opened this way; in **Incidents & maintenance** they
+  carry an **Auto** tag.
 
 ---
 

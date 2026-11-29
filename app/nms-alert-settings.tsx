@@ -28,7 +28,7 @@ const TIME_ZONES = ["Africa/Lagos", "Africa/Accra", "Africa/Nairobi", "Africa/Jo
 const ROLE_LABEL: Record<string, string> = { ORG_ADMIN: "Admin", PLATFORM_ADMIN: "Admin", NOC_ENGINEER: "NOC", ENGINEER: "Engineer", NETWORK_PLANNER: "Planner", FIELD_SUPERVISOR: "Field supervisor", CUSTOMER_SUPPORT: "Support" };
 
 export function AlertsPanel({ canManage, onClose }: { canManage: boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<"mine" | "routing" | "channels">("mine");
+  const [tab, setTab] = useState<"mine" | "routing" | "channels" | "incidents">("mine");
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => { api<Status>("/api/nms/alerts/status").then(setStatus).catch(() => {}); }, []);
   return <section className="panel ops-panel nms-form nms-alerts-panel" aria-label="Alerts">
@@ -36,6 +36,7 @@ export function AlertsPanel({ canManage, onClose }: { canManage: boolean; onClos
       <div className="nms-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "mine"} className={`nms-chip ${tab === "mine" ? "active" : ""}`} onClick={() => setTab("mine")}>My alerts</button>
         {canManage && <button type="button" role="tab" aria-selected={tab === "routing"} className={`nms-chip ${tab === "routing" ? "active" : ""}`} onClick={() => setTab("routing")}>Who is told</button>}
+        <button type="button" role="tab" aria-selected={tab === "incidents"} className={`nms-chip ${tab === "incidents" ? "active" : ""}`} onClick={() => setTab("incidents")}>Incidents</button>
         <button type="button" role="tab" aria-selected={tab === "channels"} className={`nms-chip ${tab === "channels" ? "active" : ""}`} onClick={() => setTab("channels")}>Channels</button>
         <button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button>
       </div>
@@ -43,7 +44,54 @@ export function AlertsPanel({ canManage, onClose }: { canManage: boolean; onClos
     {tab === "mine" && <MyAlerts status={status} />}
     {tab === "routing" && canManage && <Routing status={status} />}
     {tab === "channels" && <Channels status={status} />}
+    {tab === "incidents" && <AutoIncidents canManage={canManage} />}
   </section>;
+}
+
+type AutoSettings = {
+  enabled: boolean; delayMinutes: number; types: string[]; incidentsModule: boolean;
+  recent: Array<{ id: string; title: string; status: string; severity: string; createdAt: string; alarmsClearedAt: string | null; _count: { customers: number; alarms: number } }>;
+};
+const AUTO_TYPES: Array<[string, string]> = [
+  ["DEVICE_DOWN", "A device stops answering"], ["PON_LOS", "Several ONTs on a PON port lose signal (fibre)"],
+  ["PON_POWER", "Several ONTs on a PON port lose power"], ["INTERFACE_DOWN", "A port that feeds recorded fibre or customers goes down"],
+];
+
+/** Automatic incidents from alarms (docs/p13-operations-platform-plan.md T3). */
+function AutoIncidents({ canManage }: { canManage: boolean }) {
+  const [data, setData] = useState<AutoSettings | null>(null);
+  const [draft, setDraft] = useState<{ enabled: boolean; delayMinutes: number; types: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const load = useCallback(async () => { const d = await api<AutoSettings>("/api/nms/alarm-incidents"); setData(d); setDraft({ enabled: d.enabled, delayMinutes: d.delayMinutes, types: d.types }); }, []);
+  useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : "Unable to load.")); }, [load]);
+  if (!data || !draft) return error ? <div className="form-error">{error}</div> : <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>;
+  const save = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError(""); setSaved(false);
+    try { await api("/api/nms/alarm-incidents", { method: "PUT", body: JSON.stringify(draft) }); setSaved(true); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to save."); }
+    finally { setBusy(false); }
+  };
+  const toggleType = (t: string) => setDraft({ ...draft, types: draft.types.includes(t) ? draft.types.filter((x) => x !== t) : [...draft.types, t] });
+  return <form className="nms-auto-incidents" onSubmit={(e) => void save(e)}>
+    <p className="nms-hint">When on, an alarm still open after the delay opens an incident for the NOC with the affected customers from your fibre records (or the ONTs that dropped) attached. Alarms of the same device join one incident. Suppressed alarms (maintenance, or an upstream device already down) never open one. <strong>Customer messages start off</strong> for these incidents; staff turn them on. When the alarms clear, the incident says so; staff confirm with customers and resolve it.</p>
+    {!data.incidentsModule && <p className="form-error">Incidents are not part of your organization&apos;s plan.</p>}
+    <label className="nms-check"><input type="checkbox" checked={draft.enabled} disabled={!canManage || busy || !data.incidentsModule} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} /> <strong>Open incidents automatically from alarms</strong></label>
+    <label><span className="field-label">Only alarms still open after (minutes)</span><input className="text-input" type="number" min={1} max={240} value={draft.delayMinutes} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, delayMinutes: Math.max(1, Math.min(240, Number(e.target.value) || 1)) })} /></label>
+    <fieldset className="nms-fieldset"><legend className="field-label">For these alarms</legend>
+      {AUTO_TYPES.map(([t, label]) => <label key={t} className="nms-check"><input type="checkbox" checked={draft.types.includes(t)} disabled={!canManage || busy} onChange={() => toggleType(t)} /> {label}</label>)}
+    </fieldset>
+    {canManage ? <button type="submit" className="primary-button" disabled={busy || !draft.types.length}>{busy ? "Saving…" : "Save"}</button> : <p className="nms-hint">Only administrators can change this.</p>}
+    {saved && <span className="nms-fibre-ok" role="status"><Check size={12} aria-hidden /> Saved.</span>}
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="nms-auto-recent"><span className="field-label">Last incidents opened this way</span>
+      {!data.recent.length ? <span className="nms-hint">None yet.</span> : <ul>{data.recent.map((i) => <li key={i.id}>
+        <strong>{i.title}</strong>
+        <span className="nms-hint">{new Date(i.createdAt).toLocaleString()} · {i.status.replaceAll("_", " ").toLowerCase()} · {i._count.customers} customer{i._count.customers === 1 ? "" : "s"} · {i._count.alarms} alarm{i._count.alarms === 1 ? "" : "s"}{i.alarmsClearedAt ? " · alarms cleared" : ""}</span>
+      </li>)}</ul>}
+    </div>
+  </form>;
 }
 
 function ChannelBadge({ on, label }: { on: boolean; label: string }) {

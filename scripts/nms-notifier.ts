@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { notifyMentions } from "@/lib/chat/notify-mentions";
 import { flags } from "@/lib/feature-flags";
+import { runAlarmIncidents } from "@/lib/nms/alarm-incidents";
 import { configuredSenders, channelStatus, deliverNotifications, planNotifications } from "@/lib/nms/notify";
 import { telegramConfig } from "@/lib/nms/telegram";
 import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
@@ -12,7 +13,8 @@ import { acquireWorkerLease } from "@/lib/worker-lease";
  * 5 s) it reads messages sent to the Telegram bot, plans who should be told
  * about alarms (and escalations and recoveries) and sends what is due by
  * e-mail, Telegram and WhatsApp; with team chat on, it also tells people about
- * @mentions and direct messages they have not seen for 2 minutes.
+ * @mentions and direct messages they have not seen for 2 minutes. Every 30 s it also opens
+ * incidents from alarms for organizations that turned that on (docs/p13 T3).
  *
  * Local:   npm run nms-notifier
  * Docker:  the nms-notifier Compose service.
@@ -48,6 +50,7 @@ async function main() {
   console.info(`[nms-notifier] Started: e-mail ${status.email.configured ? "on" : "not set up"}, Telegram ${status.telegram.configured ? "on" : "not set up"}, WhatsApp ${status.whatsapp.configured ? `on (${status.whatsapp.provider})` : "not set up"}.`);
   const senders = configuredSenders();
   const telegram = telegramConfig();
+  let incidentsAt = 0;
   while (!stopRequested) {
     try {
       if (telegram) await processTelegramUpdates(telegram).catch((error) => console.error("[nms-notifier] Telegram updates:", error instanceof Error ? error.message : error));
@@ -56,6 +59,11 @@ async function main() {
         const result = await deliverNotifications(senders);
         if (planned || result.sent || result.failed || result.retrying) {
           console.info(`[nms-notifier] planned ${planned}; sent ${result.sent}, retrying ${result.retrying}, failed ${result.failed}, waiting for set-up ${result.waiting}.`);
+        }
+        if (Date.now() - incidentsAt >= 30_000) {
+          incidentsAt = Date.now();
+          const r = await runAlarmIncidents().catch((error) => { console.error("[nms-notifier] Incidents from alarms:", error instanceof Error ? error.message : error); return null; });
+          if (r && (r.opened || r.joined || r.cleared || r.failed)) console.info(`[nms-notifier] incidents from alarms: opened ${r.opened}, joined ${r.joined}, cleared ${r.cleared}, failed ${r.failed}.`);
         }
       }
       if (flags.chat) {

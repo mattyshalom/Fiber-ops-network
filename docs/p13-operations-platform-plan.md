@@ -1,0 +1,196 @@
+# P13 — FiberOps 2.0: from network records to a full operations platform (plan)
+
+Status: **approved 2026-11-29; T1 and T3 built** (see §8). The rest is planned.
+
+This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
+already does, keeps only what is missing and worth building, and orders it so that nothing
+can touch a live router, OLT or customer before the safety controls exist.
+
+---
+
+## 1. Where FiberOps stands today
+
+FiberOps is already well past a dashboard: 93 database tables, more than 800 automated tests,
+and live use by one ISP. What exists, by area of the brief:
+
+| Brief section | Already in FiberOps | Status |
+|---|---|---|
+| 2. OLT / ONU | Huawei and VSOL read over SNMP: ONT list, serial, status, last down cause (LOS / dying gasp), Rx/Tx light, temperature, ONT history (30 days), PON alarm bursts, matching ONTs to customers (serial, description, ONU name, account number), "Refresh now". ZTE is recognised as an OLT but has no ONT reader. **No writes to any OLT.** | Partial |
+| 3. Subscribers | Customers on the map, subscriptions (PPPoE and static IP), plans, NAS list, FreeRADIUS on the app database, CoA disconnects, MikroTik REST for static-IP suspension, connection requests from sign-up to install, customer import. | Mostly done |
+| 4. Billing | Prepaid wallet ledger, monthly plans with VAT, one-off fees (installation), Paystack, renewals, automatic suspend / restore, reminders by Telegram / WhatsApp, day close, reports, dry-run mode. | Mostly done |
+| 5. Monitoring / NOC | SNMP + ping, interfaces and traffic, CPU / memory, uplinks, PPPoE session counts, alarms with rules, maintenance windows, alerts by Telegram / e-mail / WhatsApp, escalation, NOC wall, availability and ping reports, bandwidth analytics, optional Grafana. | Mostly done |
+| 6. Fibre GIS | Map with PoPs, closures, FDT / FAT, cables, strands, splicing by joint, splitters and ports, core routing, core map, ODF ↔ PON ports, service trace and loss budget, OTDR traces, KML import, network assistant. | Done (small gaps) |
+| 7. IPAM | Only a static IP field on the subscription. | **Missing** |
+| 8. Field work | Projects with stages, BOQ, punch items, closeout, closure inspections (photos), surveys, incidents assigned to field teams, installation requests. No single technician job list, no customer sign-off, no material use per job. | Partial |
+| 9. Tickets / incidents | Incidents with severity, SLA policies and forecasts, affected customers, customer communications, outage notices, reports; customer support tickets. **Alarms do not open incidents.** | Mostly done |
+| 10. Inventory | Stores, items, serial-tracked stock, movements, reservations, restock, opening stock. No purchase / warranty / supplier data, no low-stock alert, ONT serials not linked to the OLT's ONTs. | Partial |
+| 11. Customer portal | Balance, pay now, usage by month, sessions, plans, outages, tickets. No receipts download, contact update, relocation request or installation progress. | Mostly done |
+| 12. Config management | Nothing. | **Missing** |
+| 13. Security | Roles per module, organization isolation, platform boundary, encrypted stored credentials, login throttling, password policy, audit events, worker leases. **No MFA, no approval step for sensitive operations, no login history page.** | Partial |
+| 14. Reports / BI | Billing, KPI, incident, SLA, sales forecast, ROI, usage and availability reports; CSV exports. No Excel or PDF export, no single management summary. | Partial |
+| 15. Integration | Modules share one database and call each other directly; outbound webhooks exist. Several of the brief's eight links already work (payment → restore, ONT → customer, fault → affected customers). Missing: alarm → incident, ONU activation → inventory, ONU replacement flow. | Partial |
+
+**The one big gap is writing to network equipment.** Everything FiberOps does to devices
+today is read-only, except RADIUS disconnects and static-IP suspension, which go through
+billing's safeguards. ONU provisioning, configuration push and VLAN changes all need a
+safety layer that does not exist yet. That layer comes first.
+
+## 2. What is worth adding (and what is not)
+
+**Add (in the roadmap below):**
+1. A safety layer for device operations: preview of the exact commands, approval for
+   destructive ones, read-back verification, full audit, per-device write switch (off by default).
+2. Two-factor sign-in (TOTP authenticator app) for administrators and NOC, and a login history.
+3. ONU discovery: unregistered ONUs per OLT and PON port, alert on unknown ONUs, duplicate
+   serials across OLTs.
+4. OLT dashboard: totals, PON port use, weak-light list, chassis / cards / temperature.
+5. ONU provisioning on VSOL first (IFB's real OLT), then Huawei and ZTE adapters.
+6. Alarms that open incidents with the affected customers already attached.
+7. IPAM: prefixes, VLANs, pools, addresses, conflicts, utilisation; filled from MikroTik reads.
+8. Configuration backup and diff (read-only) for MikroTik and the OLT.
+9. Monitoring breadth: BGP / OSPF neighbours, Linux / Windows hosts, SNMP traps.
+10. Billing documents: invoices, receipts, statements as PDF; quarterly / annual plans; discounts.
+11. Technician jobs: one mobile job list across incidents and installs, photos, customer
+    sign-off, materials used (from van stock), ONU replacement flow.
+12. Inventory: supplier, purchase date, warranty, low-stock alerts; ONT serials linked to the OLT.
+13. Excel and PDF exports and one management summary page.
+
+**Not now (low value for IFB today, or already covered):**
+- ERP and asset depreciation accounting: use the accounting package; export to it.
+- Separate CRM: customers, tickets, communications and requests already live in FiberOps.
+- Vendor-specific monitoring for Cisco, Juniper, Cambium, Ubiquiti, Raisecom: the standard
+  MIBs already give reachability, interfaces, traffic and CPU; add vendor detail when a
+  customer network actually has that equipment.
+- NETCONF: none of IFB's devices need it.
+- Bulk configuration push, IPTV / VoIP service profiles, DHCP-only subscribers: after
+  provisioning has run safely for a while.
+- "AI NOC" and predictive maintenance: the P5 nightly predictions and the network assistant
+  cover this for now.
+
+## 3. Architecture additions
+
+Keep the current shape (one Next.js app, one PostgreSQL database, small background
+workers, organization-scoped records). Add four building blocks:
+
+1. **Device adapters (`lib/devices/`).** One interface, one adapter per vendor:
+   `read` (existing SNMP readers move behind it), `discover`, `provision`, `change`,
+   `reboot`, `backupConfig`. Each adapter declares what it supports, so the UI shows
+   "not supported on ZTE" instead of a dead button. Transport: SNMP (exists), SSH / Telnet
+   CLI (new, `ssh2` library), MikroTik REST (exists).
+2. **Device operations (`DeviceOperation` table and a worker).** Every write is a record:
+   requested by → preview (exact commands) → approved by (a second person for destructive
+   kinds) → run → output → read-back check → DONE / FAILED. The worker runs one operation
+   per device at a time, with a timeout, and never retries a write on its own. Nothing writes
+   to a device outside this path.
+3. **Events (`DomainEvent` outbox).** Modules write a row ("ont.discovered", "alarm.raised",
+   "ont.activated", "payment.received"); a worker hands each to the modules that act on it
+   and to outbound webhooks. This is how alarm → incident and activation → inventory are
+   wired without modules calling each other directly. Existing direct calls stay; new links
+   use events.
+4. **Credentials.** SSH / CLI credentials stored encrypted like SNMP communities (same key),
+   never shown again, per device. Write access uses a separate credential from read access
+   where the vendor allows it.
+
+## 4. Database changes (new tables; nothing removed)
+
+| Table | Purpose |
+|---|---|
+| `DeviceCredential` | Encrypted CLI / API credentials per device, read or write purpose. |
+| `DeviceOperation` | Each requested device change: kind, target, preview, approvals, output, verification, status. |
+| `OntDiscovery` | Unregistered ONUs seen: OLT, PON port, serial, vendor / model, first / last seen, dismissed. |
+| `OltProfile` | Line, service and VLAN profiles read from each OLT (choices for provisioning). |
+| `DomainEvent` | Outbox of events between modules. |
+| `UserTotp`, `LoginEvent` | Two-factor secrets (encrypted) and sign-in history. |
+| `IpPrefix`, `IpVlan`, `IpAddress` | IPAM: hierarchy by site / PoP, assignment history, links to subscriptions and devices. |
+| `DeviceConfigBackup` | Configuration snapshots with hash, for diff and history. |
+| `Invoice` (documents only) | Numbered invoices and receipts generated from the ledger; the ledger stays the money record. |
+| `WorkOrder` | Technician jobs linked to an incident, request or ONT replacement; photos, sign-off, materials. |
+
+Columns added: `NmsOnt.vendor`, `model`, `firmware`; `InventoryItem` supplier / warranty /
+reorder level; `BillingPlan` billing period (1, 3, 12 months) and discounts.
+
+## 5. Roadmap
+
+Each stage is shipped, tested and used before the next starts. **(live network)** marks
+stages that can change devices or reach customers; each needs your go-ahead before it is
+switched on, and starts on a test port or test device.
+
+| Stage | Contents | Touches the live network? | Size |
+|---|---|---|---|
+| **T1. Safety foundation** | Two-factor sign-in, login history, `DeviceOperation` model and approval screens, per-device write switch (off), device credentials store. | No | M |
+| **T2. ONU discovery** | Unregistered ONUs per OLT / PON port (VSOL first), discovery page, Telegram alert on unknown ONU, duplicate serial check, ONT vendor / model / firmware, registration history page. | Reads only (adds a CLI login to the OLT if SNMP lacks the table) | M |
+| **T3. Alarm → incident** | OLT, PoP, uplink or PON alarms open (or join) an incident with the affected customers from the fibre records; closes with the alarm, after confirmation. | No | S |
+| **T4. OLT dashboard** | Fleet totals, PON port use, weak light, offline ONUs, chassis / cards / temperature (ENTITY-MIB where supported), history. | Reads only | M |
+| **T5. VSOL ONU provisioning** (live network) | Read profiles; authorise / deauthorise; set name; line and service profile; VLAN service port; reboot; disable / enable. All through T1, previewed, approved, verified by reading back. Activation links the ONT to the customer and moves its serial out of stock. First on a spare PON port with a spare ONU. | **Yes** | L |
+| **T6. IPAM** | Prefixes, VLANs, pools, addresses; read MikroTik addresses, pools, DHCP leases, ARP; conflicts and utilisation; link static-IP subscriptions; CGNAT and ASN notes. | Reads only | M |
+| **T7. Configuration backup** | Nightly MikroTik export and VSOL running-config, history, diff, alert on change. Read-only. | Reads only | S |
+| **T8. Monitoring breadth** | BGP / OSPF neighbour state, Linux / Windows hosts (HOST-RESOURCES-MIB), SNMP trap receiver for instant ONU LOS / dying gasp. | Reads only (traps need the devices to send to the server) | M |
+| **T9. Billing documents and portal** | Invoices, receipts, statements as PDF; 3- and 12-month plans; discounts; equipment charges; portal: receipts, contact update, relocation and upgrade requests, installation progress. | Customer-facing (no device change) | M |
+| **T10. Technician jobs** | One mobile job list (incidents, installs, ONU replacements), photos, customer sign-off, materials from van stock, ONU replacement updating customer, OLT and inventory. | No (replacement uses T5 when the ONU is re-authorised) | M |
+| **T11. Inventory and reports** | Supplier, purchase, warranty, reorder level and low-stock alerts; Excel / PDF exports; management summary page. | No | S |
+| **T12. Huawei and ZTE provisioning** (live network) | Same operations as T5 through their adapters. Shown as **unverified** until tested on a real OLT. | **Yes** | L each |
+
+Recommended first steps: **T1 and T3** (no network risk, immediate value), then **T2**.
+
+## 6. OLT / ONU plan by vendor
+
+| | VSOL (IFB has one) | Huawei MA5600T / MA5800 | ZTE C300 / C320 / C600 |
+|---|---|---|---|
+| Read today | SNMP: ONT list, status, light, ONU name | SNMP: ONT list, status, light, description | Recognised only |
+| Discovery | SNMP auto-find table if the firmware has it; otherwise CLI `show onu auto-find` | SNMP `ont autofind` table; CLI `display ont autofind all` | CLI `show gpon onu uncfg`; SNMP where supported |
+| Provisioning | CLI over Telnet / SSH: `onu add`, profiles, `onu service-port` | CLI over SSH: `ont add ... ont-lineprofile-id ... ont-srvprofile-id`, `service-port` | CLI over SSH: `onu <n> type ... sn ...`, `service-port`, `pon-onu-mng` |
+| Reboot / reset | CLI | CLI `ont reset` | CLI `pon-onu-mng ... reboot` |
+| Test bed | IFB's OLT, spare PON port and a spare ONU | **Needed:** lab or partner OLT | **Needed:** lab or partner OLT |
+
+Rules for every adapter:
+- Commands are built from templates with validated values only (serial, port, ONU number,
+  profile names read from the OLT); no free-text commands.
+- Every write is followed by a read-back; "activated" is only shown when the OLT confirms it.
+- A failed or timed-out command is reported with the OLT's output and left for a person to
+  decide; nothing is retried automatically.
+- Destructive operations (deauthorise, factory reset, delete service port) need a second
+  person's approval and show the affected customer first.
+- Adapters for OLTs without a test bed are marked **unverified** in the app.
+
+## 7. What is needed from IFB before the live stages
+
+- **T2 / T5:** the VSOL OLT's exact model and firmware version; a CLI account (read-only
+  first, a write account later); a spare PON port and a spare ONU for testing.
+- **T8:** permission to point the routers' and OLT's SNMP traps at the FiberOps server.
+- **T12:** access to a Huawei and a ZTE OLT in a lab or a partner network.
+- A decision on which roles may approve destructive OLT operations (suggested: ORG_ADMIN only).
+
+## 8. Built
+
+### T1. Safety foundation (2026-11-29)
+- **Two-step sign-in** (`lib/totp.ts`, RFC 6238, no outside service; `lib/two-factor.ts`): set up
+  with a QR code, 10 one-time recovery codes (hashed), each code accepted once, secret encrypted
+  like device credentials. Sign-in becomes password → short-lived signed "code needed" cookie →
+  `POST /api/auth/login/code` → session. Five wrong codes lock the code step for 15 minutes.
+- **Required for administrators and NOC** per organization (Staff management → Security); a
+  blocking set-up dialog for those without it. Administrators reset colleagues' (signs them
+  out); administrators' own on the server: `npm run reset-two-factor -- <e-mail>`.
+- **Sign-in history** (`LoginEvent`): every attempt on a known account with outcome, method,
+  address (Cloudflare's `cf-connecting-ip` first) and device; own list under the shield button,
+  organization list for administrators; 180 days.
+- **Device operations** (`lib/device-operations.ts`, `DeviceOperation`): the only path for future
+  writes to equipment. Per-device switch (`NmsDevice.writeEnabled`, off; administrators with
+  two-step sign-in); requests need an NMS operator with two-step sign-in and line-safe commands;
+  destructive ones need a second administrator within 24 hours; one running per device (database
+  rule); DONE only when read back; time-outs fail and nothing is retried; everything audited.
+  **No adapter uses it yet** and there is no screen for it: both arrive with T5.
+- API: `GET/POST /api/account/two-factor`, `GET /api/account/sign-ins`, `GET /api/admin/sign-ins`,
+  `DELETE /api/admin/users/:id/two-factor`, `GET/PUT /api/organization/security`.
+- Tests: `lib/totp.test.ts` (RFC vectors, drift, replay), `tests/integration/security-t1.test.ts`.
+
+### T3. Alarm → incident (2026-11-29)
+- `lib/nms/alarm-incidents.ts`: the incident draft (moved from the alarm impact route, unchanged)
+  and `runAlarmIncidents`, run by the notifier every 30 s for organizations that turned it on
+  (**Alerts → Incidents**; off by default). Rules: delay (default 5 min), chosen types, never
+  suppressed alarms, port-down only when it feeds recorded fibre or customers, same-device alarms
+  join one incident (severity raised, customers added), team NOC, **customer messages off**.
+- `NmsAlarm.incidentId` links an alarm to its incident (also when opened by hand from the alarm);
+  `Incident.fromAlarm`, `Incident.alarmsClearedAt` (set when all its alarms clear, unset if one
+  returns; staff resolve). The alarm view shows the linked incident instead of a second button.
+- Migration `20261201090000_t1_security_alarm_incidents`. Tests:
+  `tests/integration/alarm-incidents.test.ts` (including: no outage notice goes out for them).

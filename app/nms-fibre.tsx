@@ -22,7 +22,7 @@ export type Impact = {
 type Candidate = { id: string; strand: string; cableName: string; farEnd: string | null; linkedTo: string | null; linkedInterfaceId: string | null };
 type PortFibre = { site: { id: string; code: string; name: string; type: string } | null; canLink: boolean; link: Link | null; links?: Link[]; impact: Impact; candidates: Candidate[] | null };
 type Draft = { assetId: string | null; deviceId?: string | null; servingPopId: string | null; regionId: string | null; title: string; description: string; category: string; severity: string; customerIds: string[] };
-type AlarmImpactData = { scope: "PORT" | "DEVICE"; impact: Impact; incident: { canOpen: boolean; reason: string | null; regions: Array<{ id: string; name: string }>; draft: Draft } };
+type AlarmImpactData = { scope: "PORT" | "DEVICE" | "PON"; impact: Impact; incident: { canOpen: boolean; reason: string | null; linked: { id: string; title: string; status: string; fromAlarm: boolean } | null; regions: Array<{ id: string; name: string }>; draft: Draft } };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { credentials: "include", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -121,7 +121,7 @@ export function PortFibre({ interfaceId, onChanged }: { interfaceId: string; onC
 }
 
 /** Inside a port-down or device-down alarm: who is behind it, and open an incident. */
-export function AlarmImpact({ alarmId, canNote }: { alarmId: string; canNote: boolean }) {
+export function AlarmImpact({ alarmId }: { alarmId: string; canNote?: boolean }) {
   const [data, setData] = useState<AlarmImpactData | null>(null);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
@@ -138,10 +138,9 @@ export function AlarmImpact({ alarmId, canNote }: { alarmId: string; canNote: bo
     if (data?.incident.regions.length && !draft.regionId) { setError("Choose the region."); return; }
     setBusy(true); setError("");
     try {
-      const incident = await api<{ id: string; title: string }>("/api/incidents", { method: "POST", body: JSON.stringify(draft) });
+      // The alarm is linked to the incident and noted on its timeline by the server (docs/p13 T3).
+      const incident = await api<{ id: string; title: string }>("/api/incidents", { method: "POST", body: JSON.stringify({ ...draft, alarmId }) });
       setOpened(incident.title); setOpening(false);
-      // Leave a trace on the alarm for the NOC (needs monitoring rights; the incident stands either way).
-      if (canNote) await api(`/api/nms/alarms/${alarmId}/actions`, { method: "POST", body: JSON.stringify({ action: "note", note: `Incident opened: ${incident.title}` }) }).catch(() => undefined);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to open the incident."); }
     finally { setBusy(false); }
   };
@@ -158,6 +157,7 @@ export function AlarmImpact({ alarmId, canNote }: { alarmId: string; canNote: bo
         <ImpactSummary impact={impact} compact />
       </>}
     {opened && <p className="nms-fibre-ok" role="status"><CheckCircle2 size={12} aria-hidden /> Incident opened: {opened}. It is in Incidents &amp; maintenance with the affected customers attached.</p>}
+    {incident.linked && !opened && <p className="nms-fibre-ok" role="status"><CheckCircle2 size={12} aria-hidden /> {incident.linked.fromAlarm ? "Incident opened automatically" : "Incident opened from this alarm"}: {incident.linked.title} ({incident.linked.status.replaceAll("_", " ").toLowerCase()}). See Incidents &amp; maintenance.</p>}
     {!opened && !opening && (incident.canOpen
       ? <button type="button" className="soft-button" onClick={() => setOpening(true)}><Siren size={13} aria-hidden /> Open incident{incident.draft.customerIds.length ? ` with ${plural(incident.draft.customerIds.length, "customer")}` : ""}</button>
       : incident.reason && <p className="nms-meter-caption nms-ifview-wrap">{incident.reason}</p>)}

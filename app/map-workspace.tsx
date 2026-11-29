@@ -21,6 +21,7 @@ import { IncidentsWorkspace } from "@/app/incidents-workspace";
 import { IncidentReportsWorkspace } from "@/app/incident-reports";
 import { DepartmentPortalWorkspace } from "@/app/department-portal";
 import { AccountPasswordDialog, PasswordSetByAdminBanner } from "@/app/account-password";
+import { AccountSecurityDialog } from "@/app/account-security";
 import { StaffManagementWorkspace } from "@/app/staff-management";
 import { IncidentSlaWorkspace } from "@/app/incident-sla-workspace";
 import { OperationsOverview } from "@/app/operations-overview";
@@ -164,7 +165,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, organization = { name: "", sampleData: false }, platformOperator = false, passwordSetByAdmin = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; organization?: { name: string; sampleData: boolean; logoUrl?: string | null }; platformOperator?: boolean; passwordSetByAdmin?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
+export function MapWorkspace({ user, organization = { name: "", sampleData: false }, platformOperator = false, passwordSetByAdmin = false, twoFactorSetupRequired = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; organization?: { name: string; sampleData: boolean; logoUrl?: string | null }; platformOperator?: boolean; passwordSetByAdmin?: boolean; twoFactorSetupRequired?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -174,6 +175,8 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [movingCustomerId, setMovingCustomerId] = useState("");
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  // Opens by itself, and cannot be closed, when the organization requires two-step sign-in for this role (T1).
+  const [securityOpen, setSecurityOpen] = useState(twoFactorSetupRequired);
   // Each role lands on its own home (docs/p11-modules.md §8).
   const [workspace, setWorkspace] = useState<Workspace>(() => roleHome(user.role, modules));
   // Modules switched on for this organization (docs/p11-modules.md): menus and screens follow them.
@@ -616,11 +619,13 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           <span className="user-avatar">{initials(user.name)}</span>
           <div className="user-info"><strong>{user.name}</strong><span>{user.role.replaceAll("_", " ")}</span></div>
           <button className="icon-button" aria-label="Change password" title="Change password" onClick={() => setPasswordDialogOpen(true)}><KeyRound size={17} /></button>
+          <button className="icon-button" aria-label="Security: two-step sign-in and recent sign-ins" title="Security: two-step sign-in and recent sign-ins" onClick={() => setSecurityOpen(true)}><ShieldCheck size={17} /></button>
           <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17} /></button>
         </div>
       </header>
       {passwordSetByAdmin && <PasswordSetByAdminBanner onChange={() => setPasswordDialogOpen(true)} />}
       <AccountPasswordDialog open={passwordDialogOpen} onClose={() => setPasswordDialogOpen(false)} />
+      <AccountSecurityDialog open={securityOpen} required={twoFactorSetupRequired} onClose={() => { setSecurityOpen(false); if (twoFactorSetupRequired) window.location.reload(); }} />
       <div className="workspace-layout">
         {sidebarOpen && <aside className="sidebar">
           <div className="sidebar-section-label">WORKSPACE</div>

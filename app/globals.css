@@ -3312,3 +3312,38 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .assistant-preview { margin: 2px 0 0; padding-left: 18px; font-size: 11px; color: var(--text-soft); }
 .assistant-item-actions { display: flex; align-items: center; gap: 8px; }
 .assistant-foot { margin: 0; }
+
+/* Security: two-step sign-in and sign-in history (docs/p13 T1) */
+.account-security { width: min(460px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
+.status-pill { display: inline-flex; width: fit-content; align-items: center; padding: 3px 7px; border-radius: 20px; color: var(--status-neutral-text); background: var(--status-neutral-bg); font-size: 8px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; }
+.status-pill.good { color: var(--status-success-text); background: var(--status-success-bg); }
+.status-pill.bad { color: var(--status-danger-text); background: var(--status-danger-bg); }
+.security-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.security-status .table-secondary { margin-top: 0; }
+.security-setup { display: grid; gap: 8px; }
+.security-qr { justify-self: center; width: 180px; height: 180px; padding: 6px; border-radius: 6px; background: #fff; }
+.security-key { padding: 2px 4px; border-radius: 4px; background: var(--status-neutral-bg); font-size: 10px; letter-spacing: .5px; word-break: break-all; }
+.security-actions { justify-content: flex-start; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 0; padding-left: 20px; font-size: 11px; }
+.security-history { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--edge-soft); }
+.security-history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 9px; }
+.security-history li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 5px 7px; border-radius: 5px; background: var(--status-neutral-bg); }
+.security-history li.bad { color: var(--status-danger-text); background: var(--status-danger-bg); }
+.security-history li.muted { opacity: .7; }
+.security-history li .table-secondary { margin-top: 0; }
+.soft-button.danger, .primary-button.danger { color: var(--status-danger-text); }
+.primary-button.danger { color: #fff; background: #a33a3a; border-color: #a33a3a; }
+.security-table { width: 100%; border-collapse: collapse; font-size: 9px; }
+.security-table th, .security-table td { padding: 5px 6px; border-bottom: 1px solid var(--edge-soft); text-align: left; vertical-align: top; }
+.security-table tr.bad td { color: var(--status-danger-text); }
+.security-scroll { max-height: 360px; overflow: auto; }
+.security-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Automatic incidents from alarms (docs/p13 T3) */
+.nms-auto-incidents { display: grid; gap: 10px; }
+.nms-auto-incidents > label:not(.nms-check) { display: grid; gap: 4px; max-width: 260px; }
+.nms-auto-recent { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--edge-soft); }
+.nms-auto-recent ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 9px; }
+.nms-auto-recent li { display: grid; gap: 2px; }
+.nms-auto-recent .nms-hint { margin: 0; }
+.incident-auto-badge { display: inline-flex; margin-left: 6px; padding: 2px 5px; border-radius: 10px; color: var(--status-neutral-text); background: var(--status-neutral-bg); font-size: 7px; font-weight: 700; text-transform: uppercase; }
