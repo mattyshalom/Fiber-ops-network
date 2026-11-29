@@ -58,6 +58,24 @@ describe("bandwidth across ports", () => {
     expect((await patchInterface(request("/x", { method: "PATCH", body: { countsInTotal: false } }), params({ id: ids.transit })))!.status).toBe(404);
   });
 
+  it("shows one chosen port as the traffic on the dashboard, without changing what counts", async () => {
+    await signInAs(a.users.CUSTOMER_SUPPORT);
+    type Picked = Result & { selected: { id: string; name: string } | null };
+    const lan = await readJson<Picked>(await bandwidth(request(`/api/nms/bandwidth?hours=24&port=${ids.lan}`)));
+    expect(lan.status).toBe(200);
+    expect(lan.body.selected).toMatchObject({ id: ids.lan, name: "ether2" });
+    expect(lan.body.total.ports).toBe(1);
+    expect(lan.body.total.points.every((p) => p.inBps === 200e6 && p.outBps === 50e6)).toBe(true);
+    // The ports' own setting is reported as it is (the transit port still counts).
+    expect(lan.body.ports.map((p) => [p.name, p.countsInTotal])).toEqual([["sfp-sfpplus1", true], ["ether2", false]]);
+    expect((await readJson<Picked>(await bandwidth(request("/api/nms/bandwidth?hours=24")))).body.selected).toBeNull();
+    // A port without traffic history, or another organization's, is refused.
+    const unmonitored = await prisma.nmsInterface.findFirstOrThrow({ where: { deviceId: ids.device, name: "ether3" } });
+    expect((await bandwidth(request(`/api/nms/bandwidth?hours=24&port=${unmonitored.id}`)))!.status).toBe(404);
+    await signInAs(b.users.ORG_ADMIN);
+    expect((await bandwidth(request(`/api/nms/bandwidth?hours=24&port=${ids.lan}`)))!.status).toBe(404);
+  });
+
   it("uses hourly summaries for 7 days, exports CSV, and keeps organizations apart", async () => {
     await signInAs(a.users.NOC_ENGINEER);
     const week = await readJson<Result>(await bandwidth(request("/api/nms/bandwidth?hours=168")));

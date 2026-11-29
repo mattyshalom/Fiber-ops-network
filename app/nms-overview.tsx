@@ -16,7 +16,13 @@ import { ArcMeter } from "@/app/nms-dashboard";
 
 type StateKey = "UP" | "DEGRADED" | "DOWN" | "UNKNOWN";
 type BusyPort = { id: string; deviceId: string; deviceName: string; name: string; alias: string | null; speedMbps: number; inBps: number | null; outBps: number | null; monitored: boolean; utilization: number };
-type Bandwidth = { limitPct: number; total: { ports: number; points: Array<{ t: string; inBps: number; outBps: number; ports: number }>; peakInBps: number | null; peakOutBps: number | null } };
+type PickPort = { id: string; deviceName: string; name: string; alias: string | null; countsInTotal: boolean };
+type Bandwidth = {
+  limitPct: number; ports: PickPort[];
+  selected: { id: string; deviceName: string; name: string } | null;
+  total: { ports: number; points: Array<{ t: string; inBps: number; outBps: number; ports: number }>; peakInBps: number | null; peakOutBps: number | null };
+};
+const PICK_KEY = "fiberops.nms.trafficPort";
 type Availability = { targetPct: number; overall: { availabilityPct: number | null; outages: number } };
 
 const STATE_TILES: Array<{ key: StateKey; label: string; tone: string; Icon: LucideIcon }> = [
@@ -31,9 +37,11 @@ const REFRESH_MS = 60_000;
 function useThrottledFetch<T>(url: string, trigger: unknown) {
   const [data, setData] = useState<T | null>(null);
   const last = useRef(0);
+  const lastUrl = useRef(url);
   useEffect(() => {
-    if (Date.now() - last.current < REFRESH_MS && data) return;
-    last.current = Date.now();
+    // A different address (another port picked) loads at once.
+    if (Date.now() - last.current < REFRESH_MS && data && lastUrl.current === url) return;
+    last.current = Date.now(); lastUrl.current = url;
     let cancelled = false;
     fetch(url, { credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (!cancelled && d) setData(d as T); }).catch(() => {});
     return () => { cancelled = true; };
@@ -53,7 +61,18 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
   alarms: ActiveAlarms | null; busiest: BusyPort[]; refreshKey: unknown;
   onOpenPort: (deviceId: string, interfaceId: string | null) => void; onShowBandwidth: () => void; onShowAvailability: () => void;
 }) {
-  const bandwidth = useThrottledFetch<Bandwidth>("/api/nms/bandwidth?hours=24", refreshKey);
+  // Which traffic the card shows: the counted ports added up (""), or one port; remembered in this browser.
+  const [pick, setPick] = useState("");
+  useEffect(() => { try { setPick(localStorage.getItem(PICK_KEY) ?? ""); } catch { /* no storage */ } }, []);
+  const choose = (id: string) => { setPick(id); try { if (id) localStorage.setItem(PICK_KEY, id); else localStorage.removeItem(PICK_KEY); } catch { /* no storage */ } };
+  const loaded = useThrottledFetch<Bandwidth & { error?: string }>(`/api/nms/bandwidth?hours=24${pick ? `&port=${pick}` : ""}`, refreshKey);
+  // A remembered port that is no longer monitored falls back to the total.
+  useEffect(() => { if (pick && loaded?.ports && !loaded.ports.some((p) => p.id === pick)) choose(""); }, [pick, loaded]);
+  const bandwidth = loaded?.total ? loaded : null;
+  const picked = bandwidth?.selected ?? null;
+  const counted = bandwidth?.ports.filter((p) => p.countsInTotal).length ?? 0;
+  const byDevice = new Map<string, PickPort[]>();
+  for (const p of [...(bandwidth?.ports ?? [])].sort((a, b) => a.deviceName.localeCompare(b.deviceName) || a.name.localeCompare(b.name, undefined, { numeric: true }))) byDevice.set(p.deviceName, [...(byDevice.get(p.deviceName) ?? []), p]);
   const month = new Date().toISOString().slice(0, 7);
   const availability = useThrottledFetch<Availability>(`/api/nms/reports/availability?period=${month}`, refreshKey);
   const limit = bandwidth?.limitPct ?? 85;
@@ -114,10 +133,17 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
 
     <div className="nms-ov-row">
       <section className="nms-widget nms-ov-traffic">
-        <div className="nms-ov-head"><h3>Network traffic · last 24 h</h3><button type="button" className="text-action" onClick={onShowBandwidth}>Bandwidth details</button></div>
+        <div className="nms-ov-head"><h3>{picked ? `${picked.name} · ${picked.deviceName}` : "Network traffic"} · last 24 h</h3>
+          <span className="nms-ov-pick">
+            {bandwidth && bandwidth.ports.length > 0 && <select className="select-input" aria-label="Traffic to show" value={pick} onChange={(e) => choose(e.target.value)}>
+              <option value="">Network total ({counted} counted port{counted === 1 ? "" : "s"})</option>
+              {[...byDevice.entries()].map(([device, list]) => <optgroup key={device} label={device}>{list.map((p) => <option key={p.id} value={p.id}>{p.name}{p.alias && p.alias !== p.name ? ` · ${p.alias}` : ""}{p.countsInTotal ? " (counted)" : ""}</option>)}</optgroup>)}
+            </select>}
+            <button type="button" className="text-action" onClick={onShowBandwidth}>Bandwidth details</button>
+          </span></div>
         {!bandwidth ? <p className="nms-sub">Adding up traffic…</p>
-          : bandwidth.total.ports === 0 ? <p className="nms-hint">Mark your upstream and transit ports as <strong>Counts in total</strong> (Bandwidth details) to see the network&apos;s traffic here.</p>
-          : !bandwidth.total.points.length ? <p className="nms-hint">No traffic recorded on the counted ports yet.</p>
+          : bandwidth.total.ports === 0 ? <p className="nms-hint">Pick a port above to see its traffic, or mark your upstream and transit ports as <strong>Counts in total</strong> (Bandwidth details) to see the whole network&apos;s traffic here.</p>
+          : !bandwidth.total.points.length ? <p className="nms-hint">{picked ? "No traffic recorded on this port in the last 24 hours." : "No traffic recorded on the counted ports yet."}</p>
           : <TotalChart points={bandwidth.total.points} />}
       </section>
       <div className="nms-ov-side">
@@ -125,7 +151,7 @@ export function NetworkOverview({ summary, deviceCount, loading, stateFilter, on
           <h3>Traffic now</h3>
           <p className="nms-ov-rate"><span>In</span><strong>{formatRate(latest?.inBps ?? null)}</strong></p>
           <p className="nms-ov-rate"><span>Out</span><strong>{formatRate(latest?.outBps ?? null)}</strong></p>
-          <small className="nms-sub">{bandwidth?.total.ports ? `over ${bandwidth.total.ports} counted port${bandwidth.total.ports === 1 ? "" : "s"}` : "no ports counted yet"}</small>
+          <small className="nms-sub">{picked ? `on ${picked.name}` : bandwidth?.total.ports ? `over ${bandwidth.total.ports} counted port${bandwidth.total.ports === 1 ? "" : "s"}` : "no ports counted yet"}</small>
         </section>
         <section className="nms-widget nms-ov-now">
           <h3>Peak today</h3>
