@@ -13,7 +13,7 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 → 2 → 2a → 3, then the network records (6a to 6e) and monitoring (5, 6),
+**Suggested order:** 1 (or 1a on a laptop) → 2 → 2a → 3, then the network records (6a to 6e) and monitoring (5, 6),
 then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
 
 Nothing in sections 2a and 6a to 6f touches your routers or OLTs: they are records in the app.
@@ -57,6 +57,103 @@ billing going live (16) and messages to customers (18, 19).
 - `scripts/deploy.sh --status` shows the containers running and the health check passing.
 - You can sign in at your HTTPS address. If sign-in does nothing, the site is being served over plain HTTP.
 - `npm run platform-admin` lists the platform organization and its operators.
+
+---
+
+## 1a. Hosting on a stationed laptop (Ubuntu) with Cloudflare Tunnel
+
+**Who:** whoever runs the server, with someone who can sign in to the domain's DNS.
+
+Use this to run FiberOps on a laptop in the office until it moves to a proper server. A
+Cloudflare Tunnel gives it an HTTPS address without opening any port on your router and
+without a fixed public IP. The laptop polls your routers and OLTs, so it must sit on a network
+that reaches their management addresses.
+
+### Before you start
+- A laptop with at least 8 GB of memory and an SSD with 60 GB free, a wired Ethernet port and a
+  UPS. A laptop that switches off in a power cut stops monitoring and alarms.
+- Ubuntu 24.04 LTS (desktop or server).
+- A domain whose DNS is managed by Cloudflare (the free plan is enough). If the domain is
+  elsewhere, add it to Cloudflare and change its nameservers at the registrar first; Cloudflare
+  shows the domain as **Active** when that is done.
+- A USB stick to carry `.env` and the database export. Never send either through chat,
+  e-mail or a cloud folder: they hold customer records, staff accounts and device credentials.
+
+### Steps: prepare the laptop
+1. Install Ubuntu 24.04. Full-disk encryption is offered during the install: it protects the
+   data if the laptop is stolen, but someone must type the passphrase after every restart.
+   Choose it if someone is always on site.
+2. Keep it running with the lid closed. In `/etc/systemd/logind.conf` set
+   `HandleLidSwitch=ignore` and `HandleLidSwitchExternalPower=ignore`, then run:
+   `sudo systemctl restart systemd-logind` and
+   `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`.
+3. In the laptop's BIOS, turn on "power on after AC loss" if it has it.
+4. Give it a fixed address: a DHCP reservation for its Ethernet port on your router.
+5. Update it and install the tools:
+   `sudo apt update && sudo apt upgrade -y && sudo apt install -y git curl unattended-upgrades`.
+6. Install Docker: `curl -fsSL https://get.docker.com | sudo sh`, then
+   `sudo usermod -aG docker $USER`, sign out and back in, and check with `docker compose version`.
+7. Turn on the firewall: `sudo ufw allow OpenSSH && sudo ufw enable`. No other inbound port is
+   needed. The app and database listen on 127.0.0.1 only, and the tunnel connects outwards.
+8. Check that it reaches the network: `ping <OLT management address>` and
+   `ping <core router address>` (the addresses in **Network monitoring**). If they do not answer, monitoring will show everything down. Fix the cabling or
+   routes first.
+
+### Steps: move the app and its data
+1. On the laptop: `git clone <repository address> fiberops && cd fiberops`.
+2. Make `.env`: `cp .env.example .env`, then fill it in (`nano .env`):
+   - `SESSION_SECRET`: **exactly the same value as on the old machine.** Stored SNMP
+     credentials and payment keys are encrypted with it, so a new value makes them unreadable.
+     Copy `WEBHOOK_SECRET_KEY` too if the old `.env` has one.
+   - `POSTGRES_PASSWORD`: a new long value (`openssl rand -base64 32`).
+   - `APP_URL`: the address you will use below, for example `https://ops.example.com`.
+   - `NMS_ENABLED`, `CHAT_ENABLED`, `KPI_ENABLED`, `BILLING_ENABLED`: `"true"` for the parts in use.
+   - The Telegram, e-mail and WhatsApp settings from the old `.env`.
+   - `P5_TIME_ZONE="Africa/Lagos"`, `SEED_DEMO_DATA="false"`, and leave the `BOOTSTRAP_*` lines empty:
+     the accounts come with the data.
+3. On the old machine, stop the app and its workers, then export the database:
+   `bash scripts/move-export.sh tn-fiberops-database-1 <folder>`. It writes
+   `fiberops-move-<date>.dump`, checks it can be read back, and prints a SHA-256 and the
+   record counts. Copy the file to the laptop on the USB stick.
+4. On the laptop, check the copy: `sha256sum fiberops-move-<date>.dump` must match.
+5. Load it: `bash scripts/move-restore.sh fiberops-move-<date>.dump`. It starts only the
+   database, refuses to overwrite one that already holds data (unless `--replace`, which
+   saves it first), restores the export, applies newer migrations and prints the same counts.
+   They must match the export's.
+6. Start everything: `scripts/deploy.sh`. It backs up, builds, starts the app and workers and
+   waits for the health check. RADIUS and the billing worker stay off: they are only started
+   with the billing profile, during the billing go-live steps (12 to 20).
+7. From this point the laptop is the only copy in use. Leave the app and workers on the old
+   machine stopped: two notifiers on the same Telegram bot compete for messages and send every
+   alarm twice.
+
+### Steps: Cloudflare Tunnel (the HTTPS address)
+1. In the Cloudflare dashboard, open **Zero Trust** → **Networks** → **Tunnels** →
+   **Create a tunnel** → **Cloudflared**, and name it, for example `fiberops-laptop`.
+2. Choose **Debian**/**Ubuntu** and run the install command it shows on the laptop. The command
+   holds the tunnel's token: do not paste it anywhere else. It installs `cloudflared` as a
+   service that starts at boot.
+3. Add a **public hostname**: subdomain `ops`, your domain, type **HTTP**, URL
+   `localhost:3000`. Save.
+4. Open `https://ops.<your domain>` and sign in. The `APP_URL` in `.env` must be this address;
+   if you changed it, run `scripts/deploy.sh` again.
+
+### Steps: backups off the laptop
+1. The `backup` service writes a database backup every night to `BACKUP_DIR`
+   (default `./backups`) and keeps 14.
+2. A backup on the same laptop dies with it. At least weekly, copy the newest file to the USB
+   stick or another machine, or set `BACKUP_COPY_COMMAND` (see `docs/operations.md`).
+3. Once a month, check that a backup restores:
+   `docker compose exec backup sh /opt/fiberops/db-backup.sh verify`.
+
+### Check it worked
+- `scripts/deploy.sh --status` shows the containers running and the health check passing.
+- `systemctl status cloudflared` shows **active (running)**, and the tunnel is **Healthy** in
+  the Cloudflare dashboard.
+- **Network monitoring** shows the core router and the OLT **up** within a few minutes, and the
+  ONT list fills in after a **Refresh now**.
+- A test alarm reaches Telegram once, not twice.
+- After a restart of the laptop (unplug and replug the power), the app comes back on its own.
 
 ---
 
