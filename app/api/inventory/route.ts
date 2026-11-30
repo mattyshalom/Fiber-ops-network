@@ -60,6 +60,8 @@ const updateLocationSchema = z.object({
   type: z.nativeEnum(InventoryLocationType).optional(),
   popAssetId: z.uuid().nullable().optional(),
   isActive: z.boolean().optional(),
+  /** A field store (van, bag) held by a technician: their job materials come from it (T10). */
+  assignedUserId: z.uuid().nullable().optional(),
 });
 const referenceFields = {
   incidentId: z.uuid().nullable().optional(),
@@ -220,7 +222,7 @@ export async function GET() {
     }),
     prisma.inventoryLocation.findMany({
       where: { organizationId: session.organizationId },
-      include: { popAsset: { select: { id: true, code: true, name: true } } },
+      include: { popAsset: { select: { id: true, code: true, name: true } }, assignedUser: { select: { id: true, displayName: true } } },
       orderBy: [{ isActive: "desc" }, { name: "asc" }],
     }),
     prisma.inventoryMovement.findMany({
@@ -298,6 +300,8 @@ export async function GET() {
     incidents,
     surveys,
     pops,
+    // Who can hold a van or bag (T10).
+    holders: canManageInventory(session.role) ? await prisma.user.findMany({ where: { organizationId: session.organizationId, isActive: true, role: { in: ["ENGINEER", "FIELD_SUPERVISOR", "NOC_ENGINEER"] } }, select: { id: true, displayName: true }, orderBy: { displayName: "asc" } }) : [],
   });
 }
 
@@ -427,7 +431,9 @@ export async function POST(request: Request) {
         if (popAssetId && popAssetId !== location.popAssetId && !(await tx.asset.findFirst({ where: { id: popAssetId, organizationId: session.organizationId, type: "POP" }, select: { id: true } }))) {
           return { kind: "POP_NOT_FOUND" as const };
         }
-        const next = { code: input.code ?? location.code, name: input.name ?? location.name, type, popAssetId, isActive: input.isActive ?? location.isActive };
+        const assignedUserId = type === InventoryLocationType.FIELD_STORE ? (input.assignedUserId === undefined ? location.assignedUserId : input.assignedUserId) : null;
+        if (assignedUserId && assignedUserId !== location.assignedUserId && !(await tx.user.findFirst({ where: { id: assignedUserId, organizationId: session.organizationId, isActive: true }, select: { id: true } }))) return { kind: "LOCATION_NOT_FOUND" as const };
+        const next = { code: input.code ?? location.code, name: input.name ?? location.name, type, popAssetId, isActive: input.isActive ?? location.isActive, assignedUserId };
         if (next.code !== location.code && await tx.inventoryLocation.findFirst({ where: { organizationId: session.organizationId, code: next.code, id: { not: location.id } }, select: { id: true } })) {
           return { kind: "CODE_TAKEN" as const };
         }
@@ -440,7 +446,7 @@ export async function POST(request: Request) {
           if (held || openReservations) return { kind: "LOCATION_ARCHIVE_BLOCKED" as const };
         }
         const changes: Record<string, { from: string | boolean | null; to: string | boolean | null }> = {};
-        for (const key of ["code", "name", "type", "popAssetId", "isActive"] as const) {
+        for (const key of ["code", "name", "type", "popAssetId", "isActive", "assignedUserId"] as const) {
           if (next[key] !== location[key]) changes[key] = { from: location[key], to: next[key] };
         }
         if (!Object.keys(changes).length) return { kind: "UPDATED" as const };

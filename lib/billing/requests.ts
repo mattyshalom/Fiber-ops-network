@@ -13,6 +13,7 @@ import { normalizePhone } from "@/lib/billing/whatsapp";
 import { sendMail, smtpConfig } from "@/lib/mailer";
 import { escapeTelegram, sendTelegramMessage, telegramConfig } from "@/lib/nms/telegram";
 import { hasModule, moduleWhere } from "@/lib/modules";
+import { syncRequestJobs } from "@/lib/jobs/service";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -237,6 +238,13 @@ export type ActResult = { password?: string; username?: string; link?: string; a
 
 /** Carry out one action. Returns the PPPoE password once for "login", the Paystack link for "paylink", the account for "bankaccount". */
 export async function act(actor: Actor, id: bigint, input: RequestAction): Promise<ActResult> {
+  const result = await actOn(actor, id, input);
+  // Survey and installation jobs follow the request's surveyor, installer and stage (T10).
+  await syncRequestJobs(actor.organizationId, id).catch((e) => console.error("[jobs] Could not update the request's jobs:", e instanceof Error ? e.message : e));
+  return result;
+}
+
+async function actOn(actor: Actor, id: bigint, input: RequestAction): Promise<ActResult> {
   const r = await prisma.serviceRequest.findFirst({ where: { id, organizationId: actor.organizationId } });
   if (!r) throw new RequestError("Request not found.", 404);
   if (!isRequestManager(actor.role)) {

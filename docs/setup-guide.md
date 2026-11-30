@@ -974,6 +974,27 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 ---
 
+## 20a. Field jobs (technicians on their phones)
+
+### Steps
+1. **Inventory**: create a stock location of type **Field store** for each technician's van or bag,
+   edit it and choose **van / bag of** the technician; move stock into it as usual (transfer).
+2. **Field jobs → New job** (NOC, supervisors, support, administrators): a fault (choose the
+   incident), an ONU replacement (choose the customer; their current ONU is filled in) or
+   maintenance; choose the technician and the time. Survey and installation jobs appear by
+   themselves when a surveyor or installer is set on a connection request.
+3. The technician opens **Field jobs** on their phone: **Call**, **Directions**, **On my way**,
+   **On site**, **Add photo**, then **Finish the job**: what was done, materials from their van,
+   the new ONU's serial for a replacement, and the customer's signature.
+4. After an ONU replacement, register the new ONU on the OLT; FiberOps links it to the customer by
+   its serial.
+
+### Check it worked
+- A test job moves through on the way → on site → done; its photos and signature show on the job.
+- Inventory shows the materials leaving the van, linked to the job.
+
+---
+
 ## 20. Billing: importing existing customers and switching to RADIUS (live network)
 
 **Who:** administrators, with the network engineer for each router.

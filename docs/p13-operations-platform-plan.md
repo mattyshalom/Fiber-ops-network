@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8 and T9 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8, T9 and T10 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -352,6 +352,32 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `tests/integration/billing-documents.test.ts`.
 - Not done: quotations / pro-forma invoices before a sale, credit notes for refunds, e-mailing PDFs
   automatically, inventory stock moving out when equipment is charged (T12 inventory work).
+
+### T10. Technician jobs (2026-11-30). No device change
+- **One job list** (`FieldJob`, `lib/jobs/`): faults (from an incident), surveys and installations
+  (from connection requests: created, reassigned, closed as the request's surveyor / installer /
+  stage change), ONU replacements (customer + their ONT) and maintenance. Statuses: not assigned,
+  assigned, on the way, on site, done, cancelled.
+- **Who**: administrators, NOC, field supervisors and customer support create and assign;
+  engineers, field supervisors and NOC can be assigned; a technician sees only their own jobs.
+- **On the phone** (Field jobs in the menu): call the customer, directions (Google Maps from the
+  customer's / asset's position or the address), on my way / on site, photos from the camera (images
+  only, shrunk before upload, 30 per job, `FieldJobPhoto`), and **Finish**: what was found and done,
+  materials taken from the technician's van, the customer's drawn signature with their name.
+- **Van stock**: a FIELD_STORE location held by a technician (Inventory → edit location → "van /
+  bag of"). Materials leave it as ISSUE movements linked to the job (`InventoryMovement.fieldJobId`);
+  serials must be in the van; not enough stock is refused.
+- **ONU replacement**: the new ONU leaves the van by its serial; the old one returns to the van as
+  faulty (when it was issued from stock); the customer's ONU serial on record (connection request)
+  changes, and a waiting ONU with that serial is marked as theirs, so the OLT's new ONT is matched
+  to the customer as soon as it is registered (ONU discovery → Register…; T5 is in preview).
+- Incidents get "technician on the way / on site / finished" in their history (audit).
+- API `GET/POST /api/jobs`, `GET/PATCH /api/jobs/:id`, `POST /api/jobs/:id/complete`,
+  `POST /api/jobs/:id/photos`, `GET/DELETE /api/jobs/photos/:id`, `GET /api/jobs/:id/signature`,
+  `GET /api/jobs/options`. Migration `20261201180000_t10_field_jobs`.
+  Tests: `tests/integration/field-jobs.test.ts`.
+- Not done: working offline (jobs need a connection), push notifications for new jobs, a map of all
+  jobs, time sheets.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

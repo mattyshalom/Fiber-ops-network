@@ -8,7 +8,7 @@ type InventoryItem = {
   id: string; sku: string; name: string; category: string; unit: string; description: string | null;
   serialized: boolean; trackLot: boolean; reorderLevel: string; isActive: boolean; balances: Balance[];
 };
-type Location = { id: string; code: string; name: string; type: string; isActive: boolean; popAsset: { id: string; code: string; name: string } | null };
+type Location = { id: string; code: string; name: string; type: string; isActive: boolean; popAsset: { id: string; code: string; name: string } | null; assignedUser?: { id: string; displayName: string } | null };
 type Pop = { id: string; code: string; name: string };
 type Reference = { id: string; title?: string; name?: string; code?: string; status?: string; asset?: { code: string } | null; device?: { name: string } | null };
 type Movement = {
@@ -350,7 +350,7 @@ export function InventoryWorkspace() {
         const itemCount = data.items.reduce((count, item) => count + item.balances.filter((balance) => balance.location.id === location.id && numberValue(balance.quantity) > 0).length, 0);
         return <div className={`inventory-location-card ${location.isActive ? "" : "inventory-location-archived"}`} key={location.id}><div className="inventory-location-icon"><Warehouse size={16} /></div><div><strong>{location.name}{!location.isActive && <span className="state-pill state-gray inventory-archived-pill">Archived</span>}</strong><span>{location.code} · {location.type.replaceAll("_", " ")}</span><small>{location.popAsset ? `${location.popAsset.code} · ${location.popAsset.name}` : `${itemCount} stocked item${itemCount === 1 ? "" : "s"}`}</small></div>{manager && <button type="button" className="text-action inventory-location-edit" onClick={() => setEditingLocation(location)} aria-label={`Edit ${location.name}`}><Pencil size={12} /> Edit</button>}</div>;
       })}</div> : <div className="empty-state">No stock locations yet. Inventory managers can add a warehouse, field store, or PoP location.</div>}
-      {editingLocation && <EditLocation key={editingLocation.id} location={editingLocation} pops={data?.pops ?? []} types={locationTypes} saving={saving}
+      {editingLocation && <EditLocation key={editingLocation.id} location={editingLocation} pops={data?.pops ?? []} holders={(data as { holders?: Array<{ id: string; displayName: string }> } | null)?.holders ?? []} types={locationTypes} saving={saving}
         holding={data?.items.some((item) => item.balances.some((b) => b.location.id === editingLocation.id && (numberValue(b.quantity) > 0 || numberValue(b.reservedQuantity) > 0))) ?? false}
         onClose={() => setEditingLocation(null)}
         onSave={async (payload, message) => { if (await post({ action: "UPDATE_LOCATION", locationId: editingLocation.id, ...payload }, message)) setEditingLocation(null); }} />}
@@ -405,15 +405,15 @@ function EditItem({ item, onHand, saving, onClose, onSave }: {
 }
 
 /** Correct a stock location; archive it once it holds nothing (the server checks again). */
-function EditLocation({ location, pops, types, holding, saving, onClose, onSave }: {
-  location: Location; pops: Pop[]; types: readonly string[]; holding: boolean; saving: boolean; onClose: () => void;
+function EditLocation({ location, pops, holders = [], types, holding, saving, onClose, onSave }: {
+  location: Location; pops: Pop[]; holders?: Array<{ id: string; displayName: string }>; types: readonly string[]; holding: boolean; saving: boolean; onClose: () => void;
   onSave: (payload: Record<string, unknown>, message: string) => Promise<void>;
 }) {
-  const [f, setF] = useState({ code: location.code, name: location.name, type: location.type, popAssetId: location.popAsset?.id ?? "" });
+  const [f, setF] = useState({ code: location.code, name: location.name, type: location.type, popAssetId: location.popAsset?.id ?? "", assignedUserId: location.assignedUser?.id ?? "" });
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    await onSave({ code: f.code.trim(), name: f.name.trim(), type: f.type, popAssetId: f.type === "POP" ? f.popAssetId || null : null }, "Stock location updated.");
+    await onSave({ code: f.code.trim(), name: f.name.trim(), type: f.type, popAssetId: f.type === "POP" ? f.popAssetId || null : null, assignedUserId: f.type === "FIELD_STORE" ? f.assignedUserId || null : null }, "Stock location updated.");
   };
   const toggleArchive = () => {
     if (location.isActive && !window.confirm(`Archive ${location.name}? It disappears from stock actions but stays on record and can be restored.`)) return;
@@ -428,7 +428,10 @@ function EditLocation({ location, pops, types, holding, saving, onClose, onSave 
         <div className="form-row"><div><label className="field-label" htmlFor="edit-location-type">Type</label>
           <select id="edit-location-type" className="select-input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{types.map((t) => <option key={t} value={t}>{t.replaceAll("_", " ")}</option>)}</select></div>
           {f.type === "POP" ? <div><label className="field-label" htmlFor="edit-location-pop">Linked PoP</label>
-            <select id="edit-location-pop" className="select-input" required value={f.popAssetId} onChange={(e) => setF({ ...f, popAssetId: e.target.value })}><option value="">Select PoP</option>{pops.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div> : <div />}</div>
+            <select id="edit-location-pop" className="select-input" required value={f.popAssetId} onChange={(e) => setF({ ...f, popAssetId: e.target.value })}><option value="">Select PoP</option>{pops.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div>
+            : f.type === "FIELD_STORE" ? <div><label className="field-label" htmlFor="edit-location-holder">Technician&apos;s van / bag of</label>
+            <select id="edit-location-holder" className="select-input" value={f.assignedUserId} onChange={(e) => setF({ ...f, assignedUserId: e.target.value })}><option value="">Nobody</option>{holders.map((h) => <option key={h.id} value={h.id}>{h.displayName}</option>)}</select>
+            <p className="table-secondary">Their job materials are taken from here.</p></div> : <div />}</div>
         <div className="inventory-edit-actions">
           <button className="primary-button" type="submit" disabled={saving}><Pencil size={14} /> Save changes</button>
           <button className="soft-button" type="button" onClick={toggleArchive} disabled={saving || (location.isActive && holding)} title={location.isActive && holding ? "Move its stock out first" : undefined}>{location.isActive ? <><Archive size={14} /> Archive location</> : <><ArchiveRestore size={14} /> Restore location</>}</button>

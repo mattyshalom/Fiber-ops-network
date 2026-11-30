@@ -139,6 +139,25 @@ enum InventoryLocationType {
   OTHER
 }
 
+/// A technician's visit (docs/p13-operations-platform-plan.md T10).
+enum FieldJobKind {
+  INCIDENT
+  SURVEY
+  INSTALL
+  ONU_REPLACEMENT
+  MAINTENANCE
+}
+
+enum FieldJobStatus {
+  /// Not given to anyone yet.
+  OPEN
+  ASSIGNED
+  EN_ROUTE
+  ON_SITE
+  DONE
+  CANCELLED
+}
+
 enum InventoryMovementType {
   RECEIPT
   TRANSFER
@@ -181,6 +200,8 @@ enum ConnectionSide {
 }
 
 model Organization {
+  fieldJobs                FieldJob[]
+  fieldJobPhotos           FieldJobPhoto[]
   nmsNeighbors             NmsNeighbor[]
   nmsTraps                 NmsTrap[]
   configBackups            DeviceConfigBackup[]
@@ -269,6 +290,9 @@ model Organization {
 }
 
 model User {
+  fieldJobsAssigned         FieldJob[]                   @relation("FieldJobAssignee")
+  fieldJobsCreated          FieldJob[]                   @relation("FieldJobCreator")
+  inventoryLocationsHeld    InventoryLocation[]          @relation("InventoryLocationHolder")
   serviceRequestsOwned      ServiceRequest[]             @relation("ServiceRequestOwner")
   serviceRequestsSurveying  ServiceRequest[]             @relation("ServiceRequestSurveyor")
   serviceRequestsInstalling ServiceRequest[]             @relation("ServiceRequestInstaller")
@@ -665,6 +689,7 @@ model FiberConnectionEndpoint {
 }
 
 model Customer {
+  fieldJobs        FieldJob[]
   onts             NmsOnt[]
   ipAssignments    IpAssignment[]
   ontDiscoveries   OntDiscovery[]          @relation("OntDiscoveryIntended")
@@ -820,6 +845,7 @@ model AssetSurvey {
 }
 
 model Incident {
+  fieldJobs             FieldJob[]
   id                    String                    @id @default(uuid()) @db.Uuid
   organizationId        String                    @db.Uuid
   /// Where on the map (network module). Optional since P11 M3: an incident needs an asset, a customer
@@ -909,6 +935,9 @@ model InventoryLocation {
   code           String
   name           String
   type           InventoryLocationType    @default(WAREHOUSE)
+  /// A technician's van or bag (FIELD_STORE): their materials come from here (T10).
+  assignedUserId String?                  @db.Uuid
+  assignedUser   User?                    @relation("InventoryLocationHolder", fields: [assignedUserId], references: [id], onDelete: SetNull)
   isActive       Boolean                  @default(true)
   createdAt      DateTime                 @default(now())
   updatedAt      DateTime                 @updatedAt
@@ -967,6 +996,9 @@ model InventoryMovement {
   serialNumber   String?
   lotCode        String?
   incidentId     String?               @db.Uuid
+  /// Materials used on a technician's job (T10).
+  fieldJobId     BigInt?
+  fieldJob       FieldJob?             @relation(fields: [fieldJobId], references: [id], onDelete: SetNull)
   surveyId       String?               @db.Uuid
   projectId      String?               @db.Uuid
   actorId        String?               @db.Uuid
@@ -2311,6 +2343,7 @@ model OutageNotice {
 /// A request for a new connection (docs/p10-requests.md): from the public sign-up
 /// page or entered by staff, through survey and installation to a subscriber.
 model ServiceRequest {
+  fieldJobs          FieldJob[]
   id                 BigInt                @id @default(autoincrement())
   organizationId     String                @db.Uuid
   /// WEB (sign-up page) / STAFF
@@ -2395,6 +2428,7 @@ model ServiceRequestEvent {
 /// light levels, and the customer it serves. Read from the OLT's vendor tables
 /// on a slower schedule than ports (OLTs answer large tables slowly).
 model NmsOnt {
+  fieldJobs         FieldJob[]
   events            NmsOntEvent[]
   id                String         @id @default(uuid()) @db.Uuid
   organizationId    String         @db.Uuid
@@ -2762,6 +2796,76 @@ model NmsTrap {
 
   @@index([deviceId, receivedAt])
   @@index([organizationId, receivedAt])
+}
+
+/// A technician's job (docs/p13-operations-platform-plan.md T10): one list across incidents,
+/// surveys and installations of connection requests, ONU replacements and maintenance. The visit's
+/// record: who, when, what was found and done, photos, the customer's signature, materials used.
+model FieldJob {
+  id               BigInt              @id @default(autoincrement())
+  organizationId   String              @db.Uuid
+  kind             FieldJobKind
+  status           FieldJobStatus      @default(OPEN)
+  title            String
+  details          String?             @db.Text
+  assignedToId     String?             @db.Uuid
+  createdById      String?             @db.Uuid
+  scheduledAt      DateTime?
+  incidentId       String?             @db.Uuid
+  serviceRequestId BigInt?
+  customerId       String?             @db.Uuid
+  /// ONU replacement: the ONT record on the OLT, the serial taken out and the one put in.
+  ontId            String?             @db.Uuid
+  oldSerial        String?
+  newSerial        String?
+  address          String?
+  latitude         Float?
+  longitude        Float?
+  startedAt        DateTime?
+  arrivedAt        DateTime?
+  doneAt           DateTime?
+  /// What was found and done.
+  outcome          String?             @db.Text
+  /// The customer's sign-off: name and a drawn signature (PNG).
+  signedByName     String?
+  signature        Bytes?
+  signedAt         DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedTo       User?               @relation("FieldJobAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy        User?               @relation("FieldJobCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  incident         Incident?           @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  serviceRequest   ServiceRequest?     @relation(fields: [serviceRequestId], references: [id], onDelete: SetNull)
+  customer         Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  ont              NmsOnt?             @relation(fields: [ontId], references: [id], onDelete: SetNull)
+  photos           FieldJobPhoto[]
+  materials        InventoryMovement[]
+
+  @@unique([serviceRequestId, kind])
+  @@index([organizationId, status, scheduledAt])
+  @@index([organizationId, assignedToId, status])
+  @@index([incidentId])
+}
+
+/// A photo taken on a job (evidence: before / after, the fault, the installation).
+model FieldJobPhoto {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  jobId          BigInt
+  uploaderId     String?      @db.Uuid
+  name           String
+  type           String
+  size           Int
+  width          Int?
+  height         Int?
+  caption        String?
+  data           Bytes
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  job            FieldJob     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
 }
 
 model OntDiscovery {

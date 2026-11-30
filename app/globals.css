@@ -3495,3 +3495,32 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .my-steps li.current { border-top-color: #c88a12; }
 @media (max-width: 600px) { .my-steps { grid-template-columns: 1fr 1fr; } }
 .bill-terms { display: grid; gap: 6px; margin: 8px 0; }
+
+/* Field jobs (T10, app/jobs-workspace.tsx): made for phones */
+.jobs { display: grid; gap: 12px; max-width: 860px; }
+.jobs-sep { width: 12px; }
+.jobs-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.jobs-card { display: grid; gap: 4px; width: 100%; padding: 12px 14px; border: 1px solid var(--edge-soft); border-radius: 12px; background: var(--panel); color: var(--text-strong); font: inherit; text-align: left; cursor: pointer; }
+.jobs-card:hover { border-color: var(--edge-strong, var(--edge-soft)); }
+.jobs-card-top, .jobs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+.jobs-card strong { font-size: 15px; }
+.jobs-title { margin: 0; font-size: 20px; }
+.jobs-quick, .jobs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.jobs-quick a, .jobs-actions button { min-height: 44px; padding-inline: 16px; }
+.jobs-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; margin: 0; }
+.jobs-facts dt { font-size: 11px; color: var(--text-faint); }
+.jobs-facts dd { margin: 0; }
+.jobs-wide { grid-column: 1 / -1; }
+.jobs-pre { white-space: pre-wrap; margin: 0; }
+.jobs-h2 { margin: 6px 0 0; font-size: 15px; }
+.jobs-dispatch { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.jobs-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.jobs-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--edge-soft); }
+.jobs-photo-add { display: grid; place-items: center; gap: 4px; aspect-ratio: 1; border: 1px dashed var(--edge-soft); border-radius: 8px; background: var(--panel); color: var(--text-soft); font: inherit; font-size: 12px; cursor: pointer; }
+.jobs-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; padding: 14px; }
+.jobs-form label { display: grid; gap: 3px; }
+.jobs-line { display: grid; grid-template-columns: 1fr 120px auto; gap: 6px; margin: 4px 0; }
+.jobs-signature { display: grid; gap: 4px; margin-top: 6px; }
+.jobs-signature-pad { width: 100%; height: 160px; border: 1px solid var(--edge-soft); border-radius: 8px; background: #fff; touch-action: none; }
+.jobs-signature-img { max-width: 320px; width: 100%; border: 1px solid var(--edge-soft); border-radius: 8px; background: #fff; }
+@media (max-width: 600px) { .jobs-line { grid-template-columns: 1fr 90px auto; } }
