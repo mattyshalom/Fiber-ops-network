@@ -51,7 +51,7 @@ export function openSession(target: SnmpTarget): Session {
   return snmp.createV3Session(target.address, user as Parameters<typeof snmp.createV3Session>[1], { ...common, version: snmp.Version3 } as Parameters<typeof snmp.createV3Session>[2]);
 }
 
-type Raw = string | number | bigint | boolean | Buffer | null | undefined;
+export type Raw = string | number | bigint | boolean | Buffer | null | undefined;
 
 /** OCTET STRING values arrive as bytes; printable text is returned as text, trailing NULs removed. */
 export function asText(value: Raw): string | null {
@@ -150,8 +150,10 @@ export type SnmpReading = {
   memoryPct: number | null;
   /** Busiest single processor (0–100). */
   cpuMaxPct: number | null;
-  /** Flash / disk in use (0–100), when HOST-RESOURCES-MIB reports a fixed disk. */
+  /** Flash / disk in use (0–100), when HOST-RESOURCES-MIB reports a fixed disk: the fullest disk. */
   diskPct: number | null;
+  /** Each fixed disk (servers have several; T8). Empty when none is reported. */
+  disks: Disk[];
   /** Vendor health sensors (MikroTik); null when the device has none we read. */
   sensors: Sensor[] | null;
   /** SFP diagnostics per optical port (MikroTik). */
@@ -241,11 +243,25 @@ function readMauTypes(session: Session) {
  * CPU is the average hrProcessorLoad over all processors; memory is used ÷
  * size over every hrStorage entry of type RAM.
  */
-export async function readHostResources(session: Session): Promise<{ cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null }> {
+export type Disk = { name: string; sizeBytes: number; usedPct: number };
+
+/**
+ * Mounts that are not real disks: snap images (always 100 % full, read-only), and the kernel's
+ * memory file systems some agents list as fixed disks.
+ */
+export const pseudoDisk = (name: string) => /^\/(snap|run|dev|sys|proc)(\/|$)/.test(name) || /^\/var\/lib\/(docker|containerd)\/.+/.test(name);
+
+export async function readHostResources(session: Session): Promise<{ cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; disks: Disk[] }> {
   const processors = await tableColumns(session, OID.hrProcessorTable, [2]).catch(() => new Map<number, Map<number, Raw>>());
   const loads = [...processors.values()].map((row) => asNumber(row.get(2))).filter((v): v is number => v !== null && v >= 0 && v <= 100);
-  const storage = await tableColumns(session, OID.hrStorageTable, [2, 4, 5, 6]).catch(() => new Map<number, Map<number, Raw>>());
-  let size = 0; let used = 0; let diskSize = 0; let diskUsed = 0;
+  const storage = await tableColumns(session, OID.hrStorageTable, [2, 3, 4, 5, 6]).catch(() => new Map<number, Map<number, Raw>>());
+  return hostResourcesFrom(loads, storage);
+}
+
+/** CPU, memory and disks from the processor loads and hrStorage rows (pure, for tests). */
+export function hostResourcesFrom(loads: number[], storage: Map<number, Map<number, Raw>>) {
+  let size = 0; let used = 0;
+  const disks: Disk[] = [];
   for (const row of storage.values()) {
     const type = asText(row.get(2));
     const units = asNumber(row.get(4)) ?? 1;
@@ -253,16 +269,21 @@ export async function readHostResources(session: Session): Promise<{ cpuPct: num
       size += (asNumber(row.get(5)) ?? 0) * units;
       used += (asNumber(row.get(6)) ?? 0) * units;
     } else if (type === OID.hrStorageFixedDisk) {
-      diskSize += (asNumber(row.get(5)) ?? 0) * units;
-      diskUsed += (asNumber(row.get(6)) ?? 0) * units;
+      const name = asText(row.get(3)) ?? "disk";
+      const total = (asNumber(row.get(5)) ?? 0) * units;
+      if (total <= 0 || pseudoDisk(name)) continue;
+      disks.push({ name: name.slice(0, 120), sizeBytes: total, usedPct: Math.round(Math.min(100, (((asNumber(row.get(6)) ?? 0) * units) / total) * 100) * 10) / 10 });
     }
   }
   const round = (v: number) => Math.round(v * 10) / 10;
+  disks.sort((a, b) => b.usedPct - a.usedPct);
   return {
+    disks: disks.slice(0, 40),
     cpuPct: loads.length ? round(loads.reduce((a, b) => a + b, 0) / loads.length) : null,
     cpuMaxPct: loads.length ? Math.max(...loads) : null,
     memoryPct: size > 0 ? round(Math.min(100, (used / size) * 100)) : null,
-    diskPct: diskSize > 0 ? round(Math.min(100, (diskUsed / diskSize) * 100)) : null,
+    // The fullest disk: one full disk stops a server even when the others are empty.
+    diskPct: disks.length ? disks[0].usedPct : null,
   };
 }
 

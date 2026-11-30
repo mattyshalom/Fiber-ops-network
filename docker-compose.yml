@@ -172,6 +172,22 @@ services:
       P5_TIME_ZONE: ${P5_TIME_ZONE:-Africa/Lagos}
     command: ["npm", "run", "nms-poller"]
 
+  nms-traps:
+    # SNMP trap receiver (docs/p13-operations-platform-plan.md T8): devices send traps to this
+    # host's UDP 162; accepted only from monitored devices with their own v2c community. It makes
+    # FiberOps read the device at once (ONU losses on an OLT in seconds). Open UDP 162 only to the
+    # management network.
+    <<: [*app, *after-migrate]
+    environment:
+      <<: *db-url
+      NMS_ENABLED: ${NMS_ENABLED:-false}
+      NMS_TRAP_PORT: "1162"
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in your .env file}
+    ports:
+      - "${NMS_TRAP_HOST_PORT:-162}:1162/udp"
+    command: ["npm", "run", "nms-traps"]
+
   radius-setup:
     # Creates/updates the restricted database role FreeRADIUS uses (docs/p9-billing.md §1).
     # Only with the "billing" profile: docker compose --profile billing up -d

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity, AlertTriangle, FileClock, BarChart3, BellRing, UserRound, CheckCircle2, CircleHelp, Download, LoaderCircle, PauseCircle, Pencil, Play, Plus,
-  Gauge, Globe, KeyRound, Radar, RefreshCw, Search, Server, Settings2, Trash2, Upload, Wrench, X, XCircle,
+  Gauge, Globe, KeyRound, Network, Radar, RefreshCw, Search, Server, Settings2, Trash2, Upload, Wrench, X, XCircle,
 } from "lucide-react";
 import type { NetworkAsset } from "@/app/map-canvas";
 import { AlertsPanel } from "@/app/nms-alert-settings";
@@ -17,6 +17,7 @@ import { IpamPanel } from "@/app/nms-ipam";
 import { OltDashboard } from "@/app/nms-olts";
 import { ProvisioningPanel } from "@/app/nms-provisioning";
 import { ConfigBackupPanel } from "@/app/nms-config-backups";
+import { RoutingPanel } from "@/app/nms-routing";
 import { DeviceDashboard, type DashboardLimits } from "@/app/nms-dashboard";
 import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
@@ -29,7 +30,7 @@ import { DEFAULT_FLEET_LIMITS, FleetTable, needsAttention, performanceIssue, typ
 /** Network monitoring (P7, docs/p7-nms.md): device states, busiest ports, interfaces by type, and graphs. */
 
 type DeviceState = "UP" | "DEGRADED" | "DOWN" | "UNKNOWN" | "PAUSED";
-type Kind = "ROUTER" | "SWITCH" | "OLT" | "OTHER";
+type Kind = "ROUTER" | "SWITCH" | "OLT" | "SERVER" | "OTHER";
 type Device = {
   id: string; name: string; kind: Kind; vendor: string | null; model: string | null; managementIp: string; pingEnabled: boolean;
   snmpVersion: "V2C" | "V3" | null; snmpPort: number; snmpCredentialHint: string | null; pollIntervalSec: number; enabled: boolean;
@@ -61,7 +62,7 @@ const STATES: Array<{ key: DeviceState; label: string; icon: typeof CheckCircle2
 ];
 const STATE_INFO = Object.fromEntries(STATES.map((s) => [s.key, s])) as Record<DeviceState, (typeof STATES)[number]>;
 const KINDS: Array<{ key: Kind; label: string }> = [
-  { key: "ROUTER", label: "Router" }, { key: "SWITCH", label: "Switch" }, { key: "OLT", label: "OLT" }, { key: "OTHER", label: "Other" },
+  { key: "ROUTER", label: "Router" }, { key: "SWITCH", label: "Switch" }, { key: "OLT", label: "OLT" }, { key: "SERVER", label: "Server" }, { key: "OTHER", label: "Other" },
 ];
 const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.key, k.label])) as Record<Kind, string>;
 const REFRESH_MS = 15_000;
@@ -148,6 +149,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
   const [showOlts, setShowOlts] = useState(false);
   const [showProvisioning, setShowProvisioning] = useState(false);
   const [showBackups, setShowBackups] = useState(false);
+  const [showRouting, setShowRouting] = useState(false);
   const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
@@ -261,6 +263,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
         <button type="button" className="soft-button" onClick={() => setShowDiscovery((v) => !v)} aria-expanded={showDiscovery}><Radar size={14} /> ONU discovery</button>
         <button type="button" className="soft-button" onClick={() => setShowProvisioning((v) => !v)} aria-expanded={showProvisioning}><KeyRound size={14} /> ONU changes</button>
         <button type="button" className="soft-button" onClick={() => setShowBackups((v) => !v)} aria-expanded={showBackups}><FileClock size={14} /> Config backups</button>
+        <button type="button" className="soft-button" onClick={() => setShowRouting((v) => !v)} aria-expanded={showRouting}><Network size={14} /> Routing &amp; traps</button>
         <button type="button" className="soft-button" onClick={() => setShowIpam((v) => !v)} aria-expanded={showIpam}><Globe size={14} /> IP addresses</button>
         <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>
         <button type="button" className="soft-button" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh</button>
@@ -280,6 +283,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     {panel === "settings" && allowedNetworks && <SettingsForm initial={allowedNetworks} thresholds={thresholds} onClose={() => setPanel(null)} onSaved={async () => { setPanel(null); await load(); }} />}
     {showAlerts && <AlertsPanel canManage={canManage} onClose={() => setShowAlerts(false)} />}
     {showCustomers && <CustomersPanel canOperate={canOperate} onClose={() => setShowCustomers(false)} />}
+    {showRouting && <RoutingPanel canOperate={canOperate} onClose={() => setShowRouting(false)} onOpenDevice={(deviceId) => openDevice(deviceId, null)} />}
     {showBackups && <ConfigBackupPanel canOperate={canOperate} onClose={() => setShowBackups(false)} />}
     {showProvisioning && <ProvisioningPanel canManage={canManage} onClose={() => setShowProvisioning(false)} />}
     {showOlts && <OltDashboard canOperate={canOperate} onClose={() => setShowOlts(false)} onOpenDevice={(deviceId, interfaceId) => openDevice(deviceId, interfaceId ?? null)} />}

@@ -181,6 +181,8 @@ enum ConnectionSide {
 }
 
 model Organization {
+  nmsNeighbors             NmsNeighbor[]
+  nmsTraps                 NmsTrap[]
   configBackups            DeviceConfigBackup[]
   ipPrefixes               IpPrefix[]
   ipVlans                  IpVlan[]
@@ -1283,6 +1285,8 @@ enum NmsDeviceKind {
   SWITCH
   OLT
   OTHER
+  /// Linux / Windows hosts (HOST-RESOURCES-MIB: CPU, memory, each disk; T8).
+  SERVER
 }
 
 enum NmsDeviceState {
@@ -1364,6 +1368,10 @@ model NmsDevice {
   diskPct            Float?
   /// Vendor health sensors, e.g. MikroTik [{ name, value, unit, verified }] (lib/nms/mikrotik.ts).
   sensors            Json?
+  /// Each fixed disk (HOST-RESOURCES-MIB hrStorage): [{ name, sizeBytes, usedPct }] (T8). diskPct is the fullest.
+  storage            Json?
+  neighbors          NmsNeighbor[]
+  traps              NmsTrap[]
   /// OLT parts and temperatures from ENTITY-MIB / ENTITY-SENSOR-MIB (lib/nms/olt-dashboard.ts, T4).
   hardware           Json?
   hardwareAt         DateTime?
@@ -2677,6 +2685,58 @@ model DeviceConfigBackup {
 
   @@index([deviceId, takenAt])
   @@index([organizationId, takenAt])
+}
+
+/// A routing neighbour a router reports (docs/p13-operations-platform-plan.md T8): BGP peers
+/// (BGP4-MIB bgpPeerTable) and OSPF neighbours (OSPF-MIB ospfNbrTable). One row per device,
+/// protocol and peer address; a neighbour that stops being listed keeps its row, marked gone.
+model NmsNeighbor {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  /// BGP / OSPF
+  protocol       String
+  peer           String
+  /// BGP: the peer's AS; OSPF: the neighbour's router id.
+  remoteAs       BigInt?
+  routerId       String?
+  /// BGP: idle / connect / active / opensent / openconfirm / established; OSPF: down … full; "gone" when no longer listed.
+  state          String
+  stateSince     DateTime     @default(now())
+  /// BGP: administratively stopped (not alarmed).
+  adminDown      Boolean      @default(false)
+  /// Seconds in the established state, as the router reports it (BGP).
+  establishedSec Int?
+  lastError      String?
+  /// It has been up at least once (a neighbour that was never up is not alarmed).
+  everUp         Boolean      @default(false)
+  seenAt         DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, protocol, peer])
+  @@index([organizationId])
+}
+
+/// An SNMP trap received from a monitored device (T8), kept 30 days. Traps make FiberOps read the
+/// device at once; the state shown still comes from those reads.
+model NmsTrap {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  receivedAt     DateTime     @default(now())
+  /// The trap's OID (SNMPv2 snmpTrapOID, or converted from an SNMPv1 trap) and its known name.
+  trapOid        String
+  name           String?
+  /// What FiberOps did: POLL (device read at once), ONTS (ONU status read), NEIGHBORS, NONE.
+  action         String
+  /// The trap's values, as text (at most 20).
+  varbinds       Json
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, receivedAt])
+  @@index([organizationId, receivedAt])
 }
 
 model OntDiscovery {

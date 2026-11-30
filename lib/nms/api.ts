@@ -29,7 +29,7 @@ export const deviceSelect = {
   snmpVersion: true, snmpPort: true, snmpCredentialHint: true, pollIntervalSec: true, enabled: true,
   siteAssetId: true, parentId: true, state: true, stateSince: true, failureCount: true, lastPolledAt: true,
   nextPollAt: true, lastSeenAt: true, lastRttMs: true, lastLossPct: true, lastJitterMs: true, lastError: true, sysName: true, sysDescr: true,
-  sysObjectId: true, uptimeSeconds: true, cpuPct: true, cpuMaxPct: true, memoryPct: true, diskPct: true, sensors: true, createdAt: true, updatedAt: true,
+  sysObjectId: true, uptimeSeconds: true, cpuPct: true, cpuMaxPct: true, memoryPct: true, diskPct: true, sensors: true, storage: true, createdAt: true, updatedAt: true,
   siteAsset: { select: { id: true, code: true, name: true, type: true } },
   parent: { select: { id: true, name: true, state: true } },
 } as const;

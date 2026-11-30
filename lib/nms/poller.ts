@@ -129,7 +129,7 @@ export async function pollDevice(deviceId: string, deps: PollDeps = defaultPollD
         lastLossPct: pingResult?.lossPct ?? null,
         lastJitterMs: pingResult?.jitterMs ?? null,
         lastError,
-        ...(reading ? { sysName: reading.sysName, sysDescr: reading.sysDescr, sysObjectId: reading.sysObjectId, uptimeSeconds: reading.uptimeSeconds, cpuPct: reading.cpuPct, cpuMaxPct: reading.cpuMaxPct, memoryPct: reading.memoryPct, diskPct: reading.diskPct, sensors: (reading.sensors ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull } : {}),
+        ...(reading ? { sysName: reading.sysName, sysDescr: reading.sysDescr, sysObjectId: reading.sysObjectId, uptimeSeconds: reading.uptimeSeconds, cpuPct: reading.cpuPct, cpuMaxPct: reading.cpuMaxPct, memoryPct: reading.memoryPct, diskPct: reading.diskPct, sensors: (reading.sensors ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull, storage: (reading.disks.length ? reading.disks : Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull } : {}),
       },
     });
     if (!reading) return;

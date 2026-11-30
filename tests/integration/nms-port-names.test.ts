@@ -17,7 +17,7 @@ const port = (over: Partial<SnmpInterface>): SnmpInterface => ({
 });
 const reading = (p: SnmpInterface): SnmpReading => ({
   sysName: "olt", sysDescr: "Huawei", sysObjectId: null, uptimeSeconds: 1000, uptimeTicks: 100_000, cpuPct: null, memoryPct: null,
-  cpuMaxPct: null, diskPct: null, sensors: null, optics: [], interfaces: [p],
+  cpuMaxPct: null, diskPct: null, disks: [], sensors: null, optics: [], interfaces: [p],
 });
 const poll = async (p: SnmpInterface) => {
   await prisma.nmsDevice.update({ where: { id: deviceId }, data: { nextPollAt: new Date() } });

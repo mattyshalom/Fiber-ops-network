@@ -381,6 +381,17 @@ When the alarm "configuration changed" appears, open **Versions → Changes**, a
 **Reviewed** once you know who changed what. Passwords and secrets are masked on screen; the full
 file can be downloaded by administrators.
 
+**Routing & traps** (button in Network monitoring) shows each router's BGP peers and OSPF
+neighbours, read over SNMP; a neighbour that drops raises a major alarm. It also lists the SNMP
+traps received. Traps make FiberOps read a device at once, so ONU losses on an OLT show in seconds.
+To use them:
+1. Run the trap receiver: the `nms-traps` service in Docker (it receives on the server's UDP 162),
+   or `NMS_ENABLED=true npm run nms-traps` (UDP 1162). Allow UDP 162 only from the management network.
+2. Point each device at the server with its SNMP v2c community as set in FiberOps (the commands are
+   on the **Set up traps** tab). Traps from other addresses or with another community are ignored.
+To monitor a **Linux or Windows server**, add it as a device of type **Server** with SNMP: CPU,
+memory and each disk are shown, and the disk alarm follows the fullest disk.
+
 **IP addresses** (button in Network monitoring) keeps your address plan:
 1. **Prefixes**: add the networks you use (management, PPPoE pool, public block from your
    upstream, CGNAT…) with what they are for, the PoP and VLAN. Networks the routers report that are

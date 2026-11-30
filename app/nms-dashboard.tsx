@@ -27,6 +27,8 @@ export type DashboardDevice = {
   /** Not polled for three intervals: values below are the last known. */
   stale?: boolean; dataAgeSec?: number | null; lastPolledAt?: string | null;
   cpuPct: number | null; cpuMaxPct: number | null; memoryPct: number | null; diskPct: number | null; sensors: Sensor[] | null;
+  /** Each fixed disk (T8), fullest first. */
+  storage?: Array<{ name: string; sizeBytes: number; usedPct: number }> | null;
   interfaces: Port[]; limits?: DashboardLimits;
 };
 
@@ -217,7 +219,7 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
           series={[{ key: "jitter", label: "Jitter", metric: "jitterMs", tone: "a" }]} format={(v) => `${v.toFixed(v < 10 ? 1 : 0)} ms`} /></section>
       </>}
       {(hasDisk || device.pingEnabled || hottest || lit[0]) && <>
-        {hasDisk ? <ArcMeter title="Storage" value={device.diskPct!} limit={limits.diskPct} caption="Flash / disk in use" /> : <div />}
+        {hasDisk ? <ArcMeter title="Storage" value={device.diskPct!} limit={limits.diskPct} caption={(device.storage?.length ?? 0) > 1 ? `Fullest disk: ${device.storage![0].name}` : "Flash / disk in use"} /> : <div />}
         {device.pingEnabled ? <section className="nms-widget nms-graph-widget"><TimeSeriesChart deviceId={device.id} title="Response time" eyebrow="PING" hours={hours} reloadKey={reloadKey} compact height={170} percentileLine
           series={[{ key: "rtt", label: "Response time", metric: "rttMs", tone: "a" }]} format={(v) => `${v.toFixed(v < 10 ? 1 : 0)} ms`} /></section>
           : hottest ? <section className="nms-widget nms-graph-widget"><TimeSeriesChart deviceId={device.id} title="Temperature (hottest sensor)" eyebrow="HEALTH" hours={hours} reloadKey={reloadKey} compact height={170}
@@ -231,9 +233,17 @@ export function DeviceDashboard({ device, hours, onHours, reloadKey, onShowPort 
         </div>
       </>}
     </div>
+    {(device.storage?.length ?? 0) > 1 && <section className="nms-widget nms-disks" aria-label="Disks">
+      <span className="eyebrow">DISKS</span>
+      <div className="table-wrap"><table className="data-table"><thead><tr><th>Disk</th><th className="num">Size</th><th>In use</th></tr></thead>
+        <tbody>{device.storage!.map((d) => <tr key={d.name}><td className="nms-mono">{d.name}</td><td className="num">{bytes(d.sizeBytes)}</td>
+          <td className="nms-ipam-use"><span className="nms-ipam-bar" role="img" aria-label={`${d.usedPct} % used`}><span style={{ width: `${Math.min(100, d.usedPct)}%` }} className={d.usedPct >= limits.diskPct ? "bad" : d.usedPct >= limits.diskPct - 10 ? "warn" : ""} /></span><small>{d.usedPct} %</small></td></tr>)}</tbody></table></div>
+    </section>}
     <DeviceAvailability deviceId={device.id} reloadKey={reloadKey} />
   </div>;
 }
+
+const bytes = (n: number) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 
 type AvailWindow = { key: string; hours: number; summary: { monitoredMs: number; unplannedMs: number; availabilityPct: number | null; outages: number; longestMs: number } };
 type DeviceAvail = { windows: AvailWindow[]; outages: Array<{ id: string; from: string; to: string | null; minutes: number; detail: string | null }> };

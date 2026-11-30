@@ -3473,3 +3473,10 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .nms-diff-hunk { color: var(--text-faint); }
 .nms-check { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 @media (prefers-color-scheme: dark) { .nms-diff-add { color: #6fcf8f; } .nms-diff-del { color: #f08a78; } }
+
+/* Routing & traps, disks (T8) */
+.nms-routing { display: grid; gap: 10px; }
+.nms-routing-setup { display: grid; gap: 8px; }
+.nms-routing-setup p { margin: 0; display: grid; gap: 2px; }
+.nms-trap-values { max-width: 360px; overflow-wrap: anywhere; }
+.nms-disks { display: grid; gap: 6px; }

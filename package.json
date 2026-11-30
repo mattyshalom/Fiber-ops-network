@@ -19,6 +19,7 @@
     "nms-poller": "tsx scripts/nms-poller.ts",
     "nms-simulator": "tsx scripts/nms-simulator.ts",
     "nms-notifier": "tsx scripts/nms-notifier.ts",
+    "nms-traps": "tsx scripts/nms-traps.ts",
     "db:seed": "tsx prisma/seed.ts",
     "bootstrap": "tsx scripts/bootstrap-admin.ts",
     "reset-two-factor": "tsx scripts/reset-two-factor.ts",

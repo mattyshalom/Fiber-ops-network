@@ -4,6 +4,7 @@ import { flags } from "@/lib/feature-flags";
 import { runOntCycle } from "@/lib/nms/onts";
 import { runIpamCycle } from "@/lib/ipam/collect";
 import { runConfigBackups } from "@/lib/config-backup/service";
+import { runNeighborCycle } from "@/lib/nms/neighbors";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
 import { pruneRollups, runRollups } from "@/lib/nms/rollups";
 import { prisma } from "@/lib/prisma";
@@ -64,7 +65,9 @@ async function main() {
       } catch (error) {
         console.error("[nms] ONT cycle failed.", error instanceof Error ? error.message : error);
       }
-      await new Promise((resolve) => setTimeout(resolve, 60_000));
+      // Checked every 10 s (each read keeps its own schedule), so "Refresh now" and an OLT's trap
+      // (T8) are acted on within seconds.
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
     }
   })();
   // IP addresses and ARP tables (docs/p13 T6): each device once an hour, read only.
@@ -76,6 +79,17 @@ async function main() {
         console.error("[nms] IP address read failed.", error instanceof Error ? error.message : error);
       }
       await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+  })();
+  // BGP / OSPF neighbours (docs/p13 T8): routers that list them every minute, others every 30 minutes.
+  void (async () => {
+    while (!stopRequested) {
+      try {
+        for (const r of await runNeighborCycle()) if (r.alarms || !r.complete) console.info(`[nms] ${r.device} neighbours: ${r.neighbors} read${r.complete ? "" : ` (incomplete: ${r.error})`}${r.alarms ? `, ${r.alarms} alarm change(s)` : ""}`);
+      } catch (error) {
+        console.error("[nms] Neighbour read failed.", error instanceof Error ? error.message : error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20_000));
     }
   })();
   // Configuration backup (docs/p13 T7): devices with backup on, once a night or when asked; read only.

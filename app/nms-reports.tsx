@@ -10,7 +10,7 @@ type DeviceRow = { id: string; name: string; kind: string; site: string | null; 
 type PortRow = { id: string; name: string; alias: string | null; deviceId: string; deviceName: string; summary: Summary };
 type Report = { range: { label: string; from: string; to: string; period: string | null; days: number | null }; targetPct: number; overall: { availabilityPct: number | null; unplannedMs: number; outages: number }; devices: DeviceRow[]; ports: PortRow[] };
 
-const KIND: Record<string, string> = { ROUTER: "Router", SWITCH: "Switch", OLT: "OLT", OTHER: "Other" };
+const KIND: Record<string, string> = { ROUTER: "Router", SWITCH: "Switch", OLT: "OLT", SERVER: "Server", OTHER: "Other" };
 
 export function formatDowntime(ms: number | null) {
   if (ms === null) return "—";

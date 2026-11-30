@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7 and T8 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -292,6 +292,31 @@ port with a spare ONU; the OLT is reached over **Telnet**; a second **ORG_ADMIN 
   `tests/integration/config-backup.test.ts`.
 - Not done: restoring a configuration (that would be a write), Huawei / ZTE / other switches,
   SSH transport.
+
+### T8. Monitoring breadth (2026-11-30). Reads only
+- **BGP / OSPF neighbours** (`lib/nms/neighbors.ts`, `NmsNeighbor`): standard BGP4-MIB bgpPeerTable
+  (state, admin stop, remote AS, time established, last error) and OSPF-MIB ospfNbrTable (state,
+  router id), on routers, switches and other devices with SNMP; every minute where neighbours are
+  listed, every 30 minutes elsewhere. A neighbour that was up and is not (BGP not established, OSPF
+  below 2-Way, or no longer listed) raises one MAJOR alarm per device and protocol
+  (`BGP_PEER_DOWN`, `OSPF_NEIGHBOR_DOWN`) listing them; administrative stops and peers never up are
+  not alarmed. Whether RouterOS publishes these tables on IFB's version is not checked yet.
+- **Servers**: device type **Server** (Linux / Windows with SNMP): CPU, memory, uptime as before, and
+  **each disk** (`NmsDevice.storage`, hrStorage fixed disks; snap images, /run, /dev, /sys, /proc and
+  container layers left out). The disk alarm and meter now use the **fullest** disk instead of all
+  disks added together (unchanged for MikroTik's single disk).
+- **SNMP traps** (`lib/nms/traps.ts`, worker `scripts/nms-traps.ts`, Compose service `nms-traps`):
+  UDP 1162 in the container, host 162 mapped to it (`NMS_TRAP_HOST_PORT`, `NMS_TRAP_ADDRESS` to listen
+  on one address). Accepted only from a monitored device's management address with that device's
+  own v2c community (v3 traps are refused for now). A trap does not change state itself: an OLT's
+  trap makes its ONU status be read at once (the ONT loop now checks every 10 s); a BGP / OSPF trap
+  reads the neighbours; other traps poll the device at once. Traps kept 30 days (`NmsTrap`).
+  Receiver counters and turned-away addresses are shown to the platform operator only.
+- Screen: Network monitoring → **Routing & traps** (neighbours, traps, how to set devices up).
+  API `GET/POST /api/nms/routing`. Migration `20261201160000_t8_monitoring_breadth`.
+  Tests: `lib/nms/neighbors.test.ts`, `tests/integration/routing-traps.test.ts` (a real trap over UDP).
+- Needs from IFB: permission and the commands to point the routers' and OLT's traps at the server
+  (management network only).
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,
