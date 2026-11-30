@@ -48,7 +48,7 @@ export async function notifyMentions(senders: ChannelSenders, options: { now?: D
 
     const where = (m: (typeof mentions)[number]) => (m.message.channel.kind === "DIRECT" ? "a direct message" : `#${m.message.channel.name}`);
     const line = (m: (typeof mentions)[number]) => {
-      const text = plainText(m.message.body).replace(/\s+/g, " ").trim();
+      const text = plainText(m.message.body).replace(/\s+/g, " ").trim() || "shared a file";
       return `${m.message.author?.displayName ?? "Someone"} in ${where(m)}: “${text.length > 160 ? `${text.slice(0, 157)}…` : text}”`;
     };
     const link = appUrl ? `${appUrl}/?chat=${encodeURIComponent(mentions[mentions.length - 1].message.channelId)}` : null;

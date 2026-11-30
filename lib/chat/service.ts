@@ -1,5 +1,7 @@
 import { Prisma, type ChatChannel } from "@prisma/client";
 import { canSeeChannel, channelAudience, ensureDefaultChannels, type ChatUser } from "@/lib/chat/access";
+import { MAX_ATTACHMENTS_PER_MESSAGE, presentAttachment } from "@/lib/chat/attachments";
+import { REACTIONS } from "@/lib/chat/reactions";
 import { cleanBody, MAX_MESSAGE_LENGTH, parseMessage, serialize, type Segment } from "@/lib/chat/tokens";
 import { publish } from "@/lib/nms/live";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +18,9 @@ const EDIT_WINDOW_MS = 15 * 60_000;
 export const messageSelect = {
   id: true, channelId: true, body: true, createdAt: true, editedAt: true, deletedAt: true, replyToId: true,
   author: { select: { id: true, displayName: true, role: true } },
+  // Never the file contents here: those are downloaded one by one.
+  attachments: { select: { id: true, name: true, type: true, size: true, width: true, height: true }, orderBy: { createdAt: "asc" } },
+  reactions: { select: { emoji: true, userId: true, createdAt: true, user: { select: { displayName: true } } }, orderBy: { createdAt: "asc" } },
 } satisfies Prisma.ChatMessageSelect;
 
 type MessageRow = Prisma.ChatMessageGetPayload<{ select: typeof messageSelect }>;
@@ -25,6 +30,12 @@ export function present(m: MessageRow, replyTo?: { id: bigint; body: string; del
   return {
     id: m.id.toString(), channelId: m.channelId, body: m.deletedAt ? "" : m.body, deleted: !!m.deletedAt,
     createdAt: m.createdAt, editedAt: m.editedAt, author: m.author,
+    attachments: m.deletedAt ? [] : m.attachments.map(presentAttachment),
+    // Grouped by emoji, in the order first used: who reacted (the client marks its own).
+    reactions: m.deletedAt ? [] : [...m.reactions.reduce((map, r) => {
+      const g = map.get(r.emoji) ?? { emoji: r.emoji, userIds: [] as string[], names: [] as string[] };
+      g.userIds.push(r.userId); g.names.push(r.user.displayName); map.set(r.emoji, g); return map;
+    }, new Map<string, { emoji: string; userIds: string[]; names: string[] }>()).values()],
     replyTo: replyTo ? { id: replyTo.id.toString(), author: replyTo.author?.displayName ?? null, body: replyTo.deletedAt ? "" : replyTo.body.slice(0, 200), deleted: !!replyTo.deletedAt } : null,
   };
 }
@@ -110,9 +121,11 @@ async function resolveTokens(user: ChatUser, channel: ChatChannel, body: string)
   return { body: serialize(cleaned), mentioned: [...mentioned] };
 }
 
-export async function sendMessage(user: ChatUser, channel: ChatChannel, rawBody: string, replyToId: string | null) {
+export async function sendMessage(user: ChatUser, channel: ChatChannel, rawBody: string, replyToId: string | null, attachmentIds: string[] = []) {
   const body = cleanBody(rawBody);
-  if (!body) throw new ChatError("Write a message.");
+  const files = [...new Set(attachmentIds)];
+  if (!body && !files.length) throw new ChatError("Write a message.");
+  if (files.length > MAX_ATTACHMENTS_PER_MESSAGE) throw new ChatError(`At most ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.`);
   if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be at most ${MAX_MESSAGE_LENGTH} characters.`);
   let replyTo: bigint | null = null;
   let original: { id: bigint; body: string; deletedAt: Date | null; author: { displayName: string } | null } | null = null;
@@ -122,10 +135,16 @@ export async function sendMessage(user: ChatUser, channel: ChatChannel, rawBody:
     if (!original) throw new ChatError("Unknown message to reply to.");
     replyTo = original.id;
   }
-  const resolved = await resolveTokens(user, channel, body);
+  const resolved = body ? await resolveTokens(user, channel, body) : { body: "", mentioned: channel.kind === "DIRECT" ? (await channelAudience(channel)).filter((p) => p.id !== user.id).map((p) => p.id) : [] };
   const now = new Date();
   const message = await prisma.$transaction(async (tx) => {
-    const created = await tx.chatMessage.create({ data: { organizationId: user.organizationId, channelId: channel.id, authorId: user.id, body: resolved.body, replyToId: replyTo, createdAt: now }, select: messageSelect });
+    const draft = await tx.chatMessage.create({ data: { organizationId: user.organizationId, channelId: channel.id, authorId: user.id, body: resolved.body, replyToId: replyTo, createdAt: now }, select: { id: true } });
+    if (files.length) {
+      // Only my own uploads to this conversation that are not attached to anything yet.
+      const linked = await tx.chatAttachment.updateMany({ where: { id: { in: files }, uploaderId: user.id, channelId: channel.id, messageId: null }, data: { messageId: draft.id } });
+      if (linked.count !== files.length) throw new ChatError("A file was not found. Attach it again.");
+    }
+    const created = await tx.chatMessage.findUniqueOrThrow({ where: { id: draft.id }, select: messageSelect });
     if (resolved.mentioned.length) {
       await tx.chatMention.createMany({ data: resolved.mentioned.map((userId) => ({ organizationId: user.organizationId, messageId: created.id, channelId: channel.id, userId })), skipDuplicates: true });
     }
@@ -238,8 +257,9 @@ export async function editMessage(user: ChatUser, messageId: bigint, rawBody: st
   if (message.authorId !== user.id) throw new ChatError("You can only edit your own messages.", 403);
   if (Date.now() - message.createdAt.getTime() > EDIT_WINDOW_MS) throw new ChatError("Messages can be edited for 15 minutes after sending.", 409);
   const body = cleanBody(rawBody);
-  if (!body || body.length > MAX_MESSAGE_LENGTH) throw new ChatError(body ? `Messages can be at most ${MAX_MESSAGE_LENGTH} characters.` : "Write a message.");
-  const resolved = await resolveTokens(user, message.channel, body);
+  const hasFiles = (await prisma.chatAttachment.count({ where: { messageId } })) > 0;
+  if ((!body && !hasFiles) || body.length > MAX_MESSAGE_LENGTH) throw new ChatError(body ? `Messages can be at most ${MAX_MESSAGE_LENGTH} characters.` : "Write a message.");
+  const resolved = body ? await resolveTokens(user, message.channel, body) : { body: "", mentioned: [] as string[] };
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.chatMessage.update({ where: { id: messageId }, data: { body: resolved.body, editedAt: new Date() }, select: messageSelect });
     // New mentions added by the edit are notified; removed ones stay as they were.
@@ -259,9 +279,29 @@ export async function deleteMessage(user: ChatUser, messageId: bigint) {
   await prisma.$transaction(async (tx) => {
     await tx.chatMessage.update({ where: { id: messageId }, data: { deletedAt: new Date() } });
     await tx.chatMention.deleteMany({ where: { messageId, seenAt: null, notifiedAt: null } });
+    // A deleted message takes its files and reactions with it.
+    await tx.chatAttachment.deleteMany({ where: { messageId } });
+    await tx.chatReaction.deleteMany({ where: { messageId } });
     if (!own) {
       await tx.auditEvent.create({ data: { organizationId: user.organizationId, actorId: user.id, action: "CHAT_MESSAGE_REMOVED", entityType: "ChatMessage", entityId: message.channelId, details: { label: "Removed another person's chat message", messageId: messageId.toString(), authorId: message.authorId } } });
     }
   });
   await publish([user.organizationId], "chat");
+}
+
+/** Add my reaction, or take it back if I already reacted with that emoji. */
+export async function toggleReaction(user: ChatUser, messageId: bigint, emoji: string) {
+  if (!(REACTIONS as readonly string[]).includes(emoji)) throw new ChatError("Choose one of the reactions offered.");
+  const message = await prisma.chatMessage.findFirst({ where: { id: messageId, organizationId: user.organizationId }, include: { channel: true } });
+  if (!message || message.deletedAt) throw new ChatError("Message not found.", 404);
+  const member = await prisma.chatMember.findUnique({ where: { channelId_userId: { channelId: message.channelId, userId: user.id } } });
+  if (!canSeeChannel(message.channel, user, !!member) || message.channel.archivedAt) throw new ChatError("Message not found.", 404);
+  if (message.channel.kind === "GROUP" && !member) throw new ChatError("Join the group to react in it.", 403);
+  const key = { messageId_userId_emoji: { messageId, userId: user.id, emoji } };
+  const existing = await prisma.chatReaction.findUnique({ where: key });
+  if (existing) await prisma.chatReaction.delete({ where: key });
+  else await prisma.chatReaction.create({ data: { organizationId: user.organizationId, messageId, userId: user.id, emoji } }).catch((e) => { if ((e as { code?: string }).code !== "P2002") throw e; });
+  await publish([user.organizationId], "chat");
+  const row = await prisma.chatMessage.findUniqueOrThrow({ where: { id: messageId }, select: messageSelect });
+  return { added: !existing, message: present(row) };
 }

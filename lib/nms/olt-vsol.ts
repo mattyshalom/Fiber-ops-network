@@ -56,3 +56,20 @@ export function vsolPonIfIndex(pon: number, interfaces: Array<{ ifIndex: number;
   const port = interfaces.find((i) => new RegExp(`^[GE]PON0/${pon}$`, "i").test(i.name));
   return port ? port.ifIndex : pon;
 }
+
+/**
+ * The auto-find list (MIB V1600G, gOnuAutoFind, …6.1.2): ONUs plugged in but not registered.
+ * Rows <PON>.<n>, only while such ONUs are present (empty in the walk of 2026-11-24).
+ *   base   …6.1.2.1.1: 3 serial, 4 state (the OLT's own value; kept as reported)
+ *   detail …6.1.2.2.1: 5 LOID, 7 model, 8 firmware version
+ */
+const FIND = "1.3.6.1.4.1.37950.1.1.6.1.2";
+export const VSOL_AUTOFIND = {
+  baseSerial: `${FIND}.1.1.3`,
+  baseState: `${FIND}.1.1.4`,
+  detailLoid: `${FIND}.2.1.5`,
+  detailModel: `${FIND}.2.1.7`,
+  detailVersion: `${FIND}.2.1.8`,
+} as const;
+/** The model each registered ONU reports (…6.1.1.2.1.6: "F670LV9.0"; "unknown" when it does not say). */
+export const VSOL_ONT_MODEL = `${ONU}.2.1.6`;

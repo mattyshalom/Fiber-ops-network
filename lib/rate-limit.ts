@@ -23,6 +23,8 @@ export const RATE_LIMITS = {
   usageLinkView: { name: "usage-link-view", limit: 60, windowMs: 60_000 },
   wallDisplayView: { name: "wall-display-view", limit: 30, windowMs: 60_000 },
   chatSend: { name: "chat-send", limit: 30, windowMs: 60_000 },
+  chatUpload: { name: "chat-upload", limit: 40, windowMs: 10 * 60_000 },
+  chatReact: { name: "chat-react", limit: 60, windowMs: 60_000 },
   chatCreate: { name: "chat-create", limit: 20, windowMs: 10 * 60_000 },
   portalCode: { name: "portal-code", limit: 10, windowMs: 10 * 60_000 },
   portalVerify: { name: "portal-verify", limit: 20, windowMs: 10 * 60_000 },

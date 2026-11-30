@@ -3351,3 +3351,76 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 /* Traffic card: pick the network total or one port (overview) */
 .nms-ov-pick { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .nms-ov-pick .select-input { max-width: min(320px, 60vw); padding-top: 4px; padding-bottom: 4px; font-size: 9px; }
+
+/* ONU discovery (docs/p13 T2) */
+.nms-discovery { display: grid; gap: 10px; }
+.nms-disc-olts { display: grid; gap: 6px; }
+.nms-disc-olt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 7px 9px; border: 1px solid var(--edge-soft); border-radius: 6px; }
+.nms-disc-olt .nms-sub { margin: 0; }
+.nms-disc-title { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 11px; }
+.nms-disc-badge { margin-left: 8px; padding: 2px 7px; border-radius: 10px; color: var(--status-warning-text, #8a5a00); background: var(--status-warning-bg, #fff4d6); font-size: 8px; font-weight: 700; vertical-align: middle; }
+.nms-disc-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 9px; }
+.nms-disc-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.nms-disc-list .nms-sub { margin: 0; }
+.nms-disc-toggle { justify-self: start; }
+
+/* Team chat: files, photos and reactions */
+.chat-files { display: grid; gap: 6px; margin-top: 4px; }
+.chat-photos { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.chat-photos.count-1 { --cols: 1; } .chat-photos.count-2 { --cols: 2; } .chat-photos.count-3 { --cols: 3; }
+.chat-photos a { display: block; overflow: hidden; border: 1px solid var(--edge-soft); border-radius: 6px; background: var(--status-neutral-bg); }
+.chat-photos img { display: block; width: 100%; height: auto; max-height: 320px; object-fit: cover; }
+.chat-photos.count-2 img, .chat-photos.count-3 img { height: 140px; }
+.chat-file { display: inline-flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; padding: 6px 9px; border: 1px solid var(--edge-soft); border-radius: 6px; color: inherit; text-decoration: none; font-size: 10px; }
+.chat-file:hover { border-color: var(--edge); }
+.chat-file small { color: var(--text-soft); }
+.chat-file-name { overflow: hidden; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chat-reaction { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--edge-soft); border-radius: 12px; background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 18px; }
+.chat-reaction span { font-size: 9px; font-weight: 600; }
+.chat-reaction.mine { border-color: #3479ac; background: rgba(52, 121, 172, .12); }
+.chat-reaction:disabled { cursor: default; }
+.chat-react-wrap { position: relative; display: inline-flex; }
+.chat-react-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--edge); border-radius: 18px; background: var(--surface, #fff); box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
+.chat-react-menu button { padding: 2px 4px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font-size: 17px; line-height: 1; }
+.chat-react-menu button:hover { background: var(--status-neutral-bg); }
+.chat-pending { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+.chat-pending li { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 6px; border: 1px solid var(--edge-soft); border-radius: 6px; font-size: 9px; }
+.chat-pending li.failed { border-color: var(--status-danger-text); color: var(--status-danger-text); }
+.chat-pending img { width: 34px; height: 34px; border-radius: 4px; object-fit: cover; }
+.chat-pending small { display: inline-flex; align-items: center; gap: 3px; color: var(--text-soft); }
+.chat-pending li.failed small { color: inherit; }
+.chat-composer.dragging { outline: 2px dashed #3479ac; outline-offset: 2px; }
+.chat-attach { align-self: center; }
+
+/* IP address management (docs/p13 T6) */
+.nms-ipam { display: grid; gap: 10px; }
+.nms-ipam-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 10px; }
+.nms-ipam-summary .nms-sub { margin: 0; }
+.nms-ipam-tab { display: grid; gap: 10px; }
+.nms-ipam-add { justify-self: start; }
+.nms-ipam-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 10px; align-items: end; padding: 10px; border: 1px solid var(--edge-soft); border-radius: 7px; }
+.nms-ipam-form > label:not(.nms-check) { display: grid; gap: 4px; }
+.nms-ipam-wide { grid-column: 1 / -1; }
+.nms-ipam-form .nms-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.nms-ipam-use { min-width: 140px; }
+.nms-ipam-bar { display: block; height: 6px; margin-bottom: 3px; overflow: hidden; border-radius: 3px; background: var(--status-neutral-bg); }
+.nms-ipam-bar span { display: block; height: 100%; background: #3479ac; }
+.nms-ipam-bar span.warn { background: #c88a12; }
+.nms-ipam-bar span.bad { background: #b3402e; }
+.nms-ipam-actions { white-space: nowrap; }
+.nms-ipam-suggest { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--edge-soft); }
+.nms-ipam-suggest ul, .nms-ipam-problems { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 9px; }
+.nms-ipam-suggest li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.nms-ipam-suggest .nms-sub { margin: 0; }
+.nms-ipam-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nms-ipam-search .nms-search { flex: 1 1 280px; }
+.nms-ipam-sub { margin-top: 6px; }
+.nms-ipam-problems li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 5px; color: var(--status-warning-text); background: var(--status-warning-bg); }
+.nms-ipam-problems li.error { color: var(--status-danger-text); background: var(--status-danger-bg); }
+.nms-ipam-cust { position: relative; display: block; }
+.nms-ipam-cust-list { position: absolute; z-index: 10; left: 0; right: 0; margin: 2px 0 0; padding: 4px; list-style: none; border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); box-shadow: 0 4px 12px rgba(0,0,0,.12); font-size: 9px; }
+.nms-ipam-cust-list button { width: 100%; padding: 4px 6px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.nms-ipam-cust-list button:hover { background: var(--status-neutral-bg); }
+.nms-ipam-picked { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; }
+.nms-chip.nms-chip-bad { color: var(--status-danger-text); }

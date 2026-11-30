@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1 and T3 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3 and T6 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -194,3 +194,45 @@ Rules for every adapter:
   returns; staff resolve). The alarm view shows the linked incident instead of a second button.
 - Migration `20261201090000_t1_security_alarm_incidents`. Tests:
   `tests/integration/alarm-incidents.test.ts` (including: no outage notice goes out for them).
+
+### T2. ONU discovery (2026-11-29). Reads only
+- **Waiting ONUs** (VSOL): the OLT's auto-find list, MIB V1600G `gOnuAutoFind` (`…37950.1.1.6.1.2`):
+  base table (serial, state) and detail table (LOID, model, firmware), read on the status schedule
+  (every minute on small OLTs) as task `ont.discover.<id>`; "Refresh now" includes it. The table was
+  empty in IFB's walk; the column layout is from the published MIB, and the state value is shown as
+  reported. Huawei and ZTE: not read (no OLT to check against); `OltProfile.autofind` turns it on per make.
+- **New ONTs**: an ONT that appears after discovery started for that OLT (`ont.discovery.since.<id>`)
+  and serves no customer (any make; covers OLTs that auto-learn, as IFB's has an auto-learn rule).
+  A new ONT makes its serial read due at once.
+- **OntDiscovery** (one per OLT and serial): stage UNREGISTERED / REGISTERED / GONE, who it is for
+  (for provisioning), dismissed with a note (audited). Needs attention = waiting, or registered
+  with no customer, and not dismissed.
+- **Alarm** `ONU_DISCOVERED` (warning), one per OLT, while anything needs attention.
+- **History** in `NmsOntEvent` (`detail` added): REGISTERED, SERIAL_CHANGED, MOVED (the customer
+  link follows: `matchedBy` MOVED), REMOVED; kept 400 days (ups and downs still 30).
+- **ONT maker and model**: `NmsOnt.vendorCode` from the serial, `model` from the OLT (VSOL
+  `…6.1.1.2.1.6`).
+- Screen: Network monitoring → **ONU discovery**. API `GET/POST /api/nms/discovery`,
+  `PATCH /api/nms/discovery/:id`. Migration `20261201100000_t2_onu_discovery`.
+- Tests: `lib/nms/onu-discovery.test.ts`, `tests/integration/onu-discovery.test.ts` (fake VSOL).
+
+### T6. IP address management (2026-11-30). Records and reads only
+- **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,
+  customer static, PPPoE / DHCP / CGNAT pool, public block), PoP, VLAN, gateway, ASN and
+  "announced". Nesting is computed from the networks; each shows how many addresses are in use.
+- **Addresses in use**, from every source without copying: recorded addresses (`IpAssignment`:
+  static, reserved, gateway; customer or device), subscriptions' static IPs, PPPoE session
+  addresses (RADIUS accounting, online or last 7 days), and what routers report (`IpObservation`).
+- **Router reads** (`lib/ipam/collect.ts`): IP-MIB interface addresses and masks, and the ARP
+  table, every device with SNMP, once an hour (poller), "Read routers now"; kept 30 days.
+- **VLANs** (`IpVlan`), with VLAN numbers found in device interface names (vlan300, ether1.300)
+  suggested.
+- **Problems**: an address used by two customers, configured on two devices, answering from two
+  MACs; a fixed address inside a pool; a reserved address in use; addresses outside every prefix;
+  pools and customer blocks 90 % full. **Suggestions**: networks seen on router interfaces that no
+  prefix covers, one click to add.
+- **Search**: an address, a network, a customer, a MAC.
+- Not done: DHCP leases and pools from MikroTik (not in SNMP; needs the RouterOS API), CGNAT
+  port-block tracking, IP conflict alarms.
+- Screen: Network monitoring → **IP addresses**. API `GET/POST /api/nms/ipam` (audited).
+  Migration `20261201120000_ipam`. Tests: `lib/ipam/*.test.ts`, `tests/integration/ipam.test.ts`.

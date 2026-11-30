@@ -1,7 +1,8 @@
 import { decryptCredentials } from "@/lib/nms/credentials";
 import { syncOntAlarms } from "@/lib/nms/ont-alarms";
 import { downCause, HUAWEI_ONT, isHuaweiOlt, lightDbm, normalizeSerial, ontIndex, ontSerial, runStatus, temperatureC } from "@/lib/nms/olt-huawei";
-import { isVsolOlt, VSOL_ONT, vsolDownCause, vsolName, vsolNumber, vsolPonIfIndex, vsolSerial, vsolStatus } from "@/lib/nms/olt-vsol";
+import { isVsolOlt, VSOL_ONT, VSOL_ONT_MODEL, vsolDownCause, vsolName, vsolNumber, vsolPonIfIndex, vsolSerial, vsolStatus } from "@/lib/nms/olt-vsol";
+import { lifecycleChanges, modelText, noteNewOnts, readAutofind, saveAutofind, syncDiscoveryAlarm, vendorFromSerial, type Placed } from "@/lib/nms/onu-discovery";
 import { openSession } from "@/lib/nms/snmp";
 import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
 import { moduleWhere } from "@/lib/modules";
@@ -41,16 +42,16 @@ export function ontIntervals(onts: number) {
 
 /** "Refresh now": make every ONT read for this OLT due, so the poller runs them within seconds. */
 export async function refreshOntsNow(deviceId: string) {
-  await prisma.nmsWorkerState.updateMany({ where: { key: { in: [`ont.status.${deviceId}`, `ont.config.${deviceId}`, `ont.light.${deviceId}`] } }, data: { value: "2000-01-01T00:00:00.000Z" } });
+  await prisma.nmsWorkerState.updateMany({ where: { key: { in: [`ont.status.${deviceId}`, `ont.config.${deviceId}`, `ont.light.${deviceId}`, `ont.discover.${deviceId}`] } }, data: { value: "2000-01-01T00:00:00.000Z" } });
 }
 
 type Device = { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string };
-export type OntTaskResult = { device: string; task: "status" | "light" | "config"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number };
+export type OntTaskResult = { device: string; task: "status" | "light" | "config" | "discover"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number; added?: number; left?: number };
 
 /** What one OLT make's ONT tables mean. Rows are indexed <PON>.<ONT>. */
 export type OltProfile = {
   vendor: string;
-  columns: { status: string; cause: string; serial: string; description: string | null; rx: string; tx: string; temp: string };
+  columns: { status: string; cause: string; serial: string; description: string | null; rx: string; tx: string; temp: string; model?: string | null };
   status: (v: unknown) => "ONLINE" | "OFFLINE" | "UNKNOWN";
   cause: (v: unknown) => { cause: string | null; code: number | null };
   serial: (v: unknown) => string | null;
@@ -62,6 +63,8 @@ export type OltProfile = {
   lightPerPort: boolean;
   /** The index's PON part is already the port's ifIndex (Huawei), or a PON number to map to it (VSOL). */
   ponIsIfIndex: boolean;
+  /** The OLT's list of ONUs waiting unregistered can be read (checked on a real OLT of this make; T2). */
+  autofind: boolean;
 };
 
 const text = (v: unknown) => (Buffer.isBuffer(v) ? v.toString("utf8").replace(/\0+$/, "").trim() || null : typeof v === "string" ? v.trim() || null : null);
@@ -73,17 +76,17 @@ export const HUAWEI_PROFILE: OltProfile = {
   cause: (v) => ({ cause: downCause(v), code: typeof v === "number" ? v : null }),
   serial: ontSerial, description: text,
   rx: (v) => lightDbm(v, "rx"), tx: (v) => lightDbm(v, "tx"), temp: temperatureC,
-  lightPerPort: true, ponIsIfIndex: true,
+  lightPerPort: true, ponIsIfIndex: true, autofind: false,
 };
 
 export const VSOL_PROFILE: OltProfile = {
   vendor: "VSOL",
-  columns: { status: VSOL_ONT.runStatus, cause: VSOL_ONT.lastDownReason, serial: VSOL_ONT.serial, description: VSOL_ONT.name, rx: VSOL_ONT.rxPower, tx: VSOL_ONT.txPower, temp: VSOL_ONT.temperature },
+  columns: { status: VSOL_ONT.runStatus, cause: VSOL_ONT.lastDownReason, serial: VSOL_ONT.serial, description: VSOL_ONT.name, rx: VSOL_ONT.rxPower, tx: VSOL_ONT.txPower, temp: VSOL_ONT.temperature, model: VSOL_ONT_MODEL },
   status: vsolStatus,
   cause: (v) => ({ cause: vsolDownCause(v), code: null }),
   serial: vsolSerial, description: vsolName,
   rx: (v) => vsolNumber(v, -50, 3), tx: (v) => vsolNumber(v, -10, 10), temp: (v) => vsolNumber(v, -40, 120),
-  lightPerPort: false, ponIsIfIndex: false,
+  lightPerPort: false, ponIsIfIndex: false, autofind: true,
 };
 
 export function profileFor(d: { kind: string; vendor: string | null; sysObjectId: string | null }) {
@@ -122,9 +125,11 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
   const before = new Map((await prisma.nmsOnt.findMany({ where: { deviceId: d.id }, select: { ponIfIndex: true, ontId: true, status: true } })).map((o) => [`${o.ponIfIndex}.${o.ontId}`, o.status]));
   let wentOffline = 0; let cameOnline = 0;
   const rows = [...status.values()];
-  const changes: Array<{ pon: number; ont: number; kind: "OFFLINE" | "ONLINE" }> = [];
+  const changes: Array<{ pon: number; ont: number; kind: "OFFLINE" | "ONLINE" | "REGISTERED" }> = [];
   for (const r of rows) {
     const was = before.get(`${r.pon}.${r.ont}`);
+    // A new ONT on an OLT already read before (T2): recorded, and its serial is read at once.
+    if (was === undefined && before.size) changes.push({ pon: r.pon, ont: r.ont, kind: "REGISTERED" });
     if (was === "ONLINE" && r.status === "OFFLINE") { wentOffline++; changes.push({ pon: r.pon, ont: r.ont, kind: "OFFLINE" }); }
     if (was === "OFFLINE" && r.status === "ONLINE") { cameOnline++; changes.push({ pon: r.pon, ont: r.ont, kind: "ONLINE" }); }
   }
@@ -149,9 +154,18 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
       FROM unnest(${changes.map((c) => c.pon)}::float8[], ${changes.map((c) => c.ont)}::int[], ${changes.map((c) => c.kind)}::text[]) AS v(pon, ont, kind)
       JOIN "NmsOnt" o ON o."deviceId" = ${d.id}::uuid AND o."ponIfIndex" = v.pon AND o."ontId" = v.ont`;
   }
-  await prisma.$executeRaw`DELETE FROM "NmsOntEvent" e USING "NmsOnt" o WHERE e."ontId" = o.id AND o."deviceId" = ${d.id}::uuid AND e.at < now() - interval '30 days'`;
+  // Ups and downs are kept 30 days; registrations, replacements, moves and removals a year (T2).
+  await prisma.$executeRaw`DELETE FROM "NmsOntEvent" e USING "NmsOnt" o WHERE e."ontId" = o.id AND o."deviceId" = ${d.id}::uuid
+    AND ((e.kind IN ('OFFLINE', 'ONLINE') AND e.at < now() - interval '30 days') OR e.at < now() - interval '400 days')`;
+  if (changes.some((c) => c.kind === "REGISTERED")) await prisma.nmsWorkerState.updateMany({ where: { key: `ont.config.${d.id}` }, data: { value: "2000-01-01T00:00:00.000Z" } });
   // A complete read that no longer lists an ONT: it was removed from the OLT.
-  if (a.complete && b.complete) await prisma.nmsOnt.updateMany({ where: { deviceId: d.id, seenAt: { lt: started }, status: { not: "REMOVED" } }, data: { status: "REMOVED", statusSince: new Date() } });
+  if (a.complete && b.complete) {
+    const gone = await prisma.nmsOnt.findMany({ where: { deviceId: d.id, seenAt: { lt: started }, status: { not: "REMOVED" } }, select: { id: true } });
+    if (gone.length) await prisma.$transaction([
+      prisma.nmsOnt.updateMany({ where: { id: { in: gone.map((g) => g.id) } }, data: { status: "REMOVED", statusSince: new Date() } }),
+      prisma.nmsOntEvent.createMany({ data: gone.map((g) => ({ organizationId: d.organizationId, ontId: g.id, kind: "REMOVED" })) }),
+    ]);
+  }
   // Grouped alarms only from a complete read (a partial one would look like ONTs vanishing).
   const alarms = a.complete && b.complete ? await syncOntAlarms(d) : 0;
   return { rows: rows.length, complete: a.complete && b.complete, error: a.error ?? b.error, wentOffline, cameOnline, alarms };
@@ -192,24 +206,51 @@ export async function readLight(d: Device, s: Session, p: OltProfile = HUAWEI_PR
 /** Serial numbers and descriptions, then match unmatched ONTs to customers. */
 export async function readConfig(d: Device, s: Session, p: OltProfile = HUAWEI_PROFILE) {
   const ponOf = await ponMapper(d, p);
-  const cfg = new Map<string, { pon: number; ont: number; serial: string | null; description: string | null }>();
-  const a = await readColumn(s, p.columns.serial, ponOf, (key, pon, ont, v) => cfg.set(key, { pon, ont, serial: p.serial(v), description: null }));
+  const cfg = new Map<string, { pon: number; ont: number; serial: string | null; description: string | null; model: string | null }>();
+  const a = await readColumn(s, p.columns.serial, ponOf, (key, pon, ont, v) => cfg.set(key, { pon, ont, serial: p.serial(v), description: null, model: null }));
   const b = p.columns.description
     ? await readColumn(s, p.columns.description, ponOf, (key, pon, ont, v) => {
-      const row = cfg.get(key) ?? { pon, ont, serial: null, description: null };
+      const row = cfg.get(key) ?? { pon, ont, serial: null, description: null, model: null };
       row.description = p.description(v);
       cfg.set(key, row);
     })
     : { complete: true, error: null };
+  // The model, where the OLT reports it (VSOL). Missing or failing: kept as it was.
+  if (p.columns.model) await readColumn(s, p.columns.model, ponOf, (key, _pon, _ont, v) => { const row = cfg.get(key); if (row) row.model = modelText(v); });
   const rows = [...cfg.values()];
+
+  // History (T2): replacements and moves, worked out against the list as it was.
+  const ponNames = new Map((await prisma.nmsInterface.findMany({ where: { deviceId: d.id }, select: { ifIndex: true, name: true } })).map((i) => [i.ifIndex, i.name]));
+  const place = (dev: string, pon: number, ont: number) => `${dev} ${ponNames.get(pon) ?? `PON ${pon}`} ONT ${ont}`;
+  const beforeRows = await prisma.nmsOnt.findMany({ where: { deviceId: d.id }, select: { id: true, deviceId: true, ponIfIndex: true, ontId: true, serial: true, customerId: true, status: true } });
+  const before: Placed[] = beforeRows.filter((b) => b.status !== "REMOVED").map((b) => ({ id: b.id, deviceId: b.deviceId, pon: b.ponIfIndex, ont: b.ontId, serial: b.serial, customerId: b.customerId, place: place(d.name, b.ponIfIndex, b.ontId) }));
+  const removedHere = beforeRows.filter((b) => b.status === "REMOVED").map((b) => ({ id: b.id, deviceId: b.deviceId, pon: b.ponIfIndex, ont: b.ontId, serial: b.serial, customerId: b.customerId, place: place(d.name, b.ponIfIndex, b.ontId) }));
+  const serials = rows.flatMap((r) => (r.serial ? [r.serial] : []));
+  const elsewhere: Placed[] = serials.length ? (await prisma.nmsOnt.findMany({ where: { organizationId: d.organizationId, deviceId: { not: d.id }, serial: { in: serials } }, select: { id: true, deviceId: true, ponIfIndex: true, ontId: true, serial: true, customerId: true, device: { select: { name: true } } } }))
+    .map((o) => ({ id: o.id, deviceId: o.deviceId, pon: o.ponIfIndex, ont: o.ontId, serial: o.serial, customerId: o.customerId, place: `${o.device.name} PON ${o.ponIfIndex} ONT ${o.ontId}` })) : [];
+  const history = before.length ? lifecycleChanges(before, rows, d.id, [...removedHere, ...elsewhere]) : [];
+
   if (rows.length) {
     await prisma.$executeRaw`
-      INSERT INTO "NmsOnt" (id, "organizationId", "deviceId", "ponIfIndex", "ontId", serial, description, "seenAt", "createdAt", "updatedAt")
-      SELECT gen_random_uuid(), ${d.organizationId}::uuid, ${d.id}::uuid, v.pon, v.ont, v.serial, v.descr, now(), now(), now()
-      FROM unnest(${rows.map((r) => r.pon)}::float8[], ${rows.map((r) => r.ont)}::int[], ${rows.map((r) => r.serial)}::text[], ${rows.map((r) => r.description)}::text[]) AS v(pon, ont, serial, descr)
-      ON CONFLICT ("deviceId", "ponIfIndex", "ontId") DO UPDATE SET serial = EXCLUDED.serial, description = EXCLUDED.description, "updatedAt" = now()`;
+      INSERT INTO "NmsOnt" (id, "organizationId", "deviceId", "ponIfIndex", "ontId", serial, description, model, "vendorCode", "seenAt", "createdAt", "updatedAt")
+      SELECT gen_random_uuid(), ${d.organizationId}::uuid, ${d.id}::uuid, v.pon, v.ont, v.serial, v.descr, v.model, v.maker, now(), now(), now()
+      FROM unnest(${rows.map((r) => r.pon)}::float8[], ${rows.map((r) => r.ont)}::int[], ${rows.map((r) => r.serial)}::text[], ${rows.map((r) => r.description)}::text[],
+        ${rows.map((r) => r.model)}::text[], ${rows.map((r) => vendorFromSerial(r.serial).code)}::text[]) AS v(pon, ont, serial, descr, model, maker)
+      ON CONFLICT ("deviceId", "ponIfIndex", "ontId") DO UPDATE SET serial = EXCLUDED.serial, description = EXCLUDED.description,
+        model = COALESCE(EXCLUDED.model, "NmsOnt".model), "vendorCode" = EXCLUDED."vendorCode", "updatedAt" = now()`;
+  }
+  if (history.length) {
+    const ids = new Map((await prisma.nmsOnt.findMany({ where: { deviceId: d.id }, select: { id: true, ponIfIndex: true, ontId: true, customerId: true } })).map((o) => [`${o.ponIfIndex}.${o.ontId}`, o]));
+    for (const h of history) {
+      const o = ids.get(`${h.pon}.${h.ont}`); if (!o) continue;
+      await prisma.nmsOntEvent.create({ data: { organizationId: d.organizationId, ontId: o.id, kind: h.kind, detail: h.detail.slice(0, 200) } });
+      // A moved ONU keeps serving the same customer.
+      if (h.kind === "MOVED" && h.carryCustomerFrom && !o.customerId) await prisma.nmsOnt.update({ where: { id: o.id }, data: { customerId: h.carryCustomerFrom, matchedBy: "MOVED" } });
+    }
   }
   const matched = await matchOnts(d.organizationId, d.id);
+  // New ONTs with no customer become discoveries, and the OLT's discovery alarm follows (T2).
+  if (a.complete) { await noteNewOnts(d); await syncDiscoveryAlarm(d); }
   return { rows: rows.length, complete: a.complete && b.complete, error: a.error ?? b.error, matched };
 }
 
@@ -255,6 +296,15 @@ export async function matchOnts(organizationId: string, deviceId?: string) {
   return updates.length;
 }
 
+/** The OLT's list of ONUs waiting unregistered (T2); makes without a checked auto-find table skip it. */
+export async function readDiscovery(d: Device, s: Session, p: OltProfile) {
+  if (!p.autofind) return { rows: 0, complete: true, error: null, added: 0, left: 0 };
+  const read = await readAutofind(s, await ponMapper(d, p));
+  const saved = await saveAutofind(d, read);
+  await syncDiscoveryAlarm(d);
+  return { rows: read.onus.length, complete: read.complete, error: read.error, ...saved };
+}
+
 /**
  * One pass over the OLTs: runs whatever is due on each (OLTs that are up, have
  * SNMP and a known make: Huawei, VSOL). Returns what was done, for the poller's log.
@@ -268,16 +318,17 @@ export async function runOntCycle(now = new Date()) {
     const count = await prisma.nmsOnt.count({ where: { deviceId: d.id } });
     const first = count === 0;
     const every = ontIntervals(count);
-    const tasks: Array<"status" | "light" | "config"> = [];
+    const tasks: Array<"status" | "light" | "config" | "discover"> = [];
     if (await claim(`ont.status.${d.id}`, every.status, now)) tasks.push("status");
     const configDue = await claim(`ont.config.${d.id}`, every.config, now);
     if (first || configDue) tasks.push("config");
     if (!first && await claim(`ont.light.${d.id}`, every.light, now)) tasks.push("light");
+    if (o.profile.autofind && await claim(`ont.discover.${d.id}`, every.status, now)) tasks.push("discover");
     if (!tasks.length) continue;
     const s = session(d);
     try {
       for (const task of tasks) {
-        const r = task === "status" ? await readStatus(d, s, o.profile) : task === "light" ? await readLight(d, s, o.profile) : await readConfig(d, s, o.profile);
+        const r = task === "status" ? await readStatus(d, s, o.profile) : task === "light" ? await readLight(d, s, o.profile) : task === "discover" ? await readDiscovery(d, s, o.profile) : await readConfig(d, s, o.profile);
         results.push({ device: d.name, task, ...r });
       }
     } finally { s.close(); }

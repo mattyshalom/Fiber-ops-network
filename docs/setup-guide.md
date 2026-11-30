@@ -335,6 +335,31 @@ location ~ ^/api/(live|nms)/stream$ {
 2. Set the OLT's **Upstream device** (Edit device) to the router it hangs off. When that router is down, the OLT's alarms are grouped under it instead of flooding the NOC.
 3. Match ONTs to customers with **Match customers** in the ONTs section, or let the network assistant (section 6e) suggest them. Suggestions come from names, phone numbers and account numbers (for example `IFB221`) in the ONT's description, or in the ONU name the OLT reports (VSOL: `GPON01ONU11 IFB221-…`), and from ONTs that go down together with a customer's PPPoE login. Or import a list of `serial,account`. **Tip:** write the account number into each ONT's description on the OLT when installing; it then matches by itself.
 4. Add an alert rule that includes PON alarms: "N ONTs lost signal (fibre)" and "N customers lost power".
+5. **ONU discovery** (button in Network monitoring) lists, for every OLT:
+   - **Waiting to be registered**: ONUs plugged into a PON port but not registered on the OLT
+     (VSOL: read every minute from the OLT's auto-find list), with serial, maker, model, firmware
+     and LOID. Choose who each is **for**; register it on the OLT; or **Dismiss** it with a reason.
+   - **New on the network, no customer**: ONTs that appear on the OLT after discovery started (also
+     those an OLT registers by itself) with no customer found. **Link** each to its customer.
+   - **Same serial in more than one place**, and the **ONT history**: registered, replaced (new
+     serial in the same place), moved (the customer link follows), removed. Kept a year.
+   An OLT with something waiting raises one **warning** alarm ("OLT: 2 new ONUs"); include warnings
+   in an alert rule to get it on Telegram. Nothing here changes the OLT: registering from FiberOps
+   comes later. Huawei and ZTE waiting lists are not read yet (not checked on a real OLT); their new
+   ONTs are still noticed.
+
+**IP addresses** (button in Network monitoring) keeps your address plan:
+1. **Prefixes**: add the networks you use (management, PPPoE pool, public block from your
+   upstream, CGNAT…) with what they are for, the PoP and VLAN. Networks the routers report that are
+   not recorded yet are listed under the table with an **Add** button.
+2. **Addresses**: search any address, network, customer or MAC to see who uses it: subscriptions'
+   static IPs and PPPoE session addresses are known already; routers' interface addresses and ARP
+   tables are read every hour (**Read routers now** to refresh). Record the others by hand
+   (a gateway, CCTV at the PoP, an address to keep free).
+3. **VLANs**: record them; VLAN numbers in device interface names (vlan300, ether1.300) are suggested.
+4. **Problems** lists conflicts: an address used by two customers or two devices, a fixed address
+   inside a pool, a reserved address in use, a pool nearly full.
+Nothing here changes a router: it is your records plus what the routers already report over SNMP.
 
 OLTs that list each customer's ONU as an interface (VSOL `GPON01ONU1`, `GPON01ONU2`…) have those
 entries shown as **ONT on a PON port**, not ports: a customer switching off is not a port-down
@@ -565,6 +590,14 @@ It runs on your server; no data leaves it.
 1. Set `CHAT_ENABLED=true` and redeploy.
 2. Open **Team chat**. The default channels are created the first time someone opens it.
 3. For mentions to reach people who are away, set up the Telegram bot and/or SMTP (section 7). Mentions and direct messages not seen within 2 minutes are sent by Telegram, otherwise by e-mail.
+4. **Photos and files** (evidence of a fibre cut, an ONT label, an OTDR report): press the
+   **paperclip**, paste a screenshot, or drop files on the message box. Up to 6 per message, 8 MB
+   each; large phone photos are shrunk before upload. Photos show in the conversation (click for
+   full size); other files download. Accepted: JPEG, PNG, WebP, GIF, PDF, Word, Excel, PowerPoint,
+   ZIP/KMZ, TXT, CSV, KML. Only people who can see the conversation can open them; deleting the
+   message deletes its files. Files are kept in the database, so they are in the nightly backup.
+5. **Reactions**: hover a message and press the smiley to react (👍 ✅ 👀 …); click a reaction to
+   add or take back yours. Hover a reaction to see who reacted.
 
 ### Check it worked
 - Mention a colleague who is signed out: they receive a Telegram message or e-mail within about 2 minutes, linking to the conversation.

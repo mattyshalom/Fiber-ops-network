@@ -181,6 +181,13 @@ enum ConnectionSide {
 }
 
 model Organization {
+  ipPrefixes               IpPrefix[]
+  ipVlans                  IpVlan[]
+  ipAssignments            IpAssignment[]
+  ipObservations           IpObservation[]
+  chatAttachments          ChatAttachment[]
+  chatReactions            ChatReaction[]
+  ontDiscoveries           OntDiscovery[]
   loginEvents              LoginEvent[]
   deviceOperations         DeviceOperation[]
   nmsOnts                  NmsOnt[]
@@ -303,6 +310,8 @@ model User {
   /// SHA-256 of the unused one-time recovery codes.
   totpRecoveryCodes         String[]                     @default([])
   loginEvents               LoginEvent[]
+  chatAttachments           ChatAttachment[]
+  chatReactions             ChatReaction[]
   deviceOperationsRequested DeviceOperation[]            @relation("DeviceOperationRequester")
   deviceOperationsApproved  DeviceOperation[]            @relation("DeviceOperationApprover")
   createdAt                 DateTime                     @default(now())
@@ -654,6 +663,8 @@ model FiberConnectionEndpoint {
 
 model Customer {
   onts             NmsOnt[]
+  ipAssignments    IpAssignment[]
+  ontDiscoveries   OntDiscovery[]          @relation("OntDiscoveryIntended")
   serviceRequests  ServiceRequest[]
   nmsInterfaces    NmsInterface[]
   subscriptions    Subscription[]
@@ -1288,6 +1299,9 @@ enum SnmpVersion {
 
 model NmsDevice {
   onts               NmsOnt[]
+  ipObservations     IpObservation[]
+  ipAssignments      IpAssignment[]
+  ontDiscoveries     OntDiscovery[]
   /// Changes from FiberOps are allowed on this device (T1); off until an administrator turns it on.
   writeEnabled       Boolean                @default(false)
   writeEnabledAt     DateTime?
@@ -1734,19 +1748,21 @@ model ChatMember {
 
 model ChatMessage {
   /// Increasing, so it doubles as the paging cursor and the read position.
-  id             BigInt        @id @default(autoincrement())
-  organizationId String        @db.Uuid
-  channelId      String        @db.Uuid
-  authorId       String?       @db.Uuid
+  id             BigInt           @id @default(autoincrement())
+  organizationId String           @db.Uuid
+  channelId      String           @db.Uuid
+  authorId       String?          @db.Uuid
   /// Text with tokens: @[Name](user:<id>) and #[Label](device|customer|alarm:<id>).
   body           String
   replyToId      BigInt?
-  createdAt      DateTime      @default(now())
+  createdAt      DateTime         @default(now())
   editedAt       DateTime?
   deletedAt      DateTime?
-  channel        ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  author         User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  channel        ChatChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author         User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
   mentions       ChatMention[]
+  attachments    ChatAttachment[]
+  reactions      ChatReaction[]
 
   @@index([channelId, id])
   @@index([organizationId, id])
@@ -2332,17 +2348,20 @@ model ServiceRequestEvent {
 /// on a slower schedule than ports (OLTs answer large tables slowly).
 model NmsOnt {
   events            NmsOntEvent[]
-  id                String        @id @default(uuid()) @db.Uuid
-  organizationId    String        @db.Uuid
-  deviceId          String        @db.Uuid
+  id                String         @id @default(uuid()) @db.Uuid
+  organizationId    String         @db.Uuid
+  deviceId          String         @db.Uuid
   /// The PON port's ifIndex (NmsInterface.ifIndex) and the ONT's number on it.
   ponIfIndex        Float
   ontId             Int
   serial            String?
   description       String?
+  /// Maker code from the serial (ZTEG, HWTC, VSOL ...) and the model the OLT reports, where it does (T2).
+  vendorCode        String?
+  model             String?
   /// ONLINE / OFFLINE / UNKNOWN
-  status            String        @default("UNKNOWN")
-  statusSince       DateTime      @default(now())
+  status            String         @default("UNKNOWN")
+  statusSince       DateTime       @default(now())
   /// Why it last went down, as the OLT reports it: LOS / DYING_GASP / OTHER (code kept as reported).
   lastDownCause     String?
   lastDownCode      Int?
@@ -2354,15 +2373,16 @@ model NmsOnt {
   temperatureC      Float?
   lightAt           DateTime?
   /// Last time the OLT listed it.
-  seenAt            DateTime      @default(now())
-  customerId        String?       @db.Uuid
+  seenAt            DateTime       @default(now())
+  customerId        String?        @db.Uuid
   /// SERIAL / DESCRIPTION / MANUAL (manual matches are never changed automatically).
   matchedBy         String?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  device            NmsDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  organization      Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device            NmsDevice      @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  customer          Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  discoveries       OntDiscovery[]
 
   @@unique([deviceId, ponIfIndex, ontId])
   @@index([deviceId, status])
@@ -2376,9 +2396,11 @@ model NmsOntEvent {
   id             BigInt   @id @default(autoincrement())
   organizationId String   @db.Uuid
   ontId          String   @db.Uuid
-  /// OFFLINE / ONLINE
+  /// OFFLINE / ONLINE (kept 30 days); REGISTERED / SERIAL_CHANGED / MOVED / REMOVED (kept a year, T2)
   kind           String
   at             DateTime @default(now())
+  /// What changed, e.g. "ZTEGDA515910 → ZTEGDA51AA01" or "from GPON0/1 ONT 3".
+  detail         String?
   ont            NmsOnt   @relation(fields: [ontId], references: [id], onDelete: Cascade)
 
   @@index([ontId, at])
@@ -2605,4 +2627,173 @@ model DeviceOperation {
 
   @@index([organizationId, status, createdAt])
   @@index([deviceId, status])
+}
+
+/// An ONU FiberOps found on an OLT that nobody has dealt with yet (docs/p13-operations-platform-plan.md T2):
+/// waiting unregistered on a PON port (the OLT's auto-find list), or newly registered on the
+/// network (it appeared after discovery was switched on). One row per OLT and serial.
+model OntDiscovery {
+  id                 String       @id @default(uuid()) @db.Uuid
+  organizationId     String       @db.Uuid
+  deviceId           String       @db.Uuid
+  serial             String
+  /// UNREGISTERED: first seen in the auto-find list. NEW_ONT: first seen registered.
+  source             String
+  /// UNREGISTERED (waiting) / REGISTERED (in the ONT list) / GONE (left the auto-find list unregistered)
+  stage              String
+  ponIfIndex         Float?
+  /// Its number in the OLT's auto-find list (not an ONT id).
+  findIndex          Int?
+  vendorCode         String?
+  model              String?
+  firmware           String?
+  loid               String?
+  /// The OLT's own state value for the auto-find row, as reported.
+  findState          Int?
+  /// The ONT record once it is registered.
+  ontRecordId        String?      @db.Uuid
+  /// Who it is meant for (chosen by staff; used by provisioning, T5).
+  intendedCustomerId String?      @db.Uuid
+  firstSeenAt        DateTime     @default(now())
+  lastSeenAt         DateTime     @default(now())
+  /// Dealt with: dismissed (with a note) by a person.
+  reviewedAt         DateTime?
+  reviewedById       String?      @db.Uuid
+  reviewNote         String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device             NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  ont                NmsOnt?      @relation(fields: [ontRecordId], references: [id], onDelete: SetNull)
+  intendedCustomer   Customer?    @relation("OntDiscoveryIntended", fields: [intendedCustomerId], references: [id], onDelete: SetNull)
+
+  @@unique([deviceId, serial])
+  @@index([organizationId, stage, reviewedAt])
+}
+
+/// A file or photo shared in team chat (evidence: fault photos, reports). Uploaded first, then
+/// attached when the message is sent; uploads never sent are removed after a day. The type is
+/// decided from the file's first bytes, not from the browser. Kept in the database (backed up
+/// with everything else); 8 MB at most.
+model ChatAttachment {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  channelId      String       @db.Uuid
+  messageId      BigInt?
+  uploaderId     String?      @db.Uuid
+  name           String
+  /// The served type: image/png, image/jpeg, image/webp, image/gif, application/pdf, text/plain ...
+  type           String
+  size           Int
+  width          Int?
+  height         Int?
+  data           Bytes
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message        ChatMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploader       User?        @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
+
+  @@index([messageId])
+  @@index([uploaderId, messageId, createdAt])
+}
+
+/// An emoji reaction to a chat message: one of each emoji per person.
+model ChatReaction {
+  organizationId String       @db.Uuid
+  messageId      BigInt
+  userId         String       @db.Uuid
+  emoji          String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message        ChatMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+}
+
+/// An IP network the organization uses (docs/p13-operations-platform-plan.md T6, IPAM). IPv4 or IPv6.
+/// Nesting is worked out from the networks themselves (10.20.0.0/16 inside 10.0.0.0/8).
+model IpPrefix {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  /// Canonical "10.20.0.0/16" or "2001:db8::/32".
+  cidr           String
+  family         Int
+  /// INFRASTRUCTURE / MANAGEMENT / LOOPBACK / TRANSIT / CUSTOMER_STATIC / PPPOE_POOL / DHCP_POOL / CGNAT_POOL / PUBLIC_BLOCK / OTHER
+  use            String       @default("OTHER")
+  description    String?
+  /// The PoP it is used at (a map asset), if one.
+  siteAssetId    String?      @db.Uuid
+  vlanId         String?      @db.Uuid
+  gateway        String?
+  /// Routing documentation: the AS it belongs to and whether it is announced (BGP).
+  asn            Int?
+  announced      Boolean      @default(false)
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vlan           IpVlan?      @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, cidr])
+}
+
+/// A VLAN in use (number and purpose), optionally at one PoP.
+model IpVlan {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  vid            Int
+  name           String
+  description    String?
+  siteAssetId    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prefixes       IpPrefix[]
+
+  @@index([organizationId, vid])
+}
+
+/// An address set aside by a person: a customer's static address, a device, a gateway, or reserved.
+/// (Subscription static IPs and RADIUS session addresses are read where they are kept.)
+model IpAssignment {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  address        String
+  family         Int
+  /// STATIC (in use) / RESERVED (kept free) / GATEWAY
+  kind           String       @default("STATIC")
+  customerId     String?      @db.Uuid
+  deviceId       String?      @db.Uuid
+  description    String?
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  device         NmsDevice?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, address])
+}
+
+/// An address a monitored device reports (read over SNMP, IP-MIB): on one of its own interfaces
+/// (INTERFACE, with the network length) or in its ARP table (ARP, with the MAC). Kept 30 days.
+model IpObservation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  source         String
+  address        String
+  family         Int
+  prefixLength   Int?
+  ifIndex        Float?
+  interfaceName  String?
+  mac            String?
+  firstSeenAt    DateTime     @default(now())
+  lastSeenAt     DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, source, address])
+  @@index([organizationId, address])
 }

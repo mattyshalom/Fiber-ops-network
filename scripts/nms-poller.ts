@@ -2,6 +2,7 @@ import "dotenv/config";
 import { prunePingEvents, runPingWatchCycle } from "@/lib/nms/ping-watch";
 import { flags } from "@/lib/feature-flags";
 import { runOntCycle } from "@/lib/nms/onts";
+import { runIpamCycle } from "@/lib/ipam/collect";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
 import { pruneRollups, runRollups } from "@/lib/nms/rollups";
 import { prisma } from "@/lib/prisma";
@@ -61,6 +62,17 @@ async function main() {
         }
       } catch (error) {
         console.error("[nms] ONT cycle failed.", error instanceof Error ? error.message : error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+  })();
+  // IP addresses and ARP tables (docs/p13 T6): each device once an hour, read only.
+  void (async () => {
+    while (!stopRequested) {
+      try {
+        for (const r of await runIpamCycle()) console.info(`[nms] ${r.device} IP addresses: ${r.addresses} own, ${r.arp} in ARP${r.complete ? "" : ` (incomplete: ${r.error})`}`);
+      } catch (error) {
+        console.error("[nms] IP address read failed.", error instanceof Error ? error.message : error);
       }
       await new Promise((resolve) => setTimeout(resolve, 60_000));
     }

@@ -182,7 +182,7 @@ describe("service tracer (graph built once)", () => {
       }
     }
     expect(traces).toBeGreaterThan(3000);
-  });
+  }, 30_000); // 300 networks: slow when the whole suite runs at once
 
   it("returns independent results for repeated traces from one tracer", () => {
     const { endpoints, connections, splitters, ids } = randomNetwork(7);

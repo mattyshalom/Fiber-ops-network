@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import {
-  ArrowLeft, AtSign, Bell, BellOff, CornerUpLeft, Hash, LoaderCircle, LogOut, MessageSquarePlus, Pencil, Plus, Send, Settings2, Trash2, Users, X,
+  ArrowLeft, AtSign, Bell, BellOff, CornerUpLeft, Download, FileText, Hash, LoaderCircle, LogOut, MessageSquarePlus, Paperclip, Pencil, Plus, Send, Settings2, SmilePlus, Trash2, Users, X,
 } from "lucide-react";
+import { REACTIONS } from "@/lib/chat/reactions";
 import { FO_LIVE, onLive } from "@/app/live-stream";
 import { bodyToComposer, composerToBody, mentionToken, parseMessage, refToken, type RefKind, type Segment } from "@/lib/chat/tokens";
 
@@ -12,7 +13,10 @@ import { bodyToComposer, composerToBody, mentionToken, parseMessage, refToken, t
 type Kind = "TEAM" | "DEPARTMENT" | "GROUP" | "DIRECT";
 type ChannelItem = { id: string; kind: Kind; name: string; title: string; description: string | null; lastMessageAt: string | null; directUserId: string | null; memberCount: number | null; muted: boolean; canManage: boolean; unread: number; mentions: number };
 type ChannelDetail = { id: string; kind: Kind; name: string; description: string | null; roles: string[]; muted: boolean; lastReadId: string; canManage: boolean; canLeave: boolean; members: Array<{ id: string; displayName: string; role: string; owner: boolean }> };
-type Message = { id: string; channelId: string; body: string; deleted: boolean; createdAt: string; editedAt: string | null; author: { id: string; displayName: string; role: string } | null; replyTo: { id: string; author: string | null; body: string; deleted: boolean } | null };
+type Attachment = { id: string; name: string; type: string; size: number; width: number | null; height: number | null; image: boolean; url: string };
+type Reaction = { emoji: string; userIds: string[]; names: string[] };
+type Message = { id: string; channelId: string; body: string; deleted: boolean; createdAt: string; editedAt: string | null; author: { id: string; displayName: string; role: string } | null; replyTo: { id: string; author: string | null; body: string; deleted: boolean } | null;
+  attachments?: Attachment[]; reactions?: Reaction[] };
 type Person = { id: string; displayName: string; role: string; me: boolean };
 type RefOption = { kind: RefKind; id: string; label: string; detail: string };
 type RefStatus = Record<string, unknown> & { kind: RefKind; id: string; missing?: boolean };
@@ -36,6 +40,28 @@ const dayLabel = (iso: string) => {
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 };
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fileSize = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const MAX_FILE = 8 * 1024 * 1024;
+const MAX_FILES = 6;
+const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.kmz,.kml,.gpx,.txt,.csv,.log,.json";
+
+/** Photos from phones are large: shrink to at most 2560 px (JPEG) before upload when big. GIFs are kept as they are. */
+async function prepareFile(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5 * 1024 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg", { type: "image/jpeg" });
+  } catch { return file; }
+}
 export function ChatWorkspace({ me, initialChannelId, onActiveChange, onOpenDevice }: { me: { id: string; name: string; role: string }; initialChannelId?: string | null; onActiveChange?: (channelId: string | null) => void; onOpenDevice?: (deviceId: string) => void }) {
   const [channels, setChannels] = useState<ChannelItem[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(initialChannelId ?? null);
@@ -200,18 +226,24 @@ function Conversation({ item, me, people, onBack, onChanged, onLeft, onOpenDevic
     requestAnimationFrame(() => { if (list) list.scrollTop = list.scrollHeight - before; });
   };
 
-  const send = async (body: string) => {
+  const send = async (body: string, attachmentIds: string[] = []) => {
     if (editing) {
       await api(`/api/chat/messages/${editing.id}`, { method: "PATCH", body: JSON.stringify({ body }) });
       setEditing(null);
       await refreshVisible();
       return;
     }
-    const sent = await api<Message>(`/api/chat/channels/${item.id}/messages`, { method: "POST", body: JSON.stringify({ body, ...(replyTo ? { replyToId: replyTo.id } : {}) }) });
+    const sent = await api<Message>(`/api/chat/channels/${item.id}/messages`, { method: "POST", body: JSON.stringify({ body, ...(replyTo ? { replyToId: replyTo.id } : {}), ...(attachmentIds.length ? { attachmentIds } : {}) }) });
     stickToBottom.current = true;
     setReplyTo(null);
     setFirstUnreadId(null);
     setMessages((current) => (current.some((m) => m.id === sent.id) ? current : [...current, sent]));
+  };
+  const react = async (m: Message, emoji: string) => {
+    try {
+      const r = await api<{ message: Message }>(`/api/chat/messages/${m.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) });
+      setMessages((current) => current.map((x) => (x.id === m.id ? { ...x, reactions: r.message.reactions } : x)));
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to react."); }
   };
   const remove = async (m: Message) => {
     if (!window.confirm("Delete this message?")) return;
@@ -266,9 +298,18 @@ function Conversation({ item, me, people, onBack, onChanged, onLeft, onOpenDevic
               <div className="chat-message-body">
                 {!grouped && <div className="chat-meta"><strong>{m.author?.displayName ?? "Former member"}</strong>{m.author && <span className="chat-role">{ROLE_LABEL[m.author.role] ?? ""}</span>}<time dateTime={m.createdAt}>{timeLabel(m.createdAt)}</time></div>}
                 {m.replyTo && <div className="chat-quote"><CornerUpLeft size={11} aria-hidden /> <strong>{m.replyTo.author ?? "Someone"}</strong> {m.replyTo.deleted ? <em>deleted message</em> : <MessageText body={m.replyTo.body} meId={me.id} refStatus={refStatus} compact />}</div>}
-                {m.deleted ? <p className="chat-text deleted">Message deleted</p> : <p className="chat-text"><MessageText body={m.body} meId={me.id} refStatus={refStatus} onOpenDevice={onOpenDevice} />{m.editedAt && <span className="chat-edited"> (edited)</span>}</p>}
+                {m.deleted ? <p className="chat-text deleted">Message deleted</p> : <>
+                  {(m.body || m.editedAt) && <p className="chat-text"><MessageText body={m.body} meId={me.id} refStatus={refStatus} onOpenDevice={onOpenDevice} />{m.editedAt && <span className="chat-edited"> (edited)</span>}</p>}
+                  {!!m.attachments?.length && <Attachments files={m.attachments} />}
+                  {!!m.reactions?.length && <div className="chat-reactions">{m.reactions.map((r) => {
+                    const mine = r.userIds.includes(me.id);
+                    return <button type="button" key={r.emoji} className={`chat-reaction ${mine ? "mine" : ""}`} aria-pressed={mine} disabled={notMember}
+                      title={`${r.names.join(", ")}${mine ? " · click to take yours back" : ""}`} onClick={() => void react(m, r.emoji)}>{r.emoji}<span>{r.userIds.length}</span></button>;
+                  })}</div>}
+                </>}
               </div>
               {!m.deleted && <div className="chat-actions">
+                {!notMember && <ReactionPicker onPick={(emoji) => void react(m, emoji)} />}
                 <button type="button" className="icon-button small" title="Reply" aria-label="Reply" onClick={() => { setEditing(null); setReplyTo(m); }}><CornerUpLeft size={13} /></button>
                 {mine && Date.now() - new Date(m.createdAt).getTime() < EDIT_WINDOW_MS && <button type="button" className="icon-button small" title="Edit" aria-label="Edit" onClick={() => { setReplyTo(null); setEditing(m); }}><Pencil size={13} /></button>}
                 {(mine || isAdmin) && <button type="button" className="icon-button small" title="Delete" aria-label="Delete" onClick={() => void remove(m)}><Trash2 size={13} /></button>}
@@ -281,8 +322,31 @@ function Conversation({ item, me, people, onBack, onChanged, onLeft, onOpenDevic
     {notMember
       ? <div className="chat-readonly">You are not in this group.</div>
       : <Composer key={editing?.id ?? "new"} channelLabel={channelLabel(item)} audience={audience.filter((p) => p.id !== me.id)} replyTo={replyTo} editing={editing}
-          onCancel={() => { setReplyTo(null); setEditing(null); }} onSend={send} />}
+          channelId={item.id} onCancel={() => { setReplyTo(null); setEditing(null); }} onSend={send} />}
   </div>;
+}
+
+/** Photos as thumbnails (open full size in a new tab), other files as download chips. */
+function Attachments({ files }: { files: Attachment[] }) {
+  const photos = files.filter((f) => f.image);
+  const others = files.filter((f) => !f.image);
+  return <div className="chat-files">
+    {photos.length > 0 && <div className={`chat-photos count-${Math.min(photos.length, 3)}`}>{photos.map((f) => <a key={f.id} href={f.url} target="_blank" rel="noopener noreferrer" title={`${f.name} · ${fileSize(f.size)} · open full size`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- private file served by the app */}
+      <img src={f.url} alt={f.name} loading="lazy" width={f.width ?? undefined} height={f.height ?? undefined} />
+    </a>)}</div>}
+    {others.map((f) => <a key={f.id} className="chat-file" href={`${f.url}?download=1`} title={`Download ${f.name}`}>
+      <FileText size={16} aria-hidden /><span className="chat-file-name">{f.name}</span><small>{fileSize(f.size)}</small><Download size={13} aria-hidden />
+    </a>)}
+  </div>;
+}
+
+function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return <span className="chat-react-wrap">
+    <button type="button" className="icon-button small" title="React" aria-label="React" aria-expanded={open} onClick={() => setOpen((v) => !v)}><SmilePlus size={13} /></button>
+    {open && <span className="chat-react-menu" role="menu" onMouseLeave={() => setOpen(false)}>{REACTIONS.map((e) => <button type="button" key={e} role="menuitem" aria-label={`React ${e}`} onClick={() => { onPick(e); setOpen(false); }}>{e}</button>)}</span>}
+  </span>;
 }
 
 /** Message text with mentions, live chips and links. Never rendered as HTML. */
@@ -329,10 +393,53 @@ function SegmentView({ segment: s, meId, status, onOpenDevice, compact }: { segm
   </span>;
 }
 
-function Composer({ channelLabel: label, audience, replyTo, editing, onCancel, onSend }: {
-  channelLabel: string; audience: Array<{ id: string; displayName: string; role: string }>; replyTo: Message | null; editing: Message | null;
-  onCancel: () => void; onSend: (body: string) => Promise<void>;
+type Pending = { key: string; name: string; size: number; preview: string | null; status: "uploading" | "ready" | "failed"; error?: string; attachment?: Attachment };
+
+function Composer({ channelLabel: label, channelId, audience, replyTo, editing, onCancel, onSend }: {
+  channelLabel: string; channelId: string; audience: Array<{ id: string; displayName: string; role: string }>; replyTo: Message | null; editing: Message | null;
+  onCancel: () => void; onSend: (body: string, attachmentIds: string[]) => Promise<void>;
 }) {
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => { for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview); }, [files]);
+  const addFiles = (list: FileList | File[]) => {
+    const chosen = [...list].slice(0, Math.max(0, MAX_FILES - files.length));
+    if (list.length > chosen.length) setError(`At most ${MAX_FILES} files per message.`);
+    for (const raw of chosen) {
+      const key = `${Date.now()}-${Math.random()}`;
+      const preview = raw.type.startsWith("image/") ? URL.createObjectURL(raw) : null;
+      setFiles((current) => [...current, { key, name: raw.name, size: raw.size, preview, status: "uploading" }]);
+      void (async () => {
+        const update = (patch: Partial<Pending>) => setFiles((current) => current.map((f) => (f.key === key ? { ...f, ...patch } : f)));
+        try {
+          const file = await prepareFile(raw);
+          if (file.size > MAX_FILE) throw new Error(`${raw.name} is larger than 8 MB.`);
+          const form = new FormData();
+          form.set("file", file, file.name);
+          const response = await fetch(`/api/chat/channels/${channelId}/attachments`, { method: "POST", body: form, credentials: "include" });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error((data as { error?: string }).error ?? "Upload failed.");
+          update({ status: "ready", attachment: data as Attachment, size: (data as Attachment).size });
+        } catch (e) { update({ status: "failed", error: e instanceof Error ? e.message : "Upload failed." }); }
+      })();
+    }
+  };
+  const dropFile = (f: Pending) => {
+    setFiles((current) => current.filter((x) => x.key !== f.key));
+    if (f.preview) URL.revokeObjectURL(f.preview);
+    if (f.attachment) void fetch(`/api/chat/attachments/${f.attachment.id}`, { method: "DELETE", credentials: "include" }).catch(() => {});
+  };
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = [...e.clipboardData.files];
+    if (pasted.length && !editing) { e.preventDefault(); addFiles(pasted); }
+  };
+  const onDrop = (e: DragEvent<HTMLFormElement>) => {
+    e.preventDefault(); setDragging(false);
+    if (!editing && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  };
+  const uploading = files.some((f) => f.status === "uploading");
+  const ready = files.filter((f) => f.status === "ready" && f.attachment).map((f) => f.attachment!.id);
   const initial = editing ? bodyToComposer(editing.body) : { text: "", picked: new Map<string, string>() };
   const [text, setText] = useState(initial.text);
   const [picked, setPicked] = useState(initial.picked);
@@ -383,9 +490,13 @@ function Composer({ channelLabel: label, audience, replyTo, editing, onCancel, o
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     const body = composerToBody(text, picked).trim();
-    if (!body || busy) return;
+    if ((!body && !ready.length) || busy || uploading) return;
     setBusy(true); setError("");
-    try { await onSend(body); setText(""); setPicked(new Map()); } catch (e) { setError(e instanceof Error ? e.message : "Not sent."); } finally { setBusy(false); area.current?.focus(); }
+    try {
+      await onSend(body, ready);
+      setText(""); setPicked(new Map());
+      setFiles((current) => { for (const f of current) if (f.preview) URL.revokeObjectURL(f.preview); return []; });
+    } catch (e) { setError(e instanceof Error ? e.message : "Not sent."); } finally { setBusy(false); area.current?.focus(); }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (suggest && options.length) {
@@ -397,7 +508,8 @@ function Composer({ channelLabel: label, audience, replyTo, editing, onCancel, o
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); }
   };
 
-  return <form className="chat-composer" onSubmit={submit}>
+  return <form className={`chat-composer ${dragging ? "dragging" : ""}`} onSubmit={submit}
+    onDragOver={(e) => { if (!editing && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
     {(replyTo || editing) && <div className="chat-replying">
       {editing ? <><Pencil size={12} /> Editing your message</> : <><CornerUpLeft size={12} /> Replying to <strong>{replyTo!.author?.displayName ?? "someone"}</strong></>}
       <button type="button" className="icon-button small" aria-label="Cancel" onClick={onCancel}><X size={12} /></button>
@@ -407,11 +519,22 @@ function Composer({ channelLabel: label, audience, replyTo, editing, onCancel, o
         <button type="button" className={i === highlight ? "active" : ""} onMouseDown={(e) => { e.preventDefault(); choose(o); }}>{suggest.sigil === "@" ? <AtSign size={12} /> : <Hash size={12} />}<span>{o.label}</span><small>{o.detail}</small></button>
       </li>)}
     </ul>}
+    {files.length > 0 && <ul className="chat-pending" aria-label="Files to send">{files.map((f) => <li key={f.key} className={f.status}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen photo */}
+      {f.preview ? <img src={f.preview} alt="" /> : <FileText size={18} aria-hidden />}
+      <span className="chat-file-name" title={f.name}>{f.name}</span>
+      <small>{f.status === "uploading" ? <><LoaderCircle size={11} className="spin" aria-hidden /> uploading…</> : f.status === "failed" ? f.error : fileSize(f.size)}</small>
+      <button type="button" className="icon-button small" aria-label={`Remove ${f.name}`} onClick={() => dropFile(f)}><X size={12} /></button>
+    </li>)}</ul>}
     <div className="chat-input-row">
+      {!editing && <>
+        <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+        <button type="button" className="icon-button chat-attach" title="Attach a photo or file (or paste / drop it here)" aria-label="Attach a photo or file" disabled={files.length >= MAX_FILES} onClick={() => fileInput.current?.click()}><Paperclip size={16} /></button>
+      </>}
       <textarea ref={area} className="text-input" rows={1} value={text} maxLength={4000} placeholder={`Message ${label} — @ to mention, # for a device or customer`} aria-label={`Message ${label}`}
-        onChange={(e) => { setText(e.target.value); detect(e.target.value, e.target.selectionStart); }} onKeyDown={onKeyDown}
+        onChange={(e) => { setText(e.target.value); detect(e.target.value, e.target.selectionStart); }} onKeyDown={onKeyDown} onPaste={onPaste}
         onClick={(e) => detect(e.currentTarget.value, e.currentTarget.selectionStart)} onBlur={() => setTimeout(() => setSuggest(null), 150)} />
-      <button type="submit" className="primary-button" disabled={busy || !text.trim()} aria-label={editing ? "Save" : "Send"}>{busy ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />}</button>
+      <button type="submit" className="primary-button" disabled={busy || uploading || (!text.trim() && !ready.length)} aria-label={editing ? "Save" : "Send"}>{busy ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />}</button>
     </div>
     {error && <div className="form-error" role="alert">{error}</div>}
   </form>;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity, AlertTriangle, BarChart3, BellRing, UserRound, CheckCircle2, CircleHelp, Download, LoaderCircle, PauseCircle, Pencil, Play, Plus,
-  Gauge, RefreshCw, Search, Settings2, Trash2, Upload, Wrench, X, XCircle,
+  Gauge, Globe, Radar, RefreshCw, Search, Settings2, Trash2, Upload, Wrench, X, XCircle,
 } from "lucide-react";
 import type { NetworkAsset } from "@/app/map-canvas";
 import { AlertsPanel } from "@/app/nms-alert-settings";
@@ -12,6 +12,8 @@ import { BandwidthPanel } from "@/app/nms-bandwidth";
 import { NetworkOverview } from "@/app/nms-overview";
 import { CustomersPanel, PortCustomerPicker } from "@/app/nms-customers";
 import { OntPanel } from "@/app/nms-onts";
+import { DiscoveryPanel } from "@/app/nms-discovery";
+import { IpamPanel } from "@/app/nms-ipam";
 import { DeviceDashboard, type DashboardLimits } from "@/app/nms-dashboard";
 import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
@@ -138,6 +140,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
   const [showBandwidth, setShowBandwidth] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showCustomers, setShowCustomers] = useState(false);
+  const [showDiscovery, setShowDiscovery] = useState(false);
+  const [showIpam, setShowIpam] = useState(false);
   const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
@@ -247,6 +251,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
         {grafanaUrl && <a className="soft-button" href={grafanaUrl} target="_blank" rel="noopener noreferrer" title="Grafana dashboards for your organization's monitoring data (platform operator)"><BarChart3 size={14} /> Grafana</a>}
         <button type="button" className="soft-button" onClick={() => setShowBandwidth((v) => !v)} aria-expanded={showBandwidth}><Gauge size={14} /> Bandwidth</button>
         <button type="button" className="soft-button" onClick={() => setShowCustomers((v) => !v)} aria-expanded={showCustomers}><UserRound size={14} /> Customers</button>
+        <button type="button" className="soft-button" onClick={() => setShowDiscovery((v) => !v)} aria-expanded={showDiscovery}><Radar size={14} /> ONU discovery</button>
+        <button type="button" className="soft-button" onClick={() => setShowIpam((v) => !v)} aria-expanded={showIpam}><Globe size={14} /> IP addresses</button>
         <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>
         <button type="button" className="soft-button" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh</button>
         {canManage && <button type="button" className="soft-button" onClick={() => setPanel(panel === "settings" ? null : "settings")}><Settings2 size={14} /> Settings</button>}
@@ -265,6 +271,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     {panel === "settings" && allowedNetworks && <SettingsForm initial={allowedNetworks} thresholds={thresholds} onClose={() => setPanel(null)} onSaved={async () => { setPanel(null); await load(); }} />}
     {showAlerts && <AlertsPanel canManage={canManage} onClose={() => setShowAlerts(false)} />}
     {showCustomers && <CustomersPanel canOperate={canOperate} onClose={() => setShowCustomers(false)} />}
+    {showIpam && <IpamPanel canOperate={canOperate} onClose={() => setShowIpam(false)} />}
+    {showDiscovery && <DiscoveryPanel canOperate={canOperate} onClose={() => setShowDiscovery(false)} onOpenDevice={(deviceId) => openDevice(deviceId, null)} />}
     {showAnalytics && <AnalyticsPanel limits={{ latencyMs: fleetLimits.latencyMs, lossPct: fleetLimits.lossPct }} onClose={() => setShowAnalytics(false)} onOpenDevice={(deviceId, interfaceId) => openDevice(deviceId, interfaceId ?? null)} />}
     {showBandwidth && <BandwidthPanel canOperate={canOperate} onClose={() => setShowBandwidth(false)} onOpenPort={(deviceId, interfaceId) => openDevice(deviceId, interfaceId)} />}
     {showReport && <AvailabilityPanel onClose={() => setShowReport(false)} onOpenDevice={(id) => { setSelectedId(id); setDetailKey((k) => k + 1); }} />}
