@@ -3,6 +3,7 @@ import { prunePingEvents, runPingWatchCycle } from "@/lib/nms/ping-watch";
 import { flags } from "@/lib/feature-flags";
 import { runOntCycle } from "@/lib/nms/onts";
 import { runIpamCycle } from "@/lib/ipam/collect";
+import { runConfigBackups } from "@/lib/config-backup/service";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
 import { pruneRollups, runRollups } from "@/lib/nms/rollups";
 import { prisma } from "@/lib/prisma";
@@ -75,6 +76,17 @@ async function main() {
         console.error("[nms] IP address read failed.", error instanceof Error ? error.message : error);
       }
       await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+  })();
+  // Configuration backup (docs/p13 T7): devices with backup on, once a night or when asked; read only.
+  void (async () => {
+    while (!stopRequested) {
+      try {
+        for (const r of await runConfigBackups()) console.info(`[nms] ${r.device} configuration backup: ${r.result.toLowerCase()}${r.error ? ` (${r.error})` : ""}`);
+      } catch (error) {
+        console.error("[nms] Configuration backup failed.", error instanceof Error ? error.message : error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
     }
   })();
   // Ping watch (docs/p12-noc.md §12): its own quick loop, alongside the device polls.

@@ -3457,3 +3457,19 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .nms-prov-settings { display: grid; gap: 10px; }
 .nms-prov .form-actions, .nms-prov-dialog .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .nms-ont-change { min-width: 96px; padding: 3px 6px; font-size: 10px; }
+
+/* Configuration backup (T7, app/nms-config-backups.tsx) */
+.nms-backup { display: grid; gap: 10px; }
+.nms-backup-detail { display: grid; gap: 8px; padding: 8px 0; }
+.nms-backup-versions { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow: auto; }
+.nms-backup-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.nms-backup-modes { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nms-backup-text { margin: 0; max-height: 480px; overflow: auto; padding: 10px; border-radius: 6px; background: var(--status-neutral-bg); font-size: 11px; line-height: 1.45; white-space: pre; }
+.nms-backup-diff span { display: block; }
+.nms-diff-add { color: #2f7d4a; }
+.nms-diff-del { color: #b3402e; }
+.nms-backup-diff span.nms-diff-add { background: rgba(47, 125, 74, .10); }
+.nms-backup-diff span.nms-diff-del { background: rgba(179, 64, 46, .10); }
+.nms-diff-hunk { color: var(--text-faint); }
+.nms-check { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+@media (prefers-color-scheme: dark) { .nms-diff-add { color: #6fcf8f; } .nms-diff-del { color: #f08a78; } }

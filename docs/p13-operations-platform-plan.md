@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet)** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -267,6 +267,31 @@ port with a spare ONU; the OLT is reached over **Telnet**; a second **ORG_ADMIN 
   run register → rename → reboot → disable → enable → remove there together; then decide.
 - Not done: SSH transport, reading profiles from the OLT, inventory serial out of stock on
   activation, Huawei / ZTE adapters (T12).
+
+### T7. Configuration backup (2026-11-30). Reads only
+- **How it reads** (`lib/config-backup/service.ts`): MikroTik through the RouterOS v7 REST API
+  (`POST /rest/execute` with `/export`, as-string; RouterOS hides passwords by default); VSOL OLTs
+  over Telnet (`show running-config`, the T5 client). SSH was not used: adding the SSH library needs
+  a dependency approval. Neither method is checked on IFB's devices yet.
+- **When**: per device, **off until an administrator turns it on** (after saving a login of the
+  right kind: REST API user for MikroTik, Telnet user for VSOL; encrypted, administrators with
+  two-step sign-in). Then once a night between 01:00 and 05:00 (`P5_TIME_ZONE`), skipped when it was
+  read in the last 6 hours, and on **Back up now**. Devices must be up.
+- **Versions** (`DeviceConfigBackup`): the text is normalised (export timestamps removed) and
+  hashed; a new version only when it changed (otherwise `lastSeenAt` moves). Stored encrypted.
+  Kept a year, the newest 10 per device always.
+- **Change alert**: a changed configuration opens a WARNING alarm `CONFIG_CHANGED`
+  ("CORE: configuration changed (+3 −1)"), which alert rules can send to Telegram; **Reviewed**
+  clears it. The first version needs no review.
+- **Screen**: Network monitoring → **Config backups**: devices, login, on / off, last read and
+  error, versions with **Changes** (line diff with context) or **Full text**. Passwords, secrets,
+  keys and SNMP communities are masked on screen; the unmasked file is a download for
+  administrators with two-step sign-in, audited.
+- API `GET/POST /api/nms/config-backups`, `GET /api/nms/config-backups/:id[?against=|?raw=1]`.
+  Migration `20261201150000_t7_config_backup`. Tests: `lib/config-backup/text.test.ts`,
+  `tests/integration/config-backup.test.ts`.
+- Not done: restoring a configuration (that would be a write), Huawei / ZTE / other switches,
+  SSH transport.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

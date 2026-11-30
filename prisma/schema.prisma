@@ -181,6 +181,7 @@ enum ConnectionSide {
 }
 
 model Organization {
+  configBackups            DeviceConfigBackup[]
   ipPrefixes               IpPrefix[]
   ipVlans                  IpVlan[]
   ipAssignments            IpAssignment[]
@@ -1312,6 +1313,11 @@ model NmsDevice {
   cliPort            Int?
   cliCredentials     String?
   cliCredentialHint  String?
+  /// Nightly configuration backup (T7): off until an administrator turns it on; last attempt and error.
+  configBackup       Boolean                @default(false)
+  configBackupAt     DateTime?
+  configBackupError  String?
+  configBackups      DeviceConfigBackup[]
   operations         DeviceOperation[]
   id                 String                 @id @default(uuid()) @db.Uuid
   organizationId     String                 @db.Uuid
@@ -2641,6 +2647,38 @@ model DeviceOperation {
 /// An ONU FiberOps found on an OLT that nobody has dealt with yet (docs/p13-operations-platform-plan.md T2):
 /// waiting unregistered on a PON port (the OLT's auto-find list), or newly registered on the
 /// network (it appeared after discovery was switched on). One row per OLT and serial.
+/// A device's configuration as read on a night (docs/p13-operations-platform-plan.md T7): a new row only
+/// when it differs from the last one (lastSeenAt moves while it stays the same). The text is
+/// encrypted (it can hold secrets); screens show it with secrets masked.
+model DeviceConfigBackup {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  /// MIKROTIK_EXPORT (RouterOS REST /export) or VSOL_RUNNING_CONFIG (Telnet show running-config).
+  method         String
+  /// SCHEDULE or MANUAL
+  trigger        String
+  takenAt        DateTime     @default(now())
+  /// Last time a read found exactly this configuration.
+  lastSeenAt     DateTime     @default(now())
+  /// SHA-256 of the normalised text (timestamps in the header removed).
+  sha256         String
+  lines          Int
+  bytes          Int
+  /// Lines added / removed compared with the previous version (null for the first).
+  added          Int?
+  removed        Int?
+  content        String       @db.Text
+  /// A person looked at this change (clears the "configuration changed" alarm).
+  reviewedAt     DateTime?
+  reviewedById   String?      @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, takenAt])
+  @@index([organizationId, takenAt])
+}
+
 model OntDiscovery {
   id                 String       @id @default(uuid()) @db.Uuid
   organizationId     String       @db.Uuid

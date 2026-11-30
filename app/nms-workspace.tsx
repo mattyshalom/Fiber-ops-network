@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Activity, AlertTriangle, BarChart3, BellRing, UserRound, CheckCircle2, CircleHelp, Download, LoaderCircle, PauseCircle, Pencil, Play, Plus,
+  Activity, AlertTriangle, FileClock, BarChart3, BellRing, UserRound, CheckCircle2, CircleHelp, Download, LoaderCircle, PauseCircle, Pencil, Play, Plus,
   Gauge, Globe, KeyRound, Radar, RefreshCw, Search, Server, Settings2, Trash2, Upload, Wrench, X, XCircle,
 } from "lucide-react";
 import type { NetworkAsset } from "@/app/map-canvas";
@@ -16,6 +16,7 @@ import { DiscoveryPanel } from "@/app/nms-discovery";
 import { IpamPanel } from "@/app/nms-ipam";
 import { OltDashboard } from "@/app/nms-olts";
 import { ProvisioningPanel } from "@/app/nms-provisioning";
+import { ConfigBackupPanel } from "@/app/nms-config-backups";
 import { DeviceDashboard, type DashboardLimits } from "@/app/nms-dashboard";
 import { InterfaceView } from "@/app/nms-interface";
 import { AlarmsPanel, alarmsByDevice, MaintenancePanel, SeverityPill, type ActiveAlarms, type MaintenanceWindow } from "@/app/nms-alarms";
@@ -146,6 +147,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
   const [showIpam, setShowIpam] = useState(false);
   const [showOlts, setShowOlts] = useState(false);
   const [showProvisioning, setShowProvisioning] = useState(false);
+  const [showBackups, setShowBackups] = useState(false);
   const [focusInterfaceId, setFocusInterfaceId] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
@@ -258,6 +260,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
         <button type="button" className="soft-button" onClick={() => setShowOlts((v) => !v)} aria-expanded={showOlts}><Server size={14} /> OLTs</button>
         <button type="button" className="soft-button" onClick={() => setShowDiscovery((v) => !v)} aria-expanded={showDiscovery}><Radar size={14} /> ONU discovery</button>
         <button type="button" className="soft-button" onClick={() => setShowProvisioning((v) => !v)} aria-expanded={showProvisioning}><KeyRound size={14} /> ONU changes</button>
+        <button type="button" className="soft-button" onClick={() => setShowBackups((v) => !v)} aria-expanded={showBackups}><FileClock size={14} /> Config backups</button>
         <button type="button" className="soft-button" onClick={() => setShowIpam((v) => !v)} aria-expanded={showIpam}><Globe size={14} /> IP addresses</button>
         <button type="button" className={`soft-button ${activeWindows ? "nms-maint-on" : ""}`} onClick={() => setShowMaintenance((v) => !v)} aria-expanded={showMaintenance}><Wrench size={14} /> Maintenance{activeWindows ? ` (${activeWindows} active)` : ""}</button>
         <button type="button" className="soft-button" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh</button>
@@ -277,6 +280,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     {panel === "settings" && allowedNetworks && <SettingsForm initial={allowedNetworks} thresholds={thresholds} onClose={() => setPanel(null)} onSaved={async () => { setPanel(null); await load(); }} />}
     {showAlerts && <AlertsPanel canManage={canManage} onClose={() => setShowAlerts(false)} />}
     {showCustomers && <CustomersPanel canOperate={canOperate} onClose={() => setShowCustomers(false)} />}
+    {showBackups && <ConfigBackupPanel canOperate={canOperate} onClose={() => setShowBackups(false)} />}
     {showProvisioning && <ProvisioningPanel canManage={canManage} onClose={() => setShowProvisioning(false)} />}
     {showOlts && <OltDashboard canOperate={canOperate} onClose={() => setShowOlts(false)} onOpenDevice={(deviceId, interfaceId) => openDevice(deviceId, interfaceId ?? null)} />}
     {showIpam && <IpamPanel canOperate={canOperate} onClose={() => setShowIpam(false)} />}

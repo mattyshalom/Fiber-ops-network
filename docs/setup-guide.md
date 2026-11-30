@@ -368,6 +368,19 @@ yet.** You can already:
    NOC engineer to approve. Everyone involved needs two-step sign-in.
 Sending is switched on only after a test together on a spare PON port with a spare ONU.
 
+**Config backups** (button in Network monitoring) keeps each night's configuration of your
+MikroTik routers and VSOL OLTs, shows what changed, and raises a warning alarm when something did.
+It only reads. To start, for each device:
+1. On a MikroTik (RouterOS 7): `/ip service enable www-ssl` and a user in a group with **read, api,
+   rest-api** rights (no write). On the VSOL OLT: a read-only CLI user. Reach them only over the
+   management network.
+2. **Add** the login (REST API for MikroTik, Telnet for VSOL) and **Turn on** the backup
+   (administrators with two-step sign-in).
+3. Press **Back up now** to check it works; then it runs each night between 01:00 and 05:00.
+When the alarm "configuration changed" appears, open **Versions → Changes**, and press
+**Reviewed** once you know who changed what. Passwords and secrets are masked on screen; the full
+file can be downloaded by administrators.
+
 **IP addresses** (button in Network monitoring) keeps your address plan:
 1. **Prefixes**: add the networks you use (management, PPPoE pool, public block from your
    upstream, CGNAT…) with what they are for, the PoP and VLAN. Networks the routers report that are

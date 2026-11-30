@@ -140,22 +140,27 @@ export async function requestProvisioning(actor: Actor, input: OperationInput) {
 /* ---------- Command-line login per OLT ---------- */
 
 export const cliLoginSchema = z.object({
-  protocol: z.enum(["TELNET", "SSH"]),
+  /** TELNET / SSH command line; REST = the RouterOS v7 REST API (configuration backup, T7). */
+  protocol: z.enum(["TELNET", "SSH", "REST"]),
   port: z.number().int().min(1).max(65535).optional(),
   username: z.string().trim().min(1, "Enter the user name.").max(64),
   password: z.string().min(1, "Enter the password.").max(128),
   enablePassword: z.string().max(128).optional().nullable(),
+  /** REST over HTTPS: accept the router's own (self-signed) certificate, the usual MikroTik setup. */
+  insecureTls: z.boolean().optional(),
 }).strict();
 export type CliLoginInput = z.infer<typeof cliLoginSchema>;
-type StoredLogin = { username: string; password: string; enablePassword?: string | null };
+type StoredLogin = { username: string; password: string; enablePassword?: string | null; insecureTls?: boolean };
+const DEFAULT_PORT = { TELNET: 23, SSH: 22, REST: 443 } as const;
+const PROTOCOL_NAME = { TELNET: "Telnet", SSH: "SSH", REST: "REST API" } as const;
 
 export async function setCliLogin(organizationId: string, deviceId: string, login: CliLoginInput | null) {
   const d = await prisma.nmsDevice.findFirst({ where: { id: deviceId, organizationId }, select: { id: true, name: true } });
   if (!d) return fail("Device not found.", 404);
-  const stored: StoredLogin | null = login ? { username: login.username, password: login.password, enablePassword: login.enablePassword || null } : null;
+  const stored: StoredLogin | null = login ? { username: login.username, password: login.password, enablePassword: login.enablePassword || null, ...(login.protocol === "REST" ? { insecureTls: login.insecureTls ?? true } : {}) } : null;
   await prisma.nmsDevice.update({ where: { id: d.id }, data: login ? {
-    cliProtocol: login.protocol, cliPort: login.port ?? (login.protocol === "SSH" ? 22 : 23), cliCredentials: encryptSecret(JSON.stringify(stored)),
-    cliCredentialHint: `${login.protocol === "SSH" ? "SSH" : "Telnet"} user ${login.username}${login.enablePassword ? " + enable password" : ""}`,
+    cliProtocol: login.protocol, cliPort: login.port ?? DEFAULT_PORT[login.protocol], cliCredentials: encryptSecret(JSON.stringify(stored)),
+    cliCredentialHint: `${PROTOCOL_NAME[login.protocol]} user ${login.username}${login.enablePassword ? " + enable password" : ""}`,
   } : { cliProtocol: null, cliPort: null, cliCredentials: null, cliCredentialHint: null } });
   return d;
 }
