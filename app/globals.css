@@ -3590,3 +3590,27 @@ body { background:
 .nav-item.active > svg { color: #09aeee; }
 [data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, #0b3448, #1e2a33); border-color: #0f5a7a; color: #fff; box-shadow: inset 3px 0 0 #09aeee, 0 8px 18px #00000030; }
 .login-icon { color: var(--brand-strong); background: var(--brand-tint); border-color: #c4e9f8; }
+
+/* ThinkNet brand on the sign-in page: deep charcoal to brand blue, the brand blue as the accent
+   (on the dark side it reads 5.2–7:1), brand grey for the form's secondary text. */
+.login-art { background:
+  radial-gradient(700px 320px at 15% 15%, #09aeee40, transparent 60%),
+  radial-gradient(520px 260px at 85% 20%, #6e6e6e33, transparent 60%),
+  linear-gradient(143deg, #0c1a24 0%, #0b3448 48%, #065f86 100%); }
+.brand-light { color: #c9c9c9; }
+.login-art-content .eyebrow { color: #9fdcf6; }
+.login-art-content h1 span { color: #09aeee; }
+.login-art-content > p { color: #dbe6ec; }
+.login-footer { color: #dbe6ec; }
+.login-footer svg { color: #09aeee; }
+.login-map-card { box-shadow: 0 14px 32px #0618227a; }
+.map-line { background: #09aeee; box-shadow: 0 0 0 3px #09aeee30; }
+.map-node { background: #0679a8; }
+.map-node.node-two { background: #6e6e6e; }
+.login-form { border-color: #cdebf7; background: linear-gradient(180deg, #ffffff, #f5fbfe); box-shadow: 0 18px 40px #09aeee14; }
+.login-form .eyebrow { color: var(--brand-grey); }
+.login-form .field-label { color: #5c5c5c; }
+.login-note, .login-version { color: var(--brand-grey); }
+.login-version span { color: #b5b5b5; }
+[data-theme="dark"] .login-form { border-color: #0f5a7a; }
+[data-theme="dark"] .login-form .eyebrow, [data-theme="dark"] .login-form .field-label, [data-theme="dark"] .login-note, [data-theme="dark"] .login-version { color: #a8a8a8; }
