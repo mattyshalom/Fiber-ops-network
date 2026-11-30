@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet)** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -234,6 +234,39 @@ Rules for every adapter:
   screen says so. VSOL / Huawei private temperature and CPU tables are not read (not verified).
 - Screen: Network monitoring → **OLTs**. Migration `20261201130000_t4_olt_hardware`.
   Tests: `lib/nms/olt-dashboard.test.ts`, `tests/integration/olt-dashboard.test.ts`.
+
+### T5. VSOL ONU provisioning (2026-11-30). PREVIEW STAGE: nothing is sent to an OLT
+IFB's decisions (2026-11-30): build everything but send nothing until a joint test on a spare PON
+port with a spare ONU; the OLT is reached over **Telnet**; a second **ORG_ADMIN or NOC_ENGINEER**
+(two-step sign-in, not the requester) approves operations that disconnect a customer.
+- **Operations** (`lib/provisioning/templates.ts`): register (from the ONU discovery list, or PON
+  port + serial; next free ONU number; customer's account number as name; ONU profile; VLAN service
+  lines), rename, reboot, enable, and — destructive, second approval — disable and remove.
+- **Commands** are built on the server from templates and validated values only (serial 4 letters +
+  8 hex, PON from the port's interface name, ONU 1–128, profile from the organization's list, name
+  `[A-Za-z0-9_.@-]`, VLAN 1–4094). Checks: serial already on the network, ONU number in use, one
+  open request per ONU. The VSOL defaults follow the V1600G command reference and are **not checked
+  on IFB's firmware**: administrators can correct each template (placeholders only, audited).
+- **Flow** (T1 `DeviceOperation`): preview → request (changes allowed on the OLT, two-step sign-in)
+  → approval (automatic when nothing is disconnected) → runner → read-back → DONE only when the OLT
+  confirms. Approved requests expire after 24 hours unsent.
+- **Runner** (`lib/provisioning/runner.ts`, Telnet client `lib/provisioning/telnet.ts`): logs in,
+  sends one command at a time, stops at the first the OLT refuses, reads back over SNMP (serial at
+  the ONU number, name, removed, offline, online after reboot), links the customer and closes the
+  discovery entry. **Off**: needs `FIBEROPS_DEVICE_SEND=true` and no worker calls it yet.
+- **OLT login** (`NmsDevice.cli*`): Telnet / SSH, port, user, password, enable password; stored
+  encrypted, only a hint shown; administrators with two-step sign-in.
+- Screens: Network monitoring → **ONU changes** (requests, approve / reject / cancel, commands and
+  output; settings: OLTs, changes allowed, login, profiles, default VLAN, templates); **Register…** in
+  ONU discovery; **Change…** on each ONU in an OLT's list. API `GET/POST /api/nms/operations`,
+  `POST /api/nms/operations/:id`, `GET/PUT/POST /api/nms/provisioning`.
+- Migration `20261201140000_t5_cli_login`. Tests: `lib/provisioning/*.test.ts` (templates, Telnet
+  against a fake OLT), `tests/integration/provisioning.test.ts`.
+- **Before sending is switched on**: compare the templates with what IFB's engineers type on the
+  OLT (`show running-config` for one ONU); save a Telnet login; choose a spare PON port and ONU;
+  run register → rename → reboot → disable → enable → remove there together; then decide.
+- Not done: SSH transport, reading profiles from the OLT, inventory serial out of stock on
+  activation, Huawei / ZTE adapters (T12).
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

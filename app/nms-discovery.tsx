@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CopyX, History, LoaderCircle, Radar, RefreshCw, RotateCcw, X } from "lucide-react";
+import { CopyX, History, KeyRound, LoaderCircle, Radar, RefreshCw, RotateCcw, X } from "lucide-react";
+import { OnuActionDialog } from "@/app/nms-provisioning";
 import { PortCustomerPicker } from "@/app/nms-customers";
 
 /**
@@ -42,6 +43,7 @@ export function DiscoveryPanel({ canOperate, onClose, onOpenDevice }: { canOpera
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [showDone, setShowDone] = useState(false);
+  const [register, setRegister] = useState<Discovery | null>(null);
   const load = useCallback(async () => { try { setData(await call<Data>("/api/nms/discovery")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Unable to load."); } }, []);
   useEffect(() => { void load(); const t = setInterval(() => void load(), 30_000); return () => clearInterval(t); }, [load]);
   const act = async (key: string, body: Record<string, unknown>) => {
@@ -84,10 +86,13 @@ export function DiscoveryPanel({ canOperate, onClose, onOpenDevice }: { canOpera
           <td>{d.loid ?? "—"}</td>
           <td>{when(d.lastSeenAt)}<small className="nms-sub">first {new Date(d.firstSeenAt).toLocaleString()}</small></td>
           <td><PortCustomerPicker portId={d.id} customer={d.intendedCustomer} canOperate={canOperate} onChanged={load} patchUrl={`/api/nms/discovery/${d.id}`} /></td>
-          <td>{canOperate && <button type="button" className="text-action" disabled={busy === d.id} onClick={() => dismiss(d)}><CopyX size={12} /> Dismiss</button>}</td>
+          <td>{canOperate && <>
+            <button type="button" className="text-action" onClick={() => setRegister(d)}><KeyRound size={12} /> Register…</button>
+            <button type="button" className="text-action" disabled={busy === d.id} onClick={() => dismiss(d)}><CopyX size={12} /> Dismiss</button></>}</td>
         </tr>)}</tbody>
       </table></div>}
-    {waiting.length > 0 && <p className="nms-hint">Register them on the OLT for now (registering from FiberOps comes with provisioning). Once registered they move below until they are linked to a customer.</p>}
+    {waiting.length > 0 && <p className="nms-hint">Register… asks for the change with the exact commands to approve (preview stage: nothing is sent yet, so register them on the OLT as usual for now). Once registered they move below until they are linked to a customer.</p>}
+    {register && <OnuActionDialog deviceId={register.deviceId} kind="ONU_AUTHORIZE" discoveryId={register.id} serial={register.serial} defaultName={register.intendedCustomer?.accountRef ?? null} onClose={() => setRegister(null)} />}
 
     <h3 className="nms-disc-title">New on the network, no customer <span className="nms-sub">{fresh.length}</span></h3>
     {!fresh.length ? <p className="nms-hint">Every new ONT is linked to a customer. ONTs that appear on an OLT after discovery started, with no customer found by serial or name, show here.</p>

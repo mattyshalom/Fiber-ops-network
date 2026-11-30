@@ -3441,3 +3441,19 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 @media (max-width: 760px) {
   .nms-olt-charts { grid-template-columns: 1fr; }
 }
+
+/* ONU provisioning (T5, app/nms-provisioning.tsx) */
+.nms-prov { display: grid; gap: 10px; }
+.nms-prov-stage { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid var(--edge-soft); border-radius: 8px; background: var(--status-neutral-bg); font-size: 10px; color: var(--text-soft); }
+.nms-prov-dialog { width: min(620px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: grid; gap: 10px; padding: 14px; }
+.nms-prov-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 10px; align-items: start; }
+.nms-prov-form label { display: grid; gap: 3px; }
+.nms-prov-wide { grid-column: 1 / -1; }
+.nms-prov-preview { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--edge-soft); border-radius: 8px; }
+.nms-prov-commands { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: 6px; background: var(--status-neutral-bg); font-size: 11px; line-height: 1.5; white-space: pre; }
+.nms-prov-warn { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-strong); }
+.nms-prov-warn svg { color: #c88a12; flex: none; }
+.nms-prov-done { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.nms-prov-settings { display: grid; gap: 10px; }
+.nms-prov .form-actions, .nms-prov-dialog .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.nms-ont-change { min-width: 96px; padding: 3px 6px; font-size: 10px; }

@@ -10,13 +10,15 @@ import { isAdminRole, canOperateNms } from "@/lib/roles";
  *              changes from FiberOps (NmsDevice.writeEnabled, off by default) and the person
  *              must use two-step sign-in. Non-destructive operations are approved at once;
  *              destructive ones wait for a second person.
- *   approve  → an administrator who did not request it, with two-step sign-in; within 24 hours.
+ *   approve  → an administrator or NOC engineer who did not request it, with two-step sign-in;
+ *              within 24 hours (IFB's choice, 2026-11-30).
  *   claim    → the worker takes one approved operation, at most one running per device (a
  *              database rule), re-checking that the device still allows changes.
  *   finish   → output kept; DONE only when reading the device back confirms the change.
  *              Nothing is ever retried automatically: a failure waits for a person.
  *
- * No adapter writes to devices yet: the first operation kinds arrive with ONU provisioning (T5).
+ * ONU provisioning (T5, lib/provisioning/) builds the operations; sending them is switched off
+ * until the commands have been tested on a spare PON port (lib/provisioning/runner.ts).
  */
 
 export class DeviceOperationError extends Error {
@@ -88,8 +90,11 @@ export async function requestOperation(actor: Actor, input: OperationRequest) {
   });
 }
 
+/** Who may approve (and reject) another person's request: administrators and NOC engineers. */
+export const canApproveDeviceChanges = (role: string) => isAdminRole(role) || role === "NOC_ENGINEER";
+
 export async function approveOperation(actor: Actor, id: string, now = new Date()) {
-  if (!isAdminRole(actor.role)) throw new DeviceOperationError("Only an administrator can approve changes on network equipment.", 403);
+  if (!canApproveDeviceChanges(actor.role)) throw new DeviceOperationError("Only an administrator or NOC engineer can approve changes on network equipment.", 403);
   if (!(await twoFactorOn(actor.id))) throw new DeviceOperationError("Approving needs two-step sign-in on your account.", 403);
   const op = await prisma.deviceOperation.findFirst({ where: { id, organizationId: actor.organizationId }, include: { device: { select: { writeEnabled: true, name: true } } } });
   if (!op) throw new DeviceOperationError("Operation not found.", 404);
@@ -111,7 +116,8 @@ export async function approveOperation(actor: Actor, id: string, now = new Date(
 export async function stopOperation(actor: Actor, id: string, how: "reject" | "cancel", note?: string | null) {
   const op = await prisma.deviceOperation.findFirst({ where: { id, organizationId: actor.organizationId } });
   if (!op) throw new DeviceOperationError("Operation not found.", 404);
-  if (how === "reject" && !isAdminRole(actor.role)) throw new DeviceOperationError("Only an administrator can reject an operation.", 403);
+  if (how === "reject" && !canApproveDeviceChanges(actor.role)) throw new DeviceOperationError("Only an administrator or NOC engineer can reject an operation.", 403);
+  if (how === "reject" && op.requestedById === actor.id) throw new DeviceOperationError("Cancel your own request instead of rejecting it.", 403);
   if (how === "cancel" && op.requestedById !== actor.id && !isAdminRole(actor.role)) throw new DeviceOperationError("Only the person who asked for it, or an administrator, can cancel it.", 403);
   const allowed: DeviceOperationStatus[] = how === "reject" ? ["AWAITING_APPROVAL"] : ["AWAITING_APPROVAL", "APPROVED"];
   await prisma.$transaction(async (tx) => {

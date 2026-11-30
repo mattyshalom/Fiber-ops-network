@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { LoaderCircle, Power, RefreshCw, Unplug } from "lucide-react";
 import { PortCustomerPicker } from "@/app/nms-customers";
 import { OntMatcher } from "@/app/nms-ont-match";
+import { OnuActionDialog, type OnuKind } from "@/app/nms-provisioning";
 
 /**
  * ONTs on an OLT (docs/p7-nms.md §26): counts, PON ports, and the list with
@@ -48,6 +49,7 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
   const [v, setV] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [matching, setMatching] = useState(false);
+  const [change, setChange] = useState<{ kind: OnuKind; ont: Ont } | null>(null);
   const load = useCallback(async () => {
     const p = new URLSearchParams(FILTERS.find((f) => f.key === filter)!.query);
     if (pon !== null) p.set("pon", String(pon));
@@ -113,7 +115,7 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
     </div>
     {error && <div className="form-error">{error}</div>}
     {!v.onts.length ? <div className="ops-empty">No ONTs match.</div> : <div className="table-wrap"><table className="data-table nms-ont-table">
-      <thead><tr><th>Port · ONT</th><th>Serial</th><th>Description</th><th>Status</th><th className="num">Light (rx)</th><th>Customer</th></tr></thead>
+      <thead><tr><th>Port · ONT</th><th>Serial</th><th>Description</th><th>Status</th><th className="num">Light (rx)</th><th>Customer</th>{canOperate && <th></th>}</tr></thead>
       <tbody>{v.onts.map((o) => <tr key={o.id}>
         <td className="nms-mono">{o.port} · {o.ontId}</td>
         <td className="nms-mono">{o.serial ?? "—"}</td>
@@ -123,7 +125,11 @@ export function OntPanel({ deviceId, canOperate, reloadKey }: { deviceId: string
         <td className={`num ${lightTone(o.rxDbm)}`}>{o.rxDbm === null ? "—" : `${o.rxDbm.toFixed(2)} dBm`}{o.temperatureC !== null && <small className="nms-sub">{o.temperatureC} °C</small>}</td>
         <td><PortCustomerPicker portId={o.id} patchUrl={`/api/nms/onts/${o.id}`} customer={o.customer} canOperate={canOperate} onChanged={load} />
           {o.matchedBy && o.matchedBy !== "MANUAL" && o.customer && <small className="nms-sub">by {o.matchedBy === "SERIAL" ? "serial" : "description"}</small>}</td>
+        {canOperate && <td><select className="text-input nms-ont-change" aria-label={`Change ONU ${o.ontId}`} value="" onChange={(e) => { if (e.target.value) setChange({ kind: e.target.value as OnuKind, ont: o }); }}>
+          <option value="">Change…</option><option value="ONU_RENAME">Rename</option><option value="ONU_REBOOT">Reboot</option>
+          {o.status === "OFFLINE" ? <option value="ONU_ENABLE">Enable</option> : <option value="ONU_DISABLE">Disable</option>}<option value="ONU_REMOVE">Remove</option></select></td>}
       </tr>)}</tbody></table></div>}
+    {change && <OnuActionDialog deviceId={deviceId} kind={change.kind} ontId={change.ont.id} serial={change.ont.serial ?? undefined} defaultName={change.ont.description} onClose={() => setChange(null)} />}
     {v.total > 100 && <div className="nms-ont-pages"><button type="button" className="text-action" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
       <span className="nms-sub">{offset + 1}–{Math.min(offset + 100, v.total)} of {v.total}</span>
       <button type="button" className="text-action" disabled={offset + 100 >= v.total} onClick={() => setOffset(offset + 100)}>Next</button></div>}

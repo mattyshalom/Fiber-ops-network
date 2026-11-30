@@ -1306,6 +1306,12 @@ model NmsDevice {
   writeEnabled       Boolean                @default(false)
   writeEnabledAt     DateTime?
   writeEnabledById   String?                @db.Uuid
+  /// Command-line login for changes (T5): TELNET or SSH, port, and the login encrypted like SNMP
+  /// credentials (never returned by the API; only the hint is shown).
+  cliProtocol        String?
+  cliPort            Int?
+  cliCredentials     String?
+  cliCredentialHint  String?
   operations         DeviceOperation[]
   id                 String                 @id @default(uuid()) @db.Uuid
   organizationId     String                 @db.Uuid

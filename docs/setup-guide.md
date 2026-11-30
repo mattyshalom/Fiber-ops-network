@@ -355,6 +355,19 @@ online and offline, why they are offline, weak light), its PON ports, and its pa
 temperatures where the OLT reports them over standard SNMP. History starts from the first read
 after this version is running. **Refresh** reads that OLT again; nothing is ever sent to the OLT.
 
+**ONU changes** (button in Network monitoring) is where ONUs will be registered, renamed,
+rebooted, disabled or removed from FiberOps. **It is in a preview stage: nothing is sent to the OLT
+yet.** You can already:
+1. In **Settings**, list your ONU profiles (as named on the OLT) and the default internet VLAN, and
+   compare the command templates with what your engineers type on the VSOL OLT; correct them if
+   your firmware differs. An administrator can **Allow** change requests on the OLT and save its
+   Telnet login (stored encrypted, never shown again).
+2. From **ONU discovery → Register…**, or **Change…** on an ONU in the OLT's list, fill in the form
+   and press **Preview commands** to see exactly what would be sent, then **Request**.
+3. Removing or disabling an ONU (the customer loses service) waits for a second administrator or
+   NOC engineer to approve. Everyone involved needs two-step sign-in.
+Sending is switched on only after a test together on a spare PON port with a spare ONU.
+
 **IP addresses** (button in Network monitoring) keeps your address plan:
 1. **Prefixes**: add the networks you use (management, PPPoE pool, public block from your
    upstream, CGNAT…) with what they are for, the PoP and VLAN. Networks the routers report that are

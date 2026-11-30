@@ -219,8 +219,8 @@ describe("device operations: the only path for changes on equipment", () => {
     expect(del.status).toBe("AWAITING_APPROVAL");
     expect(await claimNextOperation()).toBeNull();
     await fails(approveOperation(actor(a.users.ORG_ADMIN), del.id), 403, /Someone other/);
-    await fails(approveOperation(actor(a.users.NOC_ENGINEER), del.id), 403);
-    // A second administrator in the organization approves.
+    await fails(approveOperation(actor(a.users.ENGINEER), del.id), 403);
+    // A second administrator in the organization approves (a NOC engineer may too; see below).
     const second = await prisma.user.create({ data: { organizationId: a.id, email: `admin2-${a.tag}@it.invalid`, displayName: "Admin Two", role: "ORG_ADMIN", passwordHash: "x", totpEnabledAt: new Date() } });
     await approveOperation({ id: second.id, organizationId: a.id, role: "ORG_ADMIN" }, del.id);
     const reboot = await requestOperation(actor(a.users.NOC_ENGINEER), { deviceId, ...op });
@@ -236,7 +236,8 @@ describe("device operations: the only path for changes on equipment", () => {
 
   it("rejecting, cancelling, expiry, and turning changes off stop what has not run", async () => {
     const one = await requestOperation(actor(a.users.ORG_ADMIN), { deviceId, ...op, destructive: true, summary: "One" });
-    await fails(stopOperation(actor(a.users.NOC_ENGINEER), one.id, "reject"), 403);
+    await fails(stopOperation(actor(a.users.ENGINEER), one.id, "reject"), 403);
+    await fails(stopOperation(actor(a.users.ORG_ADMIN), one.id, "reject"), 403, /Cancel your own/);
     await stopOperation(actor(a.users.NOC_ENGINEER), (await requestOperation(actor(a.users.NOC_ENGINEER), { deviceId, ...op, destructive: true, summary: "Mine" })).id, "cancel");
     const old = await requestOperation(actor(a.users.ORG_ADMIN), { deviceId, ...op, destructive: true, summary: "Old" });
     await prisma.deviceOperation.update({ where: { id: old.id }, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } });
