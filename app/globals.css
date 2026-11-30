@@ -3542,3 +3542,51 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .summary-card-block dt { display: grid; font-size: 13px; }
 .summary-card-block dt small { color: var(--text-faint); font-size: 11px; }
 .summary-card-block dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- ThinkNet brand: blue #09AEEE, grey #6E6E6E (2026-11-30) ----
+   #09AEEE is light: it is used where colour carries the brand (logo, active marks, highlights);
+   text and buttons use a darker shade of the same blue so they stay readable (WCAG contrast). */
+:root {
+  --brand: #09aeee;
+  --brand-strong: #0679a8;   /* text / links on white: 4.9:1 */
+  --brand-button: #0789be;   /* button fill with white bold text */
+  --brand-tint: #e3f6fd;
+  --brand-grey: #6e6e6e;     /* secondary text on white: 5.1:1 */
+  --blue: #0789be;
+  --blue-dark: #0679a8;
+  --ice: var(--brand-tint);
+  --accent-bg: var(--brand-tint);
+  --accent-text: var(--brand-strong);
+  --info-text: var(--brand-strong); --info-bg: var(--brand-tint);
+  --chrome-active: var(--brand);
+  --text-soft: var(--brand-grey);
+  --muted: var(--brand-grey);
+}
+[data-theme="dark"] {
+  --brand-strong: #5ccbf5;
+  --brand-button: #0a9ed9;
+  --brand-tint: #0b3448;
+  --blue: #09aeee;
+  --blue-dark: #0a9ed9;
+  --accent-bg: #0b3448;
+  --accent-text: #5ccbf5;
+  --info-text: #5ccbf5; --info-bg: #0b3448;
+  --chrome-active: #0a9ed9;
+  --text-soft: #a8a8a8;
+  --muted: #a8a8a8;
+}
+body { background:
+  radial-gradient(1200px 500px at 10% -10%, #dff5fe 0%, transparent 55%),
+  radial-gradient(900px 420px at 100% 0%, #eef0f2 0%, transparent 45%),
+  var(--canvas); }
+[data-theme="dark"] body { background: var(--canvas); }
+.app-brand-mark, .brand-mark { background: linear-gradient(145deg, #09aeee, #0679a8); }
+.app-brand > span:last-child { color: var(--brand-grey); }
+[data-theme="dark"] .app-brand > span:last-child { color: #a8a8a8; }
+.primary-button { border-color: #066f9c; background: linear-gradient(135deg, #0679a8, #066f9c); box-shadow: 0 8px 18px #09aeee33; }
+.primary-button:hover:not(:disabled) { background: #066f9c; }
+[data-theme="dark"] .primary-button { border-color: #0a9ed9; background: linear-gradient(135deg, #0a9ed9, #0789be); }
+.nav-item.active { color: #056b95; background: linear-gradient(90deg, #e3f6fd, #f1f3f5); border-color: #bfe6f7; box-shadow: inset 3px 0 0 #09aeee, 0 6px 14px #09aeee14; }
+.nav-item.active > svg { color: #09aeee; }
+[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, #0b3448, #1e2a33); border-color: #0f5a7a; color: #fff; box-shadow: inset 3px 0 0 #09aeee, 0 8px 18px #00000030; }
+.login-icon { color: var(--brand-strong); background: var(--brand-tint); border-color: #c4e9f8; }

@@ -367,6 +367,8 @@ yet.** You can already:
 3. Removing or disabling an ONU (the customer loses service) waits for a second administrator or
    NOC engineer to approve. Everyone involved needs two-step sign-in.
 Sending is switched on only after a test together on a spare PON port with a spare ONU.
+Huawei (MA5600T / MA5800) and ZTE (C300 / C320) OLTs have their own templates and profiles (choose
+the make above the templates); they are marked **unverified** until tested on a real OLT of that make.
 
 **Config backups** (button in Network monitoring) keeps each night's configuration of your
 MikroTik routers and VSOL OLTs, shows what changed, and raises a warning alarm when something did.

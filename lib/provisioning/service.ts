@@ -3,7 +3,8 @@ import { requestOperation, DeviceOperationError, type Actor } from "@/lib/device
 import { profileFor } from "@/lib/nms/onts";
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/webhooks/crypto";
-import { DESTRUCTIVE, KIND_LABEL, OPERATION_KINDS, ponPath, readProvisioningSettings, render, suggestName, valuesSchema, type OperationKind } from "@/lib/provisioning/templates";
+import { isHuaweiOlt } from "@/lib/nms/olt-huawei";
+import { DESTRUCTIVE, KIND_LABEL, ONU_RANGE, OPERATION_KINDS, portParts, readProvisioningSettings, render, suggestName, valuesSchema, VENDOR_LABEL, VERIFIED, type OperationKind, type Vendor } from "@/lib/provisioning/templates";
 
 /**
  * ONU provisioning on VSOL OLTs (docs/p13-operations-platform-plan.md T5). Builds the operation
@@ -43,27 +44,38 @@ export type Built = {
 
 const fail = (message: string, status = 400): never => { throw new DeviceOperationError(message, status); };
 
-async function vsolOlt(organizationId: string, deviceId: string) {
+/** Which make's commands an OLT takes (T5 VSOL, T12 Huawei and ZTE), or null. */
+export function oltVendor(d: { kind: string; vendor: string | null; sysObjectId: string | null }): Vendor | null {
+  if (d.kind !== "OLT") return null;
+  if (profileFor(d)?.vendor === "VSOL") return "VSOL";
+  if (isHuaweiOlt(d)) return "HUAWEI";
+  if (/\bzte\b/i.test(d.vendor ?? "") || (d.sysObjectId ?? "").replace(/^\./, "").startsWith("1.3.6.1.4.1.3902")) return "ZTE";
+  return null;
+}
+
+async function provisionedOlt(organizationId: string, deviceId: string) {
   const d = await prisma.nmsDevice.findFirst({ where: { id: deviceId, organizationId }, select: { id: true, name: true, kind: true, vendor: true, sysObjectId: true, writeEnabled: true, cliCredentials: true } });
   if (!d) return fail("Device not found.", 404);
   if (d.kind !== "OLT") return fail(`${d.name} is not an OLT.`);
-  if (profileFor(d)?.vendor !== "VSOL") return fail("ONU provisioning is built for VSOL OLTs first; Huawei and ZTE follow later (T12).", 409);
-  return d;
+  const vendor = oltVendor(d);
+  if (!vendor) return fail("ONU provisioning is available for VSOL, Huawei and ZTE OLTs.", 409);
+  return { ...d, vendor };
 }
 
 async function ponOf(deviceId: string, ponIfIndex: number) {
   const port = await prisma.nmsInterface.findFirst({ where: { deviceId, ifIndex: ponIfIndex }, select: { name: true } });
-  const pon = port ? ponPath(port.name) : null;
-  if (!port || !pon) return fail("FiberOps does not know this PON port's number on the OLT (its interface name has no 0/N).");
-  return { pon, name: port.name };
+  const parts = port ? portParts(port.name) : null;
+  if (!port || !parts) return fail("FiberOps does not know this PON port's number on the OLT (its interface name has no 0/N).");
+  return { ...parts, name: port.name };
 }
 
 /** Builds the exact commands for an operation, with what it affects. Reads the database only. */
 export async function buildOperation(organizationId: string, input: OperationInput): Promise<Built> {
-  const d = await vsolOlt(organizationId, input.deviceId);
+  const d = await provisionedOlt(organizationId, input.deviceId);
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { settings: true } });
-  const settings = readProvisioningSettings(org.settings);
+  const settings = readProvisioningSettings(org.settings, d.vendor);
   const warnings: string[] = [];
+  if (!VERIFIED[d.vendor]) warnings.push(`The ${VENDOR_LABEL[d.vendor]} commands are not yet checked on a real OLT: compare them with what your engineers type.`);
   const kind = input.kind;
 
   if (kind === "ONU_AUTHORIZE") {
@@ -78,12 +90,14 @@ export async function buildOperation(organizationId: string, input: OperationInp
     if (ponIfIndex === undefined || !serial) return fail("Choose the PON port and enter the ONU's serial.");
     const sn = valuesSchema.serial.safeParse(serial);
     if (!sn.success) return fail(sn.error.issues[0]?.message ?? "Invalid serial.");
-    const { pon, name: portName } = await ponOf(d.id, ponIfIndex);
+    const { name: portName, ...port } = await ponOf(d.id, ponIfIndex);
+    const pon = port.pon;
     const dup = await prisma.nmsOnt.findFirst({ where: { organizationId, serial: { equals: sn.data, mode: "insensitive" }, status: { not: "REMOVED" } }, select: { ontId: true, ponIfIndex: true, device: { select: { name: true } } } });
     if (dup) return fail(`${sn.data} is already registered on ${dup.device.name} (PON ${dup.ponIfIndex}, ONU ${dup.ontId}).`, 409);
     const used = new Set((await prisma.nmsOnt.findMany({ where: { deviceId: d.id, ponIfIndex, status: { not: "REMOVED" } }, select: { ontId: true } })).map((o) => o.ontId));
+    const [lo, hi] = ONU_RANGE[d.vendor];
     let onu = input.onu;
-    if (onu === undefined) { onu = 1; while (used.has(onu) && onu <= 128) onu++; if (onu > 128) return fail(`${portName} has no free ONU number (128 in use).`, 409); }
+    if (onu === undefined) { onu = lo; while (used.has(onu) && onu <= hi) onu++; if (onu > hi) return fail(`${portName} has no free ONU number (${hi - lo + 1} in use).`, 409); }
     else if (used.has(onu)) return fail(`ONU ${onu} is already used on ${portName}.`, 409);
     if (!input.profile) return fail("Choose the ONU profile.");
     if (settings.profiles.length && !settings.profiles.includes(input.profile)) return fail("Choose one of your organization's ONU profiles.");
@@ -93,12 +107,12 @@ export async function buildOperation(organizationId: string, input: OperationInp
     const vlan = input.vlan === undefined ? settings.defaultVlan : input.vlan;
     if (vlan === null) warnings.push("No VLAN: the ONU is registered without an internet service port.");
     if (!customer) warnings.push("No customer chosen: link it on the ONU list afterwards.");
-    const r = render(kind, { pon, onu, serial: sn.data, profile: input.profile, name, ...(vlan !== null ? { vlan } : {}) }, settings.templates);
+    const r = render(kind, { ...port, onu, serial: sn.data, profile: input.profile, name, ...(vlan !== null ? { vlan } : {}) }, settings.templates, d.vendor);
     if ("error" in r) return fail(r.error);
     return {
       kind, commands: r.commands, destructive: false, warnings,
       summary: `${KIND_LABEL[kind]} ${sn.data} on ${d.name} ${portName} as ONU ${onu}${customer ? ` for ${customer.accountRef}` : ""}`,
-      target: { pon, ponIfIndex, onu, serial: sn.data, profile: input.profile, name, vlan, customerId: customer?.id ?? null, discoveryId: input.discoveryId ?? null },
+      target: { vendor: d.vendor, pon, ponIfIndex, onu, serial: sn.data, profile: input.profile, name, vlan, customerId: customer?.id ?? null, discoveryId: input.discoveryId ?? null },
       impact: { customer, place: `${d.name} ${portName} ONU ${onu}` },
     };
   }
@@ -106,9 +120,10 @@ export async function buildOperation(organizationId: string, input: OperationInp
   if (!input.ontId) return fail("Choose the ONU.");
   const ont = await prisma.nmsOnt.findFirst({ where: { id: input.ontId, deviceId: d.id, status: { not: "REMOVED" } }, select: { id: true, ponIfIndex: true, ontId: true, serial: true, description: true, status: true, customer: { select: { id: true, accountRef: true, name: true } } } });
   if (!ont) return fail("This ONU is not on this OLT.", 404);
-  const { pon, name: portName } = await ponOf(d.id, ont.ponIfIndex);
+  const { name: portName, ...port } = await ponOf(d.id, ont.ponIfIndex);
+  const pon = port.pon;
   const name = kind === "ONU_RENAME" ? (input.name?.trim() ?? "") : undefined;
-  const r = render(kind, { pon, onu: ont.ontId, ...(name !== undefined ? { name } : {}) }, settings.templates);
+  const r = render(kind, { ...port, onu: ont.ontId, ...(name !== undefined ? { name } : {}) }, settings.templates, d.vendor);
   if ("error" in r) return fail(r.error);
   const who = ont.customer ? `${ont.customer.accountRef} ${ont.customer.name}` : "the customer on it";
   if (kind === "ONU_REMOVE") warnings.push(`${who} loses service; the ONU must be registered again to come back.`);
@@ -118,7 +133,7 @@ export async function buildOperation(organizationId: string, input: OperationInp
   return {
     kind, commands: r.commands, destructive: DESTRUCTIVE.has(kind), warnings,
     summary: `${KIND_LABEL[kind]} ${ont.serial ?? ""} on ${d.name} ${portName} ONU ${ont.ontId}${name ? ` → ${name}` : ""}${ont.customer ? ` (${ont.customer.accountRef})` : ""}`.replace(/\s+/g, " "),
-    target: { pon, ponIfIndex: ont.ponIfIndex, onu: ont.ontId, serial: ont.serial, ontRecordId: ont.id, customerId: ont.customer?.id ?? null, ...(name ? { name, previousName: ont.description } : {}) },
+    target: { vendor: d.vendor, pon, ponIfIndex: ont.ponIfIndex, onu: ont.ontId, serial: ont.serial, ontRecordId: ont.id, customerId: ont.customer?.id ?? null, ...(name ? { name, previousName: ont.description } : {}) },
     impact: { customer: ont.customer, place: `${d.name} ${portName} ONU ${ont.ontId}` },
   };
 }

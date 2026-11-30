@@ -14,7 +14,12 @@ export type CliLogin = { host: string; port: number; username: string; password:
 const IAC = 255, DONT = 254, DO = 253, WONT = 252, WILL = 251, SB = 250, SE = 240;
 const ECHO = 1, SGA = 3;
 const PROMPT = /[\w.\-()/:@ ]*[>#]\s*$/;
-const MORE = /-+\s*more\s*-+|--more--|press any key/i;
+// Paging: VSOL / ZTE " --More-- ", Huawei "---- More ( Press 'Q' to break ) ----".
+const MORE = /-+\s*more\b[^\n]*?-+\s*$|--more--|press any key/i;
+/** A question the OLT asks before acting (Huawei "(y/n)[n]:", ZTE "[yes/no]:"); approved commands are confirmed. */
+const CONFIRM = /(\(y\/n\)(\[[yn]\])?|\[yes\/no\]|\(yes\/no\))\s*:?\s*$/i;
+/** Huawei asks for optional parameters ("{ <cr>|desc<K> }:"): Enter takes none. */
+const MORE_PARAMS = /\{\s*<cr>[^}]*\}\s*:\s*$/i;
 
 /** Remove Telnet negotiation from received bytes; returns the text and the replies to send. */
 export function stripTelnet(data: Buffer): { text: string; replies: Buffer } {
@@ -95,7 +100,15 @@ export async function openCli(login: CliLogin) {
     async run(command: string) {
       if (/[\r\n]/.test(command)) throw new CliError("One line per command.");
       send(command);
-      const out = await waitFor(PROMPT, timeout, () => socket.write(" "));
+      let out = "";
+      const answer = new RegExp(`${PROMPT.source}|${CONFIRM.source}|${MORE_PARAMS.source}`, "i");
+      for (let i = 0; i < 4; i++) {
+        const got = await waitFor(answer, timeout, () => socket.write(" "));
+        out += got;
+        if (CONFIRM.test(got)) { socket.write(`${/yes\/no/i.test(got) ? "yes" : "y"}\r\n`); out += " [confirmed]\n"; continue; }
+        if (MORE_PARAMS.test(got)) { socket.write("\r\n"); continue; }
+        break;
+      }
       const lines = out.split("\n");
       if (lines[0]?.trim().endsWith(command.trim())) lines.shift();
       lines.pop(); // the prompt

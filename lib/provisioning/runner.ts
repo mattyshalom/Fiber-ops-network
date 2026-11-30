@@ -1,7 +1,7 @@
 import type { DeviceOperation } from "@prisma/client";
 import { claimNextOperation, finishOperation } from "@/lib/device-operations";
 import { decryptCredentials } from "@/lib/nms/credentials";
-import { readConfig, readStatus, VSOL_PROFILE } from "@/lib/nms/onts";
+import { profileFor, readConfig, readStatus } from "@/lib/nms/onts";
 import { openSession } from "@/lib/nms/snmp";
 import type { Session } from "@/lib/nms/snmp-walk";
 import { prisma } from "@/lib/prisma";
@@ -34,7 +34,7 @@ export async function runNextOperation(deps: Dependencies = {}, now = new Date()
 }
 
 export async function runOperation(op: DeviceOperation, deps: Dependencies = {}) {
-  const d = await prisma.nmsDevice.findUniqueOrThrow({ where: { id: op.deviceId }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, cliProtocol: true, cliPort: true, cliCredentials: true } });
+  const d = await prisma.nmsDevice.findUniqueOrThrow({ where: { id: op.deviceId }, select: { id: true, organizationId: true, name: true, kind: true, vendor: true, sysObjectId: true, managementIp: true, snmpPort: true, snmpCredentials: true, cliProtocol: true, cliPort: true, cliCredentials: true } });
   if (!d.cliCredentials || d.cliProtocol !== "TELNET") return finishOperation(op.id, { output: "", ran: false, verified: false, verifyNote: "No Telnet login is saved for this OLT; nothing was sent." });
   if (!d.snmpCredentials) return finishOperation(op.id, { output: "", ran: false, verified: false, verifyNote: "The OLT has no SNMP, so the change could not be checked; nothing was sent." });
   const login = readCliLogin(d.cliCredentials);
@@ -57,14 +57,16 @@ export async function runOperation(op: DeviceOperation, deps: Dependencies = {})
   } finally { cli?.close(); }
   if (refused) return finishOperation(op.id, { output: out.join("\n"), ran: true, verified: false, verifyNote: `The OLT refused or stopped answering after ${sent} of ${commands.length} commands. Check the OLT before asking again; nothing was retried.` });
 
-  const check = await readBack(op, d as typeof d & { snmpCredentials: string }, deps);
+  const profile = profileFor(d);
+  // ZTE: FiberOps cannot read its ONU list yet, so the change cannot be confirmed (it stays FAILED for a person to check).
+  const check = profile ? await readBack(op, d as typeof d & { snmpCredentials: string }, profile, deps) : { ok: false, note: "The commands were accepted, but FiberOps cannot read this OLT's ONU list to confirm the change. Check it on the OLT." };
   const status = await finishOperation(op.id, { output: out.join("\n"), ran: true, verified: check.ok, verifyNote: check.note });
   if (status === "DONE") await afterDone(op);
   return status;
 }
 
 /** Read the OLT again (status and serials / names) and check the change is there. */
-async function readBack(op: DeviceOperation, d: { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string }, deps: Dependencies) {
+async function readBack(op: DeviceOperation, d: { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string }, profile: NonNullable<ReturnType<typeof profileFor>>, deps: Dependencies) {
   const t = op.target as unknown as Target;
   const wait = deps.waitMs ?? 20_000;
   const tries = op.kind === "ONU_REBOOT" || op.kind === "ONU_ENABLE" ? 9 : op.kind === "ONU_AUTHORIZE" ? 3 : 1;
@@ -73,7 +75,7 @@ async function readBack(op: DeviceOperation, d: { id: string; organizationId: st
   for (let i = 0; i < tries; i++) {
     if (i || op.kind === "ONU_REBOOT") await new Promise((r) => setTimeout(r, wait));
     const s = deps.snmp ? deps.snmp() : openSession({ address: d.managementIp, port: d.snmpPort, credentials: decryptCredentials(d.snmpCredentials), timeoutMs: 10_000, retries: 1 });
-    try { await readStatus(d, s, VSOL_PROFILE); await readConfig(d, s, VSOL_PROFILE); } finally { s.close(); }
+    try { await readStatus(d, s, profile); await readConfig(d, s, profile); } finally { s.close(); }
     const ont = await prisma.nmsOnt.findFirst({ where: { deviceId: d.id, ponIfIndex: t.ponIfIndex, ontId: t.onu } });
     switch (op.kind) {
       case "ONU_AUTHORIZE":

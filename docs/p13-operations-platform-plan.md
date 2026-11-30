@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8, T9, T10 and T11 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8, T9, T10 and T11 built; T12 built in preview, unverified** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -404,6 +404,30 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `tests/integration/inventory-t11.test.ts`.
 - Not done: purchase orders before delivery, stock valuation by average cost (last price is used),
   low-stock e-mail.
+
+### T12. Huawei and ZTE provisioning (2026-11-30). PREVIEW, UNVERIFIED: nothing is sent
+No Huawei or ZTE OLT was available to test on, so, like T5, everything is preview: the same
+operations (register, rename, reboot, disable, enable, remove) build the exact commands, go
+through request and approval, and wait; sending stays off (`FIBEROPS_DEVICE_SEND`).
+- **One set of templates per make** (`lib/provisioning/templates.ts` `DEFAULT_TEMPLATES`): VSOL (T5),
+  Huawei MA5600T / MA5800 (`config`, `interface gpon F/S`, `ont add P ID sn-auth <hex> omci
+  ont-lineprofile-name … ont-srvprofile-name … desc …`, `service-port vlan … gpon F/S/P ont ID …`,
+  `ont modify / reset / deactivate / activate / delete`, `undo service-port`, `save`) and ZTE C300 /
+  C320 (`interface gpon-olt_F/S/P`, `onu ID type <onu type> sn …`, `interface gpon-onu_F/S/P:ID`,
+  `name`, tcont / gemport / service-port, `pon-onu-mng … reboot`, `shutdown`, `no onu`, `write`).
+  Every make is marked **unverified** (`VERIFIED`) and every preview says so.
+- **Values**: {pon} (0/1 or 0/1/0), {frame} {slot} {port} from the PON port's name ("GPON0/1",
+  "GPON 0/1/0", "gpon-olt_1/2/3"), {serialhex} (HWTC12AB34CD → 4857544312AB34CD). ONU numbers:
+  Huawei 0–127, VSOL and ZTE 1–128. Profiles per make (Huawei: line and service profile of the same
+  name; ZTE: the ONU type).
+- **Settings**: Provisioning settings → Command templates → VSOL / Huawei / ZTE, each with its own
+  profiles and templates (stored under `settings.provisioning.vendors`; VSOL where T5 kept it).
+- **Telnet**: Huawei paging ("---- More ----"), confirmations ("(y/n)[n]:", "[yes/no]:", answered
+  for approved commands and noted in the output) and optional-parameter questions ("{ <cr>|… }:").
+- **Read-back**: Huawei through its existing ONT reader; ZTE ONU lists are not read yet, so a ZTE
+  change can never be confirmed and would be left FAILED for a person to check.
+- Needed before any of it is used: a Huawei and a ZTE OLT in a lab or partner network, a test of
+  every operation on a spare port, then `VERIFIED` set for that make.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

@@ -159,3 +159,42 @@ describe("ONU provisioning (preview stage)", () => {
     expect(await runNextOperation({ cli, snmp: () => fakeSnmp, waitMs: 0 })).toBeNull();
   });
 });
+
+describe("Huawei and ZTE OLTs (T12, unverified, preview only)", () => {
+  let huawei = ""; let zte = "";
+  beforeAll(async () => {
+    huawei = (await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `MA5800-${a.tag}`, kind: "OLT", vendor: "Huawei", managementIp: "10.253.5.2", state: "UP" } })).id;
+    await prisma.nmsInterface.create({ data: { organizationId: a.id, deviceId: huawei, ifIndex: 4194312192, name: "GPON 0/1/0", adminStatus: "up", operStatus: "up" } });
+    await prisma.nmsOnt.create({ data: { organizationId: a.id, deviceId: huawei, ponIfIndex: 4194312192, ontId: 0, serial: "HWTC00000001", status: "ONLINE" } });
+    zte = (await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `C320-${a.tag}`, kind: "OLT", vendor: "ZTE", managementIp: "10.253.5.3", state: "UP" } })).id;
+    await prisma.nmsInterface.create({ data: { organizationId: a.id, deviceId: zte, ifIndex: 268501248, name: "gpon-olt_1/2/3", adminStatus: "up", operStatus: "up" } });
+  });
+
+  it("previews Huawei commands: the next free ONT id from 0, the serial in hex, and a warning that they are unverified", async () => {
+    await signInAs(a.users.NOC_ENGINEER);
+    const r = await readJson<{ commands: string[]; warnings: string[]; error?: string }>(await post({ action: "preview", deviceId: huawei, kind: "ONU_AUTHORIZE", ponIfIndex: 4194312192, serial: "HWTC12AB34CD", profile: "FTTH_100M", vlan: 100, name: "TEST-1" }));
+    expect(r.status).toBe(200);
+    expect(r.body.commands).toContain("ont add 0 1 sn-auth 4857544312AB34CD omci ont-lineprofile-name FTTH_100M ont-srvprofile-name FTTH_100M desc TEST-1");
+    expect(r.body.commands).toContain("service-port vlan 100 gpon 0/1/0 ont 1 gemport 1 multi-service user-vlan 100 tag-transform translate");
+    expect(r.body.warnings.join(" ")).toMatch(/Huawei.*not yet checked/);
+    const ont = await prisma.nmsOnt.findFirstOrThrow({ where: { deviceId: huawei, ontId: 0 } });
+    expect((await readJson<{ commands: string[] }>(await post({ action: "preview", deviceId: huawei, kind: "ONU_REBOOT", ontId: ont.id }))).body.commands).toEqual(["config", "interface gpon 0/1", "ont reset 0 0", "quit", "quit"]);
+  });
+
+  it("previews ZTE registration; ZTE ONUs are not read yet, so other changes have no ONU to work on", async () => {
+    const r = await readJson<{ commands: string[] }>(await post({ action: "preview", deviceId: zte, kind: "ONU_AUTHORIZE", ponIfIndex: 268501248, serial: "ZTEGC1234567", profile: "ZTE-F660", name: "TEST-2" }));
+    expect(r.body.commands.slice(0, 3)).toEqual(["configure terminal", "interface gpon-olt_1/2/3", "onu 1 type ZTE-F660 sn ZTEGC1234567"]);
+    expect((await post({ action: "preview", deviceId: zte, kind: "ONU_REBOOT", ontId: discoveryId }))!.status).toBe(404);
+  });
+
+  it("each make's profiles and templates are saved apart; the VSOL ones are untouched", async () => {
+    await signInAs(a.users.ORG_ADMIN);
+    expect((await provPut(request("/x", { method: "PUT", body: { vendor: "HUAWEI", profiles: ["FTTH_100M"], defaultVlan: 100, templates: { ONU_REBOOT: ["config", "interface gpon {frame}/{slot}", "ont reset {port} {onu}", "quit"] } } }))).status).toBe(200);
+    const v = await readJson<{ profiles: string[]; vendors: Record<string, { profiles: string[]; changed: string[]; verified: boolean }>; olts: Array<{ id: string; provisioningVendor: string; verified: boolean }> }>(await provGet());
+    expect(v.body.profiles).toEqual(["HG-4GE"]);
+    expect(v.body.vendors.HUAWEI).toMatchObject({ profiles: ["FTTH_100M"], changed: ["ONU_REBOOT"], verified: false });
+    expect(v.body.olts.find((o) => o.id === zte)).toMatchObject({ provisioningVendor: "ZTE", verified: false });
+    await signInAs(a.users.NOC_ENGINEER);
+    expect((await readJson<{ error: string }>(await post({ action: "preview", deviceId: huawei, kind: "ONU_AUTHORIZE", ponIfIndex: 4194312192, serial: "HWTC12AB34CE", profile: "OTHER" }))).body.error).toMatch(/your organization's ONU profiles/);
+  });
+});

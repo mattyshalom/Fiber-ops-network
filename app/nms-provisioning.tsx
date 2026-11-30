@@ -24,8 +24,10 @@ type Operation = { id: string; kind: string; summary: string; preview: string; d
   finishedAt: string | null; output: string | null; verified: boolean | null; verifyNote: string | null; mine: boolean; device: { id: string; name: string };
   requestedBy: { displayName: string } | null; approvedBy: { displayName: string } | null };
 type Ops = { sending: boolean; me: { id: string; canRequest: boolean; canApprove: boolean; twoFactor: boolean }; operations: Operation[] };
-type Olt = { id: string; name: string; vendor: string | null; model: string | null; state: string; supported: boolean; writeEnabled: boolean; writeEnabledAt: string | null; cliProtocol: string | null; cliPort: number | null; cliCredentialHint: string | null };
-type Settings = { sending: boolean; profiles: string[]; defaultVlan: number | null; templates: Record<string, string[]>; defaults: Record<string, string[]>; changed: string[]; kinds: Array<{ key: string; label: string }>; olts: Olt[] };
+type Vendor = "VSOL" | "HUAWEI" | "ZTE";
+type VendorSettings = { label: string; verified: boolean; profiles: string[]; templates: Record<string, string[]>; defaults: Record<string, string[]>; changed: string[] };
+type Olt = { id: string; name: string; vendor: string | null; model: string | null; state: string; supported: boolean; provisioningVendor?: Vendor | null; verified?: boolean; writeEnabled: boolean; writeEnabledAt: string | null; cliProtocol: string | null; cliPort: number | null; cliCredentialHint: string | null };
+type Settings = { sending: boolean; profiles: string[]; defaultVlan: number | null; templates: Record<string, string[]>; defaults: Record<string, string[]>; changed: string[]; kinds: Array<{ key: string; label: string }>; olts: Olt[]; vendors?: Record<Vendor, VendorSettings> };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { credentials: "include", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -47,8 +49,13 @@ export function OnuActionDialog({ deviceId, kind, ontId, discoveryId, serial, de
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
-    call<Settings>("/api/nms/provisioning").then((s) => { setSettings(s); setForm((f) => ({ ...f, profile: f.profile || s.profiles[0] || "", vlan: f.vlan || (s.defaultVlan ? String(s.defaultVlan) : "") })); }).catch((e) => setError(e.message));
-  }, []);
+    call<Settings>("/api/nms/provisioning").then((s) => {
+      // The OLT's own make (T12): its profiles.
+      const v = s.olts.find((o) => o.id === deviceId)?.provisioningVendor ?? "VSOL";
+      const own = s.vendors?.[v]; const mine = own ? { ...s, profiles: own.profiles } : s;
+      setSettings(mine); setForm((f) => ({ ...f, profile: f.profile || mine.profiles[0] || "", vlan: f.vlan || (s.defaultVlan ? String(s.defaultVlan) : "") }));
+    }).catch((e) => setError(e.message));
+  }, [deviceId]);
   const input = () => ({
     deviceId, kind, ...(ontId ? { ontId } : {}), ...(discoveryId ? { discoveryId } : {}),
     ...(kind === "ONU_AUTHORIZE" ? { profile: form.profile, vlan: form.vlan ? Number(form.vlan) : null, ...(form.onu ? { onu: Number(form.onu) } : {}), ...(form.name ? { name: form.name } : {}) } : {}),
@@ -167,13 +174,15 @@ function SettingsTab({ canManage }: { canManage: boolean }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [draft, setDraft] = useState<{ profiles: string; defaultVlan: string; templates: Record<string, string> } | null>(null);
+  const [vendor, setVendor] = useState<Vendor>("VSOL");
   const [login, setLogin] = useState<{ deviceId: string; protocol: "TELNET" | "SSH"; port: string; username: string; password: string; enablePassword: string } | null>(null);
   const load = useCallback(async () => {
     try {
       const d = await call<Settings>("/api/nms/provisioning"); setS(d);
-      setDraft({ profiles: d.profiles.join("\n"), defaultVlan: d.defaultVlan ? String(d.defaultVlan) : "", templates: Object.fromEntries(Object.entries(d.templates).map(([k, v]) => [k, v.join("\n")])) });
+      const own = d.vendors?.[vendor] ?? { profiles: d.profiles, templates: d.templates };
+      setDraft({ profiles: own.profiles.join("\n"), defaultVlan: d.defaultVlan ? String(d.defaultVlan) : "", templates: Object.fromEntries(Object.entries(own.templates).map(([k, v]) => [k, v.join("\n")])) });
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load."); }
-  }, []);
+  }, [vendor]);
   useEffect(() => { void load(); }, [load]);
   const post = async (body: unknown, message: string) => {
     setError(""); setSaved("");
@@ -183,6 +192,7 @@ function SettingsTab({ canManage }: { canManage: boolean }) {
     e.preventDefault(); if (!draft) return; setError(""); setSaved("");
     try {
       await call("/api/nms/provisioning", { method: "PUT", body: JSON.stringify({
+        vendor,
         profiles: draft.profiles.split(/[\n,]/).map((p) => p.trim()).filter(Boolean), defaultVlan: draft.defaultVlan ? Number(draft.defaultVlan) : null,
         templates: Object.fromEntries(Object.entries(draft.templates).map(([k, v]) => [k, v.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim())])),
       }) });
@@ -196,7 +206,7 @@ function SettingsTab({ canManage }: { canManage: boolean }) {
     <h3 className="nms-olt-h">OLTs</h3>
     <div className="table-wrap"><table className="data-table"><thead><tr><th>OLT</th><th>Changes from FiberOps</th><th>Command-line login</th></tr></thead>
       <tbody>{s.olts.map((o) => <tr key={o.id}>
-        <td>{o.name}<small className="nms-sub">{[o.vendor, o.model].filter(Boolean).join(" ")}{!o.supported && " · not supported yet (VSOL first)"}</small></td>
+        <td>{o.name}<small className="nms-sub">{[o.vendor, o.model].filter(Boolean).join(" ")}{!o.supported ? " · make not supported" : !o.verified ? " · commands unverified" : ""}</small></td>
         <td>{o.writeEnabled ? <span className="bill-status tone-warn">Allowed</span> : <span className="bill-status tone-none">Off</span>}
           {canManage && o.supported && <button type="button" className="text-action" onClick={() => {
             if (!o.writeEnabled && !window.confirm(`Allow change requests on ${o.name}? Requests still need approval, and in the preview stage nothing is sent.`)) return;
@@ -217,14 +227,15 @@ function SettingsTab({ canManage }: { canManage: boolean }) {
     </form>}
 
     <form className="nms-prov-form" onSubmit={(e) => void save(e)}>
-      <label><span className="field-label">ONU profiles (one per line, as named on the OLT)</span><textarea className="text-input" rows={4} value={draft.profiles} disabled={!canManage} onChange={(e) => setDraft({ ...draft, profiles: e.target.value })} /></label>
+      <label><span className="field-label">ONU profiles for {s.vendors?.[vendor]?.label ?? vendor} OLTs (one per line, as named on the OLT)</span><textarea className="text-input" rows={4} value={draft.profiles} disabled={!canManage} onChange={(e) => setDraft({ ...draft, profiles: e.target.value })} /></label>
       <label><span className="field-label">Default internet VLAN</span><input className="text-input" inputMode="numeric" value={draft.defaultVlan} disabled={!canManage} placeholder="None" onChange={(e) => setDraft({ ...draft, defaultVlan: e.target.value.replace(/\D/g, "") })} /></label>
-      <div className="nms-prov-wide"><span className="field-label">Command templates (VSOL)</span>
-        <p className="nms-hint">From VSOL&apos;s V1600G command reference, <strong>not yet checked on your OLT&apos;s firmware</strong>. Before the spare-port test, compare them with what your engineers type and correct them here. Values: {"{pon} {onu} {serial} {profile} {name} {vlan}"}; {"{service}"} is where the VLAN lines go.</p></div>
-      {s.kinds.map((k) => <label key={k.key} className="nms-prov-wide"><span className="field-label">{k.label}{s.changed.includes(k.key) && " · changed"}</span>
+      <div className="nms-prov-wide"><span className="field-label">Command templates</span>
+        <div className="nms-tabs" role="tablist" aria-label="OLT make">{(["VSOL", "HUAWEI", "ZTE"] as Vendor[]).map((v) => <button key={v} type="button" role="tab" aria-selected={vendor === v} className={`nms-chip ${vendor === v ? "active" : ""}`} onClick={() => setVendor(v)}>{s.vendors?.[v]?.label ?? v}{s.vendors?.[v] && !s.vendors[v].verified ? " · unverified" : ""}</button>)}</div>
+        <p className="nms-hint">From each vendor&apos;s command reference, <strong>not checked on a real OLT</strong>{vendor === "HUAWEI" ? " (the profile is used as both the line and the service profile name)" : vendor === "ZTE" ? " (the profile is the ONU type; FiberOps cannot read ZTE ONU lists yet, so changes cannot be confirmed by reading back)" : ""}. Before a test on a spare port, compare them with what your engineers type and correct them here. The profiles above belong to this make. Values: {"{pon} {frame} {slot} {port} {onu} {serial} {serialhex} {profile} {name} {vlan}"}; {"{service}"} is where the VLAN lines go.</p></div>
+      {s.kinds.map((k) => <label key={`${vendor}-${k.key}`} className="nms-prov-wide"><span className="field-label">{k.label}{(s.vendors?.[vendor]?.changed ?? s.changed).includes(k.key) && " · changed"}</span>
         <textarea className="text-input nms-mono" rows={Math.min(10, (draft.templates[k.key] ?? "").split("\n").length + 1)} value={draft.templates[k.key] ?? ""} disabled={!canManage}
           onChange={(e) => setDraft({ ...draft, templates: { ...draft.templates, [k.key]: e.target.value } })} />
-        {canManage && s.changed.includes(k.key) && <button type="button" className="text-action" onClick={() => setDraft({ ...draft, templates: { ...draft.templates, [k.key]: s.defaults[k.key].join("\n") } })}>Back to the default</button>}</label>)}
+        {canManage && (s.vendors?.[vendor]?.changed ?? s.changed).includes(k.key) && <button type="button" className="text-action" onClick={() => setDraft({ ...draft, templates: { ...draft.templates, [k.key]: (s.vendors?.[vendor]?.defaults ?? s.defaults)[k.key].join("\n") } })}>Back to the default</button>}</label>)}
       {canManage && <div className="form-actions nms-prov-wide"><button type="submit" className="primary-button">Save settings</button></div>}
     </form>
   </div>;
