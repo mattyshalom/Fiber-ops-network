@@ -3480,3 +3480,18 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .nms-routing-setup p { margin: 0; display: grid; gap: 2px; }
 .nms-trap-values { max-width: 360px; overflow-wrap: anywhere; }
 .nms-disks { display: grid; gap: 6px; }
+
+/* Billing documents and terms (T9) */
+.bill-wide { grid-column: 1 / -1; min-width: min(100%, 320px); flex: 1 1 320px; }
+.my-terms { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 4px; }
+.my-term { display: grid; gap: 2px; min-width: 110px; padding: 8px 10px; border: 1px solid var(--edge-soft); border-radius: 10px; background: var(--panel); color: var(--text-strong); font: inherit; text-align: left; cursor: pointer; }
+.my-term.active { border-color: var(--accent, #3479ac); box-shadow: 0 0 0 1px var(--accent, #3479ac) inset; }
+.my-term span { font-size: 12px; color: var(--text-soft); }
+.my-terms > .my-sub { flex-basis: 100%; }
+.my-install { margin: 12px 0; }
+.my-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.my-steps li { display: grid; gap: 2px; padding: 8px; border-top: 3px solid var(--edge-soft); font-size: 13px; }
+.my-steps li.done { border-top-color: #2f7d4a; }
+.my-steps li.current { border-top-color: #c88a12; }
+@media (max-width: 600px) { .my-steps { grid-template-columns: 1fr 1fr; } }
+.bill-terms { display: grid; gap: 6px; margin: 8px 0; }

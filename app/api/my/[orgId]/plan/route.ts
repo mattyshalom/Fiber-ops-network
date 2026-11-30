@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { changePlan, PlanChangeError, quote } from "@/lib/billing/plan-change";
+import { changePlan, currentPeriod, PlanChangeError, quote } from "@/lib/billing/plan-change";
 import { customerSession } from "@/lib/billing/portal";
 import { portalGuard } from "@/lib/billing/portal-api";
 import { naira } from "@/lib/billing/ledger";
@@ -37,7 +37,7 @@ export async function PUT(request: Request, { params }: Context) {
   if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
   try {
     const { sub, plan } = await load(orgId, session.customerId, await request.json().catch(() => null));
-    const q = quote(sub, plan, new Date(), rollupTimeZone());
+    const q = quote(sub, plan, new Date(), rollupTimeZone(), await currentPeriod(prisma, orgId, sub, rollupTimeZone()));
     return NextResponse.json({ quote: q, text: describe(q, plan.name) });
   } catch (error) {
     if (error instanceof PlanChangeError) return NextResponse.json({ error: error.message }, { status: error.status });

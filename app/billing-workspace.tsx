@@ -276,6 +276,7 @@ function SubscriberDetail({ id, plans, nas, canOperate, canManage, onClose, onCh
     {notice && <p className="bill-notice" role="status"><ShieldCheck size={12} aria-hidden /> {notice}</p>}
     {error && <div className="form-error" role="alert">{error}</div>}
     {nas.length === 0 && d.accessType === "PPPOE" && <p className="bill-notice">No RADIUS router is registered yet: add one under RADIUS routers so this customer can log in.</p>}
+    {live && <TermsPanel subscriptionId={d.id} canOperate={canOperate} canManage={canManage} />}
     <WalletPanel customerId={d.customer.id} canOperate={canOperate} canManage={canManage} onChanged={async () => { await Promise.all([load(), onChanged()]); }} />
     <div className="bill-grid">
       <section><h3>Sessions</h3>{!d.sessions.length ? <p className="nms-sub">No sessions recorded yet.</p> : <div className="table-wrap"><table className="data-table compact"><thead><tr><th>Started</th><th>Ended</th><th>IP</th><th className="num">Down</th><th className="num">Up</th></tr></thead>
@@ -446,4 +447,37 @@ function RouterSetup({ nas: n, canManage, commands, onChanged }: { nas: Nas; can
       </form>}
       {message && <p className={message.ok ? "bill-notice" : "form-error"} role="status">{message.text}</p>}</section>
   </div>;
+}
+
+type Terms = { termMonths: number; discount: { percent: number; until: string | null; reason: string | null }; options: Array<{ months: number; amountKobo: number; fullKobo: number; termDiscount: number; current: boolean }> };
+
+/** How often the service is paid (1, 3, 12 months) and a personal discount (T9). */
+function TermsPanel({ subscriptionId, canOperate, canManage }: { subscriptionId: string; canOperate: boolean; canManage: boolean }) {
+  const [t, setT] = useState<Terms | null>(null);
+  const [disc, setDisc] = useState<{ percent: string; until: string; reason: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(async () => { const r = await fetch(`/api/billing/subscriptions/${subscriptionId}/terms`, { credentials: "include" }); if (r.ok) setT(await r.json()); }, [subscriptionId]);
+  useEffect(() => { void load(); }, [load]);
+  const post = async (body: Record<string, unknown>, done: string) => {
+    setMsg(null);
+    const r = await fetch(`/api/billing/subscriptions/${subscriptionId}/terms`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg({ ok: false, text: (d as { error?: string }).error ?? "Unable to save." }); return; }
+    setMsg({ ok: true, text: done }); setDisc(null); await load();
+  };
+  if (!t) return null;
+  return <section className="bill-terms">
+    <span className="field-label">Billing term (from the next renewal)</span>
+    <div className="bill-row">{t.options.map((o) => <button key={o.months} type="button" className={`nms-chip ${o.current ? "active" : ""}`} disabled={!canOperate || o.current} onClick={() => void post({ action: "term", termMonths: o.months }, `Pays every ${o.months} month${o.months === 1 ? "" : "s"} from the next renewal.`)}>
+      {o.months === 1 ? "Monthly" : `${o.months} months`} · {naira(o.amountKobo)}{o.termDiscount ? ` (−${o.termDiscount} %)` : ""}</button>)}</div>
+    <p className="nms-sub">Discount: {t.discount.percent ? `${t.discount.percent} %${t.discount.until ? ` until ${t.discount.until.slice(0, 10)}` : ""} · ${t.discount.reason ?? ""}` : "none"}
+      {canManage && !disc && <> · <button type="button" className="text-action" onClick={() => setDisc({ percent: String(t.discount.percent || ""), until: t.discount.until?.slice(0, 10) ?? "", reason: t.discount.reason ?? "" })}>{t.discount.percent ? "Change" : "Give a discount"}</button></>}</p>
+    {disc && <form className="bill-change" onSubmit={(e) => { e.preventDefault(); void post({ action: "discount", percent: Number(disc.percent) || 0, until: disc.until || null, reason: disc.reason || null }, Number(disc.percent) ? "Discount saved; it applies from the next renewal." : "Discount removed."); }}>
+      <input className="text-input" type="number" min={0} max={100} step={0.5} placeholder="% (0 removes it)" value={disc.percent} onChange={(e) => setDisc({ ...disc, percent: e.target.value })} aria-label="Discount percent" />
+      <input className="text-input" type="date" value={disc.until} onChange={(e) => setDisc({ ...disc, until: e.target.value })} aria-label="Until (optional)" />
+      <input className="text-input" placeholder="Why (kept in the history)" maxLength={200} value={disc.reason} onChange={(e) => setDisc({ ...disc, reason: e.target.value })} />
+      <button type="submit" className="primary-button">Save</button><button type="button" className="text-action" onClick={() => setDisc(null)}>Cancel</button>
+    </form>}
+    {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+  </section>;
 }

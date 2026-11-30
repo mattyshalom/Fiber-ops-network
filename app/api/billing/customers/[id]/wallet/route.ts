@@ -15,7 +15,7 @@ export async function GET(_request: Request, { params }: Context) {
   if (!customer) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   const [balance, entries, notices, paystack] = await Promise.all([
     balanceOf(id),
-    prisma.ledgerEntry.findMany({ where: { customerId: id }, orderBy: { id: "desc" }, take: 100, select: { id: true, kind: true, amountKobo: true, description: true, reference: true, method: true, periodFrom: true, periodTo: true, createdAt: true } }),
+    prisma.ledgerEntry.findMany({ where: { customerId: id }, orderBy: { id: "desc" }, take: 100, select: { id: true, kind: true, amountKobo: true, description: true, reference: true, method: true, periodFrom: true, periodTo: true, createdAt: true, docNumber: true } }),
     prisma.billingNotice.findMany({ where: { customerId: id }, orderBy: { id: "desc" }, take: 20, select: { id: true, kind: true, status: true, channel: true, lastError: true, createdAt: true, sentAt: true } }),
     prisma.paystackCustomer.findUnique({ where: { customerId: id }, select: { bankName: true, accountNumber: true, accountName: true } }),
   ]);

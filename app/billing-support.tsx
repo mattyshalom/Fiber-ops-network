@@ -6,10 +6,10 @@ import { LoaderCircle, MessageSquareReply, X } from "lucide-react";
 /** Staff support queue (docs/p9-billing.md §18): customers' requests from their page. */
 
 type Row = { id: string; category: string; subject: string; status: string; createdAt: string; updatedAt: string; awaitingUs: boolean; customer: { id: string; accountRef: string; name: string; phone: string | null }; assignedTo: { displayName: string } | null };
-type Detail = { id: string; category: string; subject: string; status: string; createdAt: string; assignedTo: { displayName: string } | null;
+type Detail = { id: string; category: string; subject: string; status: string; createdAt: string; assignedTo: { displayName: string } | null; meta: { phone?: string; address?: string; preferredDate?: string } | null; appliedAt: string | null;
   customer: { id: string; accountRef: string; name: string; phone: string | null; email: string | null; subscriptions: Array<{ id: string; username: string | null; status: string; paidUntil: string | null; plan: { name: string } }> };
   messages: Array<{ id: string; author: string; body: string; createdAt: string; staff: { displayName: string } | null }> };
-const CATEGORY: Record<string, string> = { CONNECTION: "No internet / drops", SLOW: "Slow speed", BILLING: "Billing", PASSWORD: "Password change", PLAN: "Plan change", OTHER: "Other" };
+const CATEGORY: Record<string, string> = { CONNECTION: "No internet / drops", SLOW: "Slow speed", BILLING: "Billing", PASSWORD: "Password change", PLAN: "Plan change", PHONE_CHANGE: "Phone number change", RELOCATION: "Relocation", OTHER: "Other" };
 const STATUS: Record<string, string> = { OPEN: "Open", IN_PROGRESS: "In progress", WAITING_CUSTOMER: "Waiting for customer", RESOLVED: "Resolved", CLOSED: "Closed" };
 const when = (iso: string) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -59,12 +59,21 @@ export function TicketDetail({ id, canReply, onClose, onChanged }: { id: string;
       await Promise.all([load(), onChanged()]);
     } catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to send." }); } finally { setBusy(false); }
   };
+  const applyPhone = async () => {
+    if (!window.confirm(`Change ${d!.customer.accountRef}'s phone to ${d!.meta?.phone}? Sign-in codes go to the new number from now on. Confirm it is the customer first (e.g. call the old number).`)) return;
+    setBusy(true); setMsg(null);
+    try { await api(`/api/billing/tickets/${id}/apply`, { method: "POST" }); setMsg({ ok: true, text: "Phone changed; the customer was told on their page." }); await Promise.all([load(), onChanged()]); }
+    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Unable to apply." }); } finally { setBusy(false); }
+  };
   const preview = async () => { try { const r = await api<{ url: string }>(`/api/billing/customers/${d!.customer.id}/preview`, { method: "POST" }); window.open(r.url, "_blank", "noopener"); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Unable to open." }); } };
   if (!d) return <div className="bill-detail">{msg ? <div className="form-error">{msg.text}</div> : <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading…</div>}</div>;
   return <div className="bill-detail">
     <div className="bill-form-head"><div><span className="eyebrow">#{d.id} · {CATEGORY[d.category] ?? d.category} · {STATUS[d.status] ?? d.status}</span><h2>{d.subject}</h2></div>
       <button type="button" className="icon-button small" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
     <p className="bill-contact">{d.customer.name} · {d.customer.accountRef} · {d.customer.phone ?? "no phone"} · {d.customer.email ?? "no e-mail"} · {d.customer.subscriptions.map((s) => `${s.plan.name}${s.username ? ` (${s.username})` : ""} ${s.status.toLowerCase()}`).join(", ") || "no service"} · <button type="button" className="text-action" onClick={() => void preview()}>View as customer</button></p>
+    {d.category === "PHONE_CHANGE" && d.meta?.phone && <div className="bill-notice" role="note">New phone asked for: <strong>{d.meta.phone}</strong> (now {d.customer.phone ?? "none"}).{" "}
+      {d.appliedAt ? `Applied ${when(d.appliedAt)}.` : canReply ? <button type="button" className="soft-button" disabled={busy} onClick={() => void applyPhone()}>Check it is really them, then apply</button> : null}</div>}
+    {d.category === "RELOCATION" && d.meta?.address && <div className="bill-notice" role="note">Move to: <strong>{d.meta.address}</strong>{d.meta.preferredDate ? ` · preferred date ${d.meta.preferredDate}` : ""}. Plan the survey and the move; charge relocation work from the wallet (Charge…) if it applies.</div>}
     <ol className="bill-thread">{d.messages.map((m) => <li key={m.id} className={m.author === "CUSTOMER" ? "customer" : "staff"}><small className="nms-sub">{m.author === "CUSTOMER" ? d.customer.name : m.staff?.displayName ?? "Staff"} · {when(m.createdAt)}</small><p>{m.body}</p></li>)}</ol>
     {canReply && d.status !== "CLOSED" && <form className="bill-wa" onSubmit={(e) => void send(e)}>
       <textarea className="text-input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Reply to the customer (they are told by WhatsApp or e-mail)" maxLength={4000} />

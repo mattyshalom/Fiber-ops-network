@@ -16,6 +16,9 @@ export const CATEGORIES = {
   BILLING: "Billing or payment",
   PASSWORD: "Password change (Wi-Fi or PPPoE)",
   PLAN: "Plan or service change",
+  /** T9: structured requests; staff apply the phone change from the request. */
+  PHONE_CHANGE: "Change my phone number",
+  RELOCATION: "Move my connection to a new address",
   OTHER: "Something else",
 } as const;
 export type Category = keyof typeof CATEGORIES;
@@ -25,12 +28,12 @@ const MAX_OPEN = 5;
 
 export class SupportError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
-export async function createTicket(organizationId: string, customerId: string, input: { category: Category; subject: string; body: string; subscriptionId?: string | null }) {
+export async function createTicket(organizationId: string, customerId: string, input: { category: Category; subject: string; body: string; subscriptionId?: string | null; meta?: Record<string, string> | null }) {
   const open = await prisma.supportTicket.count({ where: { customerId, status: { in: ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER"] } } });
   if (open >= MAX_OPEN) throw new SupportError(`You have ${open} open requests. Please reply on one of those, or wait for them to be resolved.`, 429);
   if (input.subscriptionId && !await prisma.subscription.findFirst({ where: { id: input.subscriptionId, customerId, organizationId } })) throw new SupportError("Service not found.", 404);
   return prisma.$transaction(async (tx) => {
-    const ticket = await tx.supportTicket.create({ data: { organizationId, customerId, subscriptionId: input.subscriptionId ?? null, category: input.category, subject: input.subject } });
+    const ticket = await tx.supportTicket.create({ data: { organizationId, customerId, subscriptionId: input.subscriptionId ?? null, category: input.category, subject: input.subject, ...(input.meta ? { meta: input.meta } : {}) } });
     await tx.supportMessage.create({ data: { organizationId, ticketId: ticket.id, author: "CUSTOMER", body: input.body } });
     await tx.auditEvent.create({ data: { organizationId, actorId: null, action: "SUPPORT_TICKET_OPENED", entityType: "Customer", entityId: customerId, details: { label: `Ticket #${ticket.id}: ${input.subject} (${CATEGORIES[input.category]})` } } });
     return ticket;

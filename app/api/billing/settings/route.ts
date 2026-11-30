@@ -23,9 +23,13 @@ const putSchema = billingSettingsSchema.partial().extend({
 export async function PUT(request: Request) {
   const { session, response } = await requireBilling("manage");
   if (!session) return response;
-  const parsed = putSchema.safeParse(await request.json().catch(() => null));
+  const raw = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const parsed = putSchema.safeParse(raw);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid settings." }, { status: 400 });
-  const { confirm, ...changes } = parsed.data;
+  // Only the fields that were sent: a partial schema with defaults would otherwise fill the rest
+  // with defaults (e.g. saving the hours would switch a live organization back to dry run).
+  const { confirm, ...all } = parsed.data;
+  const changes = Object.fromEntries(Object.entries(all).filter(([k]) => raw && Object.prototype.hasOwnProperty.call(raw, k))) as Partial<typeof all>;
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: session.organizationId }, select: { settings: true } });
   const current = readBillingSettings(org.settings);
   if (changes.mode === "LIVE" && current.mode !== "LIVE" && confirm !== "LIVE") {

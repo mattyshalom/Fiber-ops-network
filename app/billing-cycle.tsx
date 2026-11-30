@@ -8,14 +8,14 @@ import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link
  * run / live) and settings, run reports, and a customer's wallet.
  */
 
-type Settings = { mode: "DRY_RUN" | "LIVE"; graceDays: number; suspendFrom: string; suspendTo: string; suspendDays: number[]; breakerPercent: number; breakerMinimum: number; reminderDays: number[]; timeZone: string };
+type Settings = { mode: "DRY_RUN" | "LIVE"; graceDays: number; suspendFrom: string; suspendTo: string; suspendDays: number[]; breakerPercent: number; breakerMinimum: number; reminderDays: number[]; timeZone: string; termDiscount3: number; termDiscount12: number };
 type RunSummary = Record<string, number>;
 type Run = { id: string; mode: string; trigger: string; startedAt: string; finishedAt: string | null; tripped: boolean; summary: RunSummary };
 type Item = { subscriptionId: string; customer: string; plan: string; step: string; detail: string; applied: boolean };
 type Wallet = {
   customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null; whatsappOptIn: boolean; telegramChatId?: string | null }; balanceKobo: number;
   paystackAccount: { bankName: string | null; accountNumber: string | null; accountName: string | null } | null;
-  entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string }>;
+  entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string; docNumber: number | null }>;
   notices: Array<{ id: string; kind: string; status: string; channel: string | null; lastError: string | null; createdAt: string }>;
 };
 
@@ -72,13 +72,15 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
     {notice && <p className="bill-notice" role="status"><CheckCircle2 size={12} aria-hidden /> {notice}</p>}
     {error && <div className="form-error" role="alert">{error}</div>}
 
-    {canManage && <form className="bill-form" onSubmit={(e) => { e.preventDefault(); void save({ graceDays: draft.graceDays, suspendFrom: draft.suspendFrom, suspendTo: draft.suspendTo, suspendDays: draft.suspendDays, breakerPercent: draft.breakerPercent, breakerMinimum: draft.breakerMinimum, reminderDays: draft.reminderDays }, "settings"); }}>
+    {canManage && <form className="bill-form" onSubmit={(e) => { e.preventDefault(); void save({ graceDays: draft.graceDays, suspendFrom: draft.suspendFrom, suspendTo: draft.suspendTo, suspendDays: draft.suspendDays, breakerPercent: draft.breakerPercent, breakerMinimum: draft.breakerMinimum, reminderDays: draft.reminderDays, termDiscount3: draft.termDiscount3 ?? 0, termDiscount12: draft.termDiscount12 ?? 0 }, "settings"); }}>
       <div className="bill-row">
         <label><span className="field-label">Grace days (new subscribers)</span><input className="text-input" type="number" min={0} max={30} value={draft.graceDays} onChange={(e) => setDraft({ ...draft, graceDays: Number(e.target.value) })} /></label>
         <label><span className="field-label">Suspend from</span><input className="text-input" type="time" value={draft.suspendFrom} onChange={(e) => setDraft({ ...draft, suspendFrom: e.target.value })} /></label>
         <label><span className="field-label">Suspend until</span><input className="text-input" type="time" value={draft.suspendTo} onChange={(e) => setDraft({ ...draft, suspendTo: e.target.value })} /></label>
         <label><span className="field-label">Breaker: more than %</span><input className="text-input" type="number" min={0.5} max={100} step={0.5} value={draft.breakerPercent} onChange={(e) => setDraft({ ...draft, breakerPercent: Number(e.target.value) })} /></label>
         <label><span className="field-label">…and more than</span><input className="text-input" type="number" min={1} value={draft.breakerMinimum} onChange={(e) => setDraft({ ...draft, breakerMinimum: Number(e.target.value) })} /></label>
+        <label title="Customers who pay 3 months at a time get this discount on each renewal"><span className="field-label">3 months: discount %</span><input className="text-input" type="number" min={0} max={50} step={0.5} value={draft.termDiscount3 ?? 0} onChange={(e) => setDraft({ ...draft, termDiscount3: Number(e.target.value) })} /></label>
+        <label title="Customers who pay 12 months at a time get this discount (8.33 % = one month free)"><span className="field-label">12 months: discount %</span><input className="text-input" type="number" min={0} max={50} step={0.01} value={draft.termDiscount12 ?? 0} onChange={(e) => setDraft({ ...draft, termDiscount12: Number(e.target.value) })} /></label>
       </div>
       <div className="bill-row">
         <div className="bill-days" role="group" aria-labelledby="bill-days-label"><span className="field-label" id="bill-days-label">Suspension days</span>{DAYS.map((d, i) => <label key={d} className="bill-check"><input type="checkbox" checked={draft.suspendDays.includes(i)} onChange={(e) => setDraft({ ...draft, suspendDays: e.target.checked ? [...draft.suspendDays, i].sort() : draft.suspendDays.filter((x) => x !== i) })} /> {d}</label>)}</div>
@@ -87,6 +89,7 @@ export function BillingCycle({ canManage }: { canManage: boolean }) {
       </div>
     </form>}
 
+    <DocumentDetailsPanel canManage={canManage} />
     <PaystackPanel canManage={canManage} />
     <WhatsAppPanel canManage={canManage} />
     <SupportContactPanel canManage={canManage} />
@@ -124,7 +127,15 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [charge, setCharge] = useState<{ category: string; description: string; serial: string; amount: string; vat: string } | null>(null);
   const load = useCallback(() => api<Wallet>(`/api/billing/customers/${customerId}/wallet`).then(setW).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the wallet.")), [customerId]);
+  const addCharge = async (e: FormEvent) => {
+    e.preventDefault(); if (!charge) return; setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await api<{ docNumber: number | null }>(`/api/billing/customers/${customerId}/charges`, { method: "POST", body: JSON.stringify({ category: charge.category, description: charge.description, serial: charge.serial || null, amountKobo: Math.round(Number(charge.amount) * 100), vatPercent: charge.vat ? Number(charge.vat) : null }) });
+      setNotice(`Charged; invoice number ${r.docNumber ?? "—"}.`); setCharge(null); await Promise.all([load(), onChanged()]);
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to charge."); } finally { setBusy(false); }
+  };
   useEffect(() => { void load(); }, [load]);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); if (!form) return; setBusy(true); setError(""); setNotice("");
@@ -146,6 +157,8 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
       {canPay && !form && <button type="button" className="soft-button" onClick={() => setForm({ type: "payment", amount: "", method: "TRANSFER", reference: "", note: "" })}><Banknote size={13} aria-hidden /> Record payment</button>}
       {canAdjust && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "adjust", amount: "", method: "", reference: "", note: "" })}>Adjust…</button>}
       {canAdjust && !form && <button type="button" className="text-action" onClick={() => setForm({ type: "refund", amount: "", method: "", reference: "", note: "" })}>Refund…</button>}
+      {(canManage || money.finance) && !form && !charge && <button type="button" className="text-action" onClick={() => setCharge({ category: "EQUIPMENT", description: "", serial: "", amount: "", vat: "" })}>Charge…</button>}
+      <a className="text-action" href={`/api/billing/customers/${customerId}/statement?months=3`} title="Statement of the last 3 months (PDF)">Statement PDF</a>
       <button type="button" className="text-action" onClick={() => { void api<{ url: string }>(`/api/billing/customers/${customerId}/preview`, { method: "POST" }).then((r) => window.open(r.url, "_blank", "noopener")).catch((e) => setError(e instanceof Error ? e.message : "Unable to open the preview.")); }} title="Open this customer's page as they see it (read-only, 1 hour)">View as customer</button>
       {!w.customer.email && <small className="nms-sub">No e-mail address: reminders and Paystack need one.</small>}
     </div>
@@ -162,10 +175,21 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
       <button type="submit" className="primary-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Save</button>
       <button type="button" className="text-action" onClick={() => setForm(null)}>Cancel</button>
     </form>}
+    {charge && <form className="bill-change" onSubmit={(e) => void addCharge(e)}>
+      <strong>One-off charge (an invoice)</strong>
+      <select className="select-input" value={charge.category} onChange={(e) => setCharge({ ...charge, category: e.target.value })} aria-label="What for"><option value="EQUIPMENT">Equipment</option><option value="INSTALLATION">Installation or relocation work</option><option value="OTHER">Other</option></select>
+      <input className="text-input" placeholder="What, e.g. ONU HG8546M" required minLength={3} maxLength={160} value={charge.description} onChange={(e) => setCharge({ ...charge, description: e.target.value })} />
+      {charge.category === "EQUIPMENT" && <input className="text-input" placeholder="Serial (optional)" maxLength={60} value={charge.serial} onChange={(e) => setCharge({ ...charge, serial: e.target.value })} />}
+      <input className="text-input" type="number" step="0.01" min="1" placeholder="Amount (₦)" required value={charge.amount} onChange={(e) => setCharge({ ...charge, amount: e.target.value })} aria-label="Amount in naira" />
+      <input className="text-input" type="number" step="0.5" min="0" max="50" placeholder="VAT % included (optional)" value={charge.vat} onChange={(e) => setCharge({ ...charge, vat: e.target.value })} aria-label="VAT included" />
+      <button type="submit" className="primary-button" disabled={busy}>{busy ? <LoaderCircle size={13} className="spin" aria-hidden /> : null} Charge</button>
+      <button type="button" className="text-action" onClick={() => setCharge(null)}>Cancel</button>
+    </form>}
     {notice && <p className="bill-notice" role="status"><CheckCircle2 size={12} aria-hidden /> {notice}</p>}
     {error && <div className="form-error" role="alert">{error}</div>}
-    {w.entries.length > 0 && <div className="table-wrap"><table className="data-table compact"><thead><tr><th>When</th><th>What</th><th className="num">Amount</th></tr></thead>
-      <tbody>{w.entries.slice(0, 12).map((e) => <tr key={e.id}><td>{when(e.createdAt)}</td><td>{e.description}{e.reference ? <small className="nms-sub">{e.reference}</small> : null}</td><td className={`num ${e.amountKobo < 0 ? "" : "tone-ok-ink"}`}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td></tr>)}</tbody></table></div>}
+    {w.entries.length > 0 && <div className="table-wrap"><table className="data-table compact"><thead><tr><th>When</th><th>What</th><th className="num">Amount</th><th></th></tr></thead>
+      <tbody>{w.entries.slice(0, 12).map((e) => <tr key={e.id}><td>{when(e.createdAt)}</td><td>{e.description}{e.reference ? <small className="nms-sub">{e.reference}</small> : null}</td><td className={`num ${e.amountKobo < 0 ? "" : "tone-ok-ink"}`}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td>
+        <td>{(e.kind === "PAYMENT" || e.kind === "RENEWAL" || e.kind === "FEE") && <a className="text-action" href={`/api/billing/documents/${e.id}`}>{e.kind === "PAYMENT" ? "Receipt" : "Invoice"}{e.docNumber ? ` #${e.docNumber}` : ""}</a>}</td></tr>)}</tbody></table></div>}
     {w.notices.length > 0 && <ul className="bill-list">{w.notices.slice(0, 8).map((n) => <li key={n.id}><time>{when(n.createdAt)}</time> {NOTICE[n.kind] ?? n.kind}: {n.status === "SENT" ? `e-mailed` : n.status === "NO_CHANNEL" ? <span className="nms-sub">not sent — {n.lastError}</span> : n.status === "FAILED" ? <span className="tone-bad-ink">failed — {n.lastError}</span> : "queued"}</li>)}</ul>}
   </section>;
 }
@@ -444,4 +468,38 @@ function ContactForCustomer({ wallet, canOperate, onChanged }: { wallet: Wallet;
     <button type="submit" className="primary-button">Save</button><button type="button" className="text-action" onClick={() => setForm(null)}>Cancel</button>
     {error && <small className="form-error">{error}</small>}
   </form>;
+}
+
+type DocDetails = { organization: string; legalName: string; address: string; phone: string; email: string; taxId: string; rcNumber: string; bankDetails: string; footer: string; invoicePrefix: string; receiptPrefix: string };
+
+/** What invoices, receipts and statements show about the organization (T9; administrators edit). */
+function DocumentDetailsPanel({ canManage }: { canManage: boolean }) {
+  const [d, setD] = useState<DocDetails | null>(null);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { void api<DocDetails>("/api/billing/documents").then(setD).catch(() => {}); }, []);
+  if (!d) return null;
+  const field = (k: keyof DocDetails, label: string, o: { area?: boolean; max?: number; placeholder?: string } = {}) => <label className={o.area ? "bill-wide" : ""}><span className="field-label">{label}</span>
+    {o.area ? <textarea className="text-input" rows={2} maxLength={o.max ?? 300} value={d[k]} disabled={!canManage} placeholder={o.placeholder} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
+      : <input className="text-input" maxLength={o.max ?? 120} value={d[k]} disabled={!canManage} placeholder={o.placeholder} onChange={(e) => setD({ ...d, [k]: e.target.value })} />}</label>;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setMsg(null);
+    try { const { organization: _o, ...body } = d; void _o; await api("/api/billing/documents", { method: "PUT", body: JSON.stringify(body) }); setMsg({ ok: true, text: "Saved. New and old documents show these details." }); }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); }
+  };
+  return <section className="bill-detail">
+    <div className="bill-form-head"><div><span className="eyebrow">INVOICES · RECEIPTS · STATEMENTS</span><h2>{d.legalName || d.taxId ? `Documents show ${d.legalName || d.organization}${d.taxId ? ` · TIN ${d.taxId}` : ""}` : "Company details not set on documents"}</h2></div>
+      <button type="button" className="text-action" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Edit"}</button></div>
+    {open && <form className="bill-form" onSubmit={(e) => void save(e)}>
+      <p className="nms-sub">Printed on every invoice (renewals, installation, equipment), receipt (payments) and statement, as PDF for staff and on the customer page.</p>
+      <div className="bill-row">
+        {field("legalName", "Company name", { placeholder: d.organization })}{field("taxId", "TIN", { max: 40 })}{field("rcNumber", "RC number", { max: 40 })}
+        {field("phone", "Phone", { max: 60 })}{field("email", "E-mail")}
+        {field("invoicePrefix", "Invoice prefix", { max: 8 })}{field("receiptPrefix", "Receipt prefix", { max: 8 })}
+      </div>
+      <div className="bill-row">{field("address", "Address", { area: true })}{field("bankDetails", "Bank details for transfers", { area: true, placeholder: "Bank, account name, account number" })}{field("footer", "Footer note", { area: true })}</div>
+      {canManage && <button type="submit" className="soft-button">Save details</button>}
+      {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
+    </form>}
+  </section>;
 }

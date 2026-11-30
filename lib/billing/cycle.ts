@@ -29,6 +29,9 @@ export const billingSettingsSchema = z.object({
   /** …and more than this many (so a handful of expiries on a small network do not trip it). */
   breakerMinimum: z.number().int().min(1).max(10_000).default(10),
   reminderDays: z.array(z.number().int().min(1).max(30)).max(5).default([5, 1]),
+  /** Discount for paying 3 or 12 months at a time, in % (T9; IFB's choice: one rate per term for all plans). */
+  termDiscount3: z.number().min(0).max(50).default(0),
+  termDiscount12: z.number().min(0).max(50).default(0),
 });
 export type BillingSettings = z.infer<typeof billingSettingsSchema>;
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = billingSettingsSchema.parse({});
@@ -40,6 +43,22 @@ export function readBillingSettings(settings: unknown): BillingSettings {
 /** Monthly charge in kobo (VAT added when the price excludes it). */
 export const chargeFor = (plan: { priceKobo: number; vatPercent: number; vatInclusive: boolean }) =>
   plan.vatInclusive ? plan.priceKobo : Math.round(plan.priceKobo * (1 + plan.vatPercent / 100));
+
+export const TERMS = [1, 3, 12] as const;
+export type Term = (typeof TERMS)[number];
+export const termDiscount = (months: number, settings: Pick<BillingSettings, "termDiscount3" | "termDiscount12">) => (months === 3 ? settings.termDiscount3 : months === 12 ? settings.termDiscount12 : 0);
+/** A personal discount counts while it has no end date or the period starts before it ends. */
+export const personalDiscount = (sub: { discountPercent?: number; discountUntil?: Date | null }, at: Date) => (sub.discountPercent && (!sub.discountUntil || at < sub.discountUntil) ? sub.discountPercent : 0);
+
+/**
+ * What one renewal of a service costs (T9): the monthly charge x the months of its term, less the
+ * term's discount and the service's own discount. Monthly with no discount = chargeFor(plan).
+ */
+export function renewalCharge(plan: { priceKobo: number; vatPercent: number; vatInclusive: boolean }, sub: { termMonths?: number; discountPercent?: number; discountUntil?: Date | null }, settings: Pick<BillingSettings, "termDiscount3" | "termDiscount12">, at: Date) {
+  const months = sub.termMonths ?? 1;
+  const term = termDiscount(months, settings); const personal = personalDiscount(sub, at);
+  return { months, amountKobo: Math.round(chargeFor(plan) * months * (1 - term / 100) * (1 - personal / 100)), termDiscount: term, personalDiscount: personal, fullKobo: chargeFor(plan) * months };
+}
 
 /** Local wall-clock parts of an instant in a time zone. */
 function parts(date: Date, timeZone: string) {
@@ -104,9 +123,13 @@ export type CycleSub = {
   plan: { name: string; priceKobo: number; vatPercent: number; vatInclusive: boolean };
   /** A downgrade chosen by the customer: the next renewal switches to (and charges) it. */
   nextPlan?: { name: string; priceKobo: number; vatPercent: number; vatInclusive: boolean } | null;
+  /** Months per renewal (1, 3, 12) and a personal discount (T9). Left out: monthly, none. */
+  termMonths?: number;
+  discountPercent?: number;
+  discountUntil?: Date | null;
 };
 export type Step =
-  | { kind: "RENEW"; subscriptionId: string; amountKobo: number; from: Date; to: Date; before: CycleSub["status"]; planName: string; switchPlan?: boolean }
+  | { kind: "RENEW"; subscriptionId: string; amountKobo: number; from: Date; to: Date; before: CycleSub["status"]; planName: string; switchPlan?: boolean; months?: number; vatPercent?: number; discountNote?: string }
   | { kind: "ACTIVATE" | "GRACE" | "SUSPEND"; subscriptionId: string; before: CycleSub["status"]; reason: string }
   | { kind: "WAIT"; subscriptionId: string; before: CycleSub["status"]; reason: string };
 
@@ -123,12 +146,15 @@ export function planCustomer(subs: CycleSub[], balanceKobo: number, now: Date, s
     // Renew as many months as are due and paid for (at most 12 in one pass).
     for (let i = 0; i < 12 && (!paidUntil || paidUntil <= now); i++) {
       const renewPlan = next ?? s.plan;
-      const amount = chargeFor(renewPlan);
-      if (balance < amount) break;
       const continuous = (status === "ACTIVE" || status === "GRACE") && paidUntil;
       const from = continuous ? paidUntil! : now;
-      const to = addMonths(from, 1, timeZone);
-      steps.push({ kind: "RENEW", subscriptionId: s.id, amountKobo: amount, from, to, before: status, planName: renewPlan.name, ...(next ? { switchPlan: true } : {}) });
+      const charge = renewalCharge(renewPlan, s, settings, from);
+      const amount = charge.amountKobo;
+      if (balance < amount) break;
+      const to = addMonths(from, charge.months, timeZone);
+      const discounts = [charge.termDiscount ? `${charge.termDiscount} % for ${charge.months} months` : "", charge.personalDiscount ? `${charge.personalDiscount} % personal discount` : ""].filter(Boolean).join(", ");
+      steps.push({ kind: "RENEW", subscriptionId: s.id, amountKobo: amount, from, to, before: status, planName: renewPlan.name, ...(next ? { switchPlan: true } : {}),
+        ...(charge.months !== 1 ? { months: charge.months } : {}), vatPercent: renewPlan.vatPercent, ...(discounts ? { discountNote: discounts } : {}) });
       balance -= amount; paidUntil = to; status = "ACTIVE"; next = null;
     }
     if (paidUntil && paidUntil > now) {
@@ -150,7 +176,7 @@ export function planCustomer(subs: CycleSub[], balanceKobo: number, now: Date, s
 /** Reminders due now for a live service the wallet will not renew (deduplicated by paidUntil). */
 export function remindersFor(sub: CycleSub, balanceAfterKobo: number, now: Date, settings: BillingSettings) {
   if (sub.status !== "ACTIVE" || !sub.paidUntil || sub.paidUntil <= now) return [];
-  if (balanceAfterKobo >= chargeFor(sub.plan)) return [];
+  if (balanceAfterKobo >= renewalCharge(sub.nextPlan ?? sub.plan, sub, settings, sub.paidUntil).amountKobo) return [];
   const daysLeft = (sub.paidUntil.getTime() - now.getTime()) / DAY;
   // Only the nearest reminder that applies (no 5-day reminder on the last day).
   const due = [...settings.reminderDays].sort((a, b) => a - b).find((d) => daysLeft <= d);

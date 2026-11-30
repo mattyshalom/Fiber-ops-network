@@ -949,6 +949,31 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 ---
 
+## 19a. Billing: invoices, receipts, statements, terms and discounts
+
+### Steps
+1. **Subscribers → Billing cycle → Invoices and receipts → Edit**: your company name, address, TIN,
+   RC number, bank details for transfers and a footer. They print on every invoice, receipt and
+   statement (old ones too).
+2. **Billing cycle → settings**: the discount for paying **3 months** and **12 months** at a time
+   (0 = no discount; 8.33 % on 12 months is "one month free"). Save.
+3. On a subscriber: **Billing term** (monthly, 3 or 12 months, from the next renewal) and, for
+   administrators, **Give a discount** (%, optional end date, reason).
+4. On the wallet: **Charge…** for equipment sold (ONU, router, cable) or work done, with an
+   optional serial and VAT rate (Accounts and administrators). Each charge is an invoice.
+5. On the wallet, every payment has a **Receipt** and every renewal or charge an **Invoice** (PDF);
+   **Statement PDF** gives the last 3 months.
+6. Customers see the same on their page (Payments tab), choose how often they pay (Overview), follow
+   their installation, and can ask to **change their phone number** or **move house** (Support).
+   A phone change waits in the support queue: confirm it is the customer, then press **apply**.
+
+### Check it worked
+- Record a test payment: its receipt PDF shows RCT-000001 and your company details.
+- Set a test service to 3 months with enough in the wallet and run the cycle (dry run reports it;
+  live renews 3 months at the discounted price, with an invoice).
+
+---
+
 ## 20. Billing: importing existing customers and switching to RADIUS (live network)
 
 **Who:** administrators, with the network engineer for each router.

@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7 and T8 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8 and T9 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -317,6 +317,41 @@ port with a spare ONU; the OLT is reached over **Telnet**; a second **ORG_ADMIN 
   Tests: `lib/nms/neighbors.test.ts`, `tests/integration/routing-traps.test.ts` (a real trap over UDP).
 - Needs from IFB: permission and the commands to point the routers' and OLT's traps at the server
   (management network only).
+
+### T9. Billing documents and portal (2026-11-30). Customer-facing; no device change
+IFB's choices: one discount % per term for the whole organization; equipment charges are one-off
+sales; in the portal e-mail changes directly and a phone change is a request staff apply.
+- **Terms** (`Subscription.termMonths` 1 / 3 / 12, `lib/billing/cycle.ts` `renewalCharge`): a
+  renewal charges the monthly price x months, less the term discount (billing settings
+  `termDiscount3`, `termDiscount12`, default 0) and the service's personal discount, and moves
+  paid-up by that many months. Monthly with no discount is exactly as before. A change of term
+  applies from the next renewal; the customer (portal) or support (subscriber page) chooses.
+  Upgrades inside a 3- or 12-month period cost the difference for the time left at the same discounts.
+- **Discounts**: per service, %, optional end date, reason; administrators; audited.
+- **One-off charges** (equipment, installation / relocation work, other): Accounts and
+  administrators, wallet debit (`FEE`) with an optional VAT rate; audited. They never suspend by
+  themselves; the next renewal sees the lower balance.
+- **Documents as PDF** (`lib/billing/documents.ts`, writer `lib/pdf/writer.ts`, no library): an
+  invoice for every renewal and fee, a receipt for every payment, statements (opening balance, each
+  entry with a running balance, totals). Numbers: one gap-free sequence per organization and type
+  (`LedgerEntry.docNumber`, set by a database trigger; existing entries numbered in order), e.g.
+  INV-000012, RCT-000045. VAT shown when known (renewals carry the plan's rate). Company details
+  (name, address, TIN, RC, bank details, footer, prefixes): Billing cycle → Invoices and receipts.
+- **Portal**: invoice / receipt PDFs on each payment and renewal, statement PDF for 3 / 6 / 12 months,
+  how often you pay (with the price of each term), the next renewal's price, installation progress
+  (request received → survey → installation → connected, and any amount due), and two new request
+  kinds: **phone number change** (staff check and apply it from the request) and **relocation**
+  (new address and preferred date).
+- **Fixed on the way**: saving some billing settings no longer resets the others to defaults (it
+  could switch a live organization back to dry run).
+- API: `GET/POST /api/billing/subscriptions/:id/terms`, `POST /api/billing/customers/:id/charges`,
+  `GET /api/billing/documents/:entryId`, `GET /api/billing/customers/:id/statement`,
+  `GET/PUT /api/billing/documents`, `POST /api/billing/tickets/:id/apply`, portal
+  `GET /api/my/:org/documents/:entryId`, `GET /api/my/:org/statement`, `POST /api/my/:org/term`.
+  Migration `20261201170000_t9_billing_documents`. Tests: `tests/unit/billing/terms-documents.test.ts`,
+  `tests/integration/billing-documents.test.ts`.
+- Not done: quotations / pro-forma invoices before a sale, credit notes for refunds, e-mailing PDFs
+  automatically, inventory stock moving out when equipment is charged (T12 inventory work).
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

@@ -17,15 +17,17 @@ import { prisma } from "@/lib/prisma";
 
 type Trigger = "SCHEDULE" | "MANUAL" | "PAYMENT";
 const SUB_SELECT = { id: true, customerId: true, accessType: true, staticIp: true, planId: true, pendingPlanId: true, status: true, paidUntil: true, graceDays: true, neverSuspend: true,
+  termMonths: true, discountPercent: true, discountUntil: true,
   pendingPlan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } },
   plan: { select: { name: true, priceKobo: true, vatPercent: true, vatInclusive: true } }, customer: { select: { accountRef: true, name: true } } } as const;
 type Row = Prisma.SubscriptionGetPayload<{ select: typeof SUB_SELECT }>;
-const cycleSub = (r: Row): CycleSub => ({ id: r.id, status: r.status, paidUntil: r.paidUntil, graceDays: r.graceDays, neverSuspend: r.neverSuspend, plan: r.plan, nextPlan: r.pendingPlanId ? r.pendingPlan : null });
+const cycleSub = (r: Row): CycleSub => ({ id: r.id, status: r.status, paidUntil: r.paidUntil, graceDays: r.graceDays, neverSuspend: r.neverSuspend, plan: r.plan, nextPlan: r.pendingPlanId ? r.pendingPlan : null,
+  termMonths: r.termMonths, discountPercent: r.discountPercent, discountUntil: r.discountUntil });
 
 export type RunItem = { subscriptionId: string; customer: string; plan: string; step: Step["kind"] | "REMIND"; detail: string; applied: boolean };
 
 function describe(step: Step) {
-  if (step.kind === "RENEW") return `${naira(step.amountKobo)} · ${step.from.toISOString().slice(0, 10)} → ${step.to.toISOString().slice(0, 10)}`;
+  if (step.kind === "RENEW") return `${naira(step.amountKobo)} · ${step.from.toISOString().slice(0, 10)} → ${step.to.toISOString().slice(0, 10)}${step.months ? ` (${step.months} months)` : ""}${step.discountNote ? ` · ${step.discountNote}` : ""}`;
   return step.reason;
 }
 
@@ -80,8 +82,8 @@ export async function runBilling(organizationId: string, options: { trigger: Tri
         if (step.kind === "RENEW") {
           data.paidUntil = step.to;
           if (step.switchPlan && sub.pendingPlanId) { data.plan = { connect: { id: sub.pendingPlanId } }; data.pendingPlan = { disconnect: true }; }
-          await tx.ledgerEntry.create({ data: { organizationId, customerId, subscriptionId: sub.id, kind: "RENEWAL", amountKobo: -step.amountKobo, periodFrom: step.from, periodTo: step.to,
-            description: `${step.planName}: ${step.from.toISOString().slice(0, 10)} to ${step.to.toISOString().slice(0, 10)}` } });
+          await tx.ledgerEntry.create({ data: { organizationId, customerId, subscriptionId: sub.id, kind: "RENEWAL", amountKobo: -step.amountKobo, periodFrom: step.from, periodTo: step.to, vatPercent: step.vatPercent ?? null,
+            description: `${step.planName}${step.months ? ` × ${step.months} months` : ""}: ${step.from.toISOString().slice(0, 10)} to ${step.to.toISOString().slice(0, 10)}${step.discountNote ? ` (${step.discountNote})` : ""}` } });
           await tx.subscriptionEvent.create({ data: { organizationId, subscriptionId: sub.id, kind: "RENEWED", reason: describe(step) } });
           await notice(tx, organizationId, customerId, sub.id, "RENEWED", step.to.toISOString());
           sub.paidUntil = step.to;

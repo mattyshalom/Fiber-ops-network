@@ -225,13 +225,16 @@ export function PlanChanger({ orgId, subscriptionId, currentPlanId, plans }: { o
 /** Support requests: list, open one, read and reply. */
 type Ticket = { id: string; category: string; subject: string; status: string; createdAt: string; updatedAt: string; unread: boolean };
 type Thread = { id: string; subject: string; status: string; messages: Array<{ id: string; author: string; body: string; createdAt: string; by: string | null }> };
-const CATEGORY_TEXT: Record<string, string> = { CONNECTION: "No internet / connection drops", SLOW: "Slow speed", BILLING: "Billing or payment", PASSWORD: "Password change (Wi-Fi or PPPoE)", PLAN: "Plan or service change", OTHER: "Something else" };
+const CATEGORY_TEXT: Record<string, string> = { CONNECTION: "No internet / connection drops", SLOW: "Slow speed", BILLING: "Billing or payment", PASSWORD: "Password change (Wi-Fi or PPPoE)", PLAN: "Plan or service change", PHONE_CHANGE: "Change my phone number", RELOCATION: "Move my connection to a new address", OTHER: "Something else" };
+const SUBJECT_FOR: Record<string, string> = { PASSWORD: "Please change my password", PHONE_CHANGE: "Please change my phone number", RELOCATION: "Please move my connection" };
 const TICKET_STATUS: Record<string, string> = { OPEN: "Open", IN_PROGRESS: "Being worked on", WAITING_CUSTOMER: "Waiting for your reply", RESOLVED: "Resolved", CLOSED: "Closed" };
 
-export function SupportTickets({ orgId, services, preview, prefill }: { orgId: string; services: Array<{ id: string; label: string }>; preview: boolean; prefill?: { subject: string; body: string } | null }) {
+export function SupportTickets({ orgId, services, preview, prefill, start }: { orgId: string; services: Array<{ id: string; label: string }>; preview: boolean; prefill?: { subject: string; body: string } | null; start?: string | null }) {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   // Arriving from the connection check's "Report this": a request about the connection, already filled in.
-  const [form, setForm] = useState<{ category: string; subject: string; body: string; subscriptionId: string } | null>(prefill && !preview ? { category: "CONNECTION", subject: prefill.subject, body: prefill.body, subscriptionId: services[0]?.id ?? "" } : null);
+  const [form, setForm] = useState<{ category: string; subject: string; body: string; subscriptionId: string; phone?: string; address?: string; preferredDate?: string } | null>(prefill && !preview ? { category: "CONNECTION", subject: prefill.subject, body: prefill.body, subscriptionId: services[0]?.id ?? "" }
+    // Arriving from "Change phone number" or "Move my connection": that request, ready to fill in.
+    : start && CATEGORY_TEXT[start] && !preview ? { category: start, subject: SUBJECT_FOR[start] ?? "", body: "", subscriptionId: services[0]?.id ?? "" } : null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -241,7 +244,10 @@ export function SupportTickets({ orgId, services, preview, prefill }: { orgId: s
   const open = async (id: string) => { setError(""); try { const r = await fetch(`/api/my/${orgId}/tickets/${id}`, { credentials: "include", cache: "no-store" }); setThread(await r.json()); void load(); } catch { setError("Unable to open the request."); } };
   const create = async (e: FormEvent) => {
     e.preventDefault(); if (!form) return; setBusy(true); setError("");
-    try { const r = await post<{ id: string }>(`/api/my/${orgId}/tickets`, { category: form.category, subject: form.subject, body: form.body, subscriptionId: form.subscriptionId || null }); setForm(null); await load(); await open(r.id); }
+    try {
+      const extra = form.category === "PHONE_CHANGE" ? { phone: form.phone ?? "" } : form.category === "RELOCATION" ? { address: form.address ?? "", ...(form.preferredDate ? { preferredDate: form.preferredDate } : {}) } : {};
+      const r = await post<{ id: string }>(`/api/my/${orgId}/tickets`, { category: form.category, subject: form.subject, body: form.body, subscriptionId: form.subscriptionId || null, ...extra }); setForm(null); await load(); await open(r.id);
+    }
     catch (err) { setError(err instanceof Error ? err.message : "Unable to send."); } finally { setBusy(false); }
   };
   const send = async (e: FormEvent) => {
@@ -261,7 +267,12 @@ export function SupportTickets({ orgId, services, preview, prefill }: { orgId: s
     <h2 className="my-h2">Support</h2>
     {!form && !preview && <p><button type="button" className="primary-button" onClick={() => setForm({ category: "CONNECTION", subject: "", body: "", subscriptionId: services[0]?.id ?? "" })}>New request</button></p>}
     {form && <form className="my-form" onSubmit={(e) => void create(e)}>
-      <label><span className="my-label">What is it about?</span><select className="select-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, subject: form.subject || (e.target.value === "PASSWORD" ? "Please change my password" : "") })}>{Object.entries(CATEGORY_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label><span className="my-label">What is it about?</span><select className="select-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, subject: form.subject || (SUBJECT_FOR[e.target.value] ?? "") })}>{Object.entries(CATEGORY_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      {form.category === "PHONE_CHANGE" && <label><span className="my-label">New phone number</span><input className="text-input" type="tel" required maxLength={30} value={form.phone ?? ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0803 123 4567" /><span className="my-sub">Sign-in codes go to this number once our staff have made the change.</span></label>}
+      {form.category === "RELOCATION" && <>
+        <label><span className="my-label">New address</span><textarea className="text-input" rows={2} required maxLength={300} value={form.address ?? ""} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="House number, street, area, landmark" /></label>
+        <label><span className="my-label">When would you like to move? (optional)</span><input className="text-input" type="date" value={form.preferredDate ?? ""} onChange={(e) => setForm({ ...form, preferredDate: e.target.value })} /></label>
+      </>}
       {services.length > 1 && <label><span className="my-label">Which service?</span><select className="select-input" value={form.subscriptionId} onChange={(e) => setForm({ ...form, subscriptionId: e.target.value })}>{services.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}
       <label><span className="my-label">Title</span><input className="text-input" required maxLength={120} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
       <label><span className="my-label">Details</span><textarea className="text-input" rows={4} required maxLength={4000} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder={form.category === "PASSWORD" ? "Which password (Wi-Fi name or your internet login), and the new one you would like — or ask us to choose one." : "When did it start? Which lights are on your router? Anything you have tried?"} /></label>
@@ -293,3 +304,23 @@ export function ConnectionCheck({ orgId, initial, preview }: { orgId: string; in
   </section>;
 }
 
+
+/** How often the customer pays (T9): monthly, 3 or 12 months, from the next renewal. */
+export function TermChooser({ orgId, subscriptionId, current, terms, preview }: { orgId: string; subscriptionId: string; current: number; terms: Array<{ months: number; amountKobo: number; termDiscount: number }>; preview: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const naira = (k: number) => `₦${(k / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+  const choose = async (months: number) => {
+    if (months === current || preview) return;
+    setBusy(true); setError("");
+    try { await post(`/api/my/${orgId}/term`, { subscriptionId, termMonths: months }); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Unable to change."); } finally { setBusy(false); }
+  };
+  return <div className="my-terms" role="radiogroup" aria-label="How often you pay">
+    {terms.map((t) => <button key={t.months} type="button" role="radio" aria-checked={t.months === current} className={`my-term ${t.months === current ? "active" : ""}`} disabled={busy || preview} onClick={() => void choose(t.months)}>
+      <strong>{t.months === 1 ? "Monthly" : `${t.months} months`}</strong><span>{naira(t.amountKobo)}</span>{t.termDiscount > 0 && <span className="my-in">save {t.termDiscount} %</span>}
+    </button>)}
+    <span className="my-sub">A change applies from your next renewal; nothing is charged now.</span>
+    {error && <span className="form-error" role="alert">{error}</span>}
+  </div>;
+}
