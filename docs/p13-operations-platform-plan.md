@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3 and T6 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -215,6 +215,25 @@ Rules for every adapter:
 - Screen: Network monitoring → **ONU discovery**. API `GET/POST /api/nms/discovery`,
   `PATCH /api/nms/discovery/:id`. Migration `20261201100000_t2_onu_discovery`.
 - Tests: `lib/nms/onu-discovery.test.ts`, `tests/integration/onu-discovery.test.ts` (fake VSOL).
+
+### T4. OLT dashboard (2026-11-30). Reads only
+- **All OLTs at once** (`lib/nms/olt-dashboard.ts`, `GET /api/nms/olts`): ONUs online / offline,
+  lost signal (fibre), power off, weak light (≤ −27 dBm; critical ≤ −28), not matched to customers,
+  new ONUs to review (T2), per OLT and in total.
+- **PON ports**: ONUs against the port's limit (128 on GPON, 64 on EPON), online, offline, lost
+  signal, power off, weak, average and weakest light; ports needing attention first.
+- **Lists across all OLTs**: the 100 weakest ONUs, the 200 most recently offline (filter by cause).
+- **History**: after each complete status read the counts are written as graph samples (device
+  metrics `ontOnline`, `ontOffline`, `ontLos`, `ontPowerOff`, `ontWeak`; per PON port `ponOnline`,
+  `ponOffline`), so the usual hourly and daily summaries keep them (90 days / two years).
+- **Parts and temperatures** (`NmsDevice.hardware`): standard ENTITY-MIB (chassis, boards, power,
+  fans, CPUs with model, serial, firmware) and ENTITY-SENSOR-MIB (celsius sensors), every
+  15 minutes for any OLT with SNMP (task `ont.hardware.<id>`, part of "Refresh now"); the hottest
+  sensor is also a `temperatureC` graph. Checked against a Huawei MA5800 walk (parts listed, no
+  sensor table). IFB's VSOL walk did not include these tables; if it does not answer them the
+  screen says so. VSOL / Huawei private temperature and CPU tables are not read (not verified).
+- Screen: Network monitoring → **OLTs**. Migration `20261201130000_t4_olt_hardware`.
+  Tests: `lib/nms/olt-dashboard.test.ts`, `tests/integration/olt-dashboard.test.ts`.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

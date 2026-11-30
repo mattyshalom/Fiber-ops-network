@@ -1352,6 +1352,9 @@ model NmsDevice {
   diskPct            Float?
   /// Vendor health sensors, e.g. MikroTik [{ name, value, unit, verified }] (lib/nms/mikrotik.ts).
   sensors            Json?
+  /// OLT parts and temperatures from ENTITY-MIB / ENTITY-SENSOR-MIB (lib/nms/olt-dashboard.ts, T4).
+  hardware           Json?
+  hardwareAt         DateTime?
   /// Conditions that must last before alarming: { "<type>[:<interfaceId>]": "<since ISO>" } (lib/nms/alarms.ts).
   pendingConditions  Json?
   createdAt          DateTime               @default(now())

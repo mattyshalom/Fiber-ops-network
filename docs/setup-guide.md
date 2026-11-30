@@ -348,6 +348,13 @@ location ~ ^/api/(live|nms)/stream$ {
    comes later. Huawei and ZTE waiting lists are not read yet (not checked on a real OLT); their new
    ONTs are still noticed.
 
+**OLTs** (button in Network monitoring) shows every OLT at once: ONUs online, lost signal
+(fibre), power off at the customer, weak light, PON ports with how full each is (128 ONUs on GPON),
+the weakest ONUs and those offline across all OLTs. Open an OLT for its history graphs (ONUs
+online and offline, why they are offline, weak light), its PON ports, and its parts and
+temperatures where the OLT reports them over standard SNMP. History starts from the first read
+after this version is running. **Refresh** reads that OLT again; nothing is ever sent to the OLT.
+
 **IP addresses** (button in Network monitoring) keeps your address plan:
 1. **Prefixes**: add the networks you use (management, PPPoE pool, public block from your
    upstream, CGNAT…) with what they are for, the PoP and VLAN. Networks the routers report that are

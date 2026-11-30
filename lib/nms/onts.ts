@@ -8,6 +8,7 @@ import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
 import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { accountNumber } from "@/lib/nms/ont-match";
+import { readOltHardware, recordOltCounts } from "@/lib/nms/olt-dashboard";
 import { onuNameDescriptions } from "@/lib/nms/ont-match-data";
 
 /**
@@ -24,6 +25,8 @@ import { onuNameDescriptions } from "@/lib/nms/ont-match-data";
 const STATUS_MS = Math.max(1, Number(process.env.NMS_ONT_STATUS_MINUTES) || 5) * 60_000;
 const LIGHT_MS = Math.max(5, Number(process.env.NMS_ONT_LIGHT_MINUTES) || 30) * 60_000;
 const CONFIG_MS = Math.max(1, Number(process.env.NMS_ONT_CONFIG_HOURS) || 6) * 3_600_000;
+/** OLT parts and temperatures (T4): a small table, read every 15 minutes. */
+const HARDWARE_MS = 15 * 60_000;
 /**
  * A small OLT (up to SMALL_OLT ONTs) answers a full read in a second or two, so it is read far
  * more often: status every minute, light every 10 minutes, serials and descriptions every 15
@@ -42,11 +45,11 @@ export function ontIntervals(onts: number) {
 
 /** "Refresh now": make every ONT read for this OLT due, so the poller runs them within seconds. */
 export async function refreshOntsNow(deviceId: string) {
-  await prisma.nmsWorkerState.updateMany({ where: { key: { in: [`ont.status.${deviceId}`, `ont.config.${deviceId}`, `ont.light.${deviceId}`, `ont.discover.${deviceId}`] } }, data: { value: "2000-01-01T00:00:00.000Z" } });
+  await prisma.nmsWorkerState.updateMany({ where: { key: { in: [`ont.status.${deviceId}`, `ont.config.${deviceId}`, `ont.light.${deviceId}`, `ont.discover.${deviceId}`, `ont.hardware.${deviceId}`] } }, data: { value: "2000-01-01T00:00:00.000Z" } });
 }
 
 type Device = { id: string; organizationId: string; name: string; managementIp: string; snmpPort: number; snmpCredentials: string };
-export type OntTaskResult = { device: string; task: "status" | "light" | "config" | "discover"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number; added?: number; left?: number };
+export type OntTaskResult = { device: string; task: "status" | "light" | "config" | "discover" | "hardware"; rows: number; complete: boolean; error: string | null; wentOffline?: number; cameOnline?: number; matched?: number; alarms?: number; added?: number; left?: number };
 
 /** What one OLT make's ONT tables mean. Rows are indexed <PON>.<ONT>. */
 export type OltProfile = {
@@ -168,6 +171,8 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
   }
   // Grouped alarms only from a complete read (a partial one would look like ONTs vanishing).
   const alarms = a.complete && b.complete ? await syncOntAlarms(d) : 0;
+  // The OLT's counts for the dashboard's history (T4).
+  if (a.complete && b.complete) await recordOltCounts(d);
   return { rows: rows.length, complete: a.complete && b.complete, error: a.error ?? b.error, wentOffline, cameOnline, alarms };
 }
 
@@ -311,10 +316,16 @@ export async function readDiscovery(d: Device, s: Session, p: OltProfile) {
  */
 export async function runOntCycle(now = new Date()) {
   const olts = (await prisma.nmsDevice.findMany({ where: { kind: "OLT", state: "UP", snmpCredentials: { not: null }, organization: moduleWhere("monitoring") }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, kind: true, vendor: true, sysObjectId: true } }))
-    .flatMap((o) => { const profile = profileFor(o); return profile ? [{ ...o, profile }] : []; });
+    .map((o) => ({ ...o, profile: profileFor(o) }));
   const results: OntTaskResult[] = [];
   for (const o of olts) {
     const d = o as Device;
+    // Parts and temperatures (standard ENTITY tables, any make; T4).
+    if (await claim(`ont.hardware.${d.id}`, HARDWARE_MS, now)) {
+      const s = session(d);
+      try { results.push({ device: d.name, task: "hardware", ...(await readOltHardware(d, s)) }); } finally { s.close(); }
+    }
+    if (!o.profile) continue;
     const count = await prisma.nmsOnt.count({ where: { deviceId: d.id } });
     const first = count === 0;
     const every = ontIntervals(count);

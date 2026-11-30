@@ -3,12 +3,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireNms, UUID } from "@/lib/nms/api";
 import { rollupSource } from "@/lib/nms/rollups";
+import { OLT_DEVICE_METRICS, OLT_PORT_METRICS } from "@/lib/nms/olt-dashboard";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
 
-const DEVICE_METRICS = ["rttMs", "lossPct", "jitterMs", "cpuPct", "memoryPct", "diskPct", "temperatureC"] as const;
-const PORT_METRICS = ["inBps", "outBps", "inErrorsPerMin", "outErrorsPerMin", "rxDbm", "txDbm", "sfpTemperatureC"] as const;
+// OLT ONT counts (T4, lib/nms/olt-dashboard.ts) are device metrics; PON port counts are port metrics.
+const DEVICE_METRICS = ["rttMs", "lossPct", "jitterMs", "cpuPct", "memoryPct", "diskPct", "temperatureC", ...OLT_DEVICE_METRICS] as const;
+const PORT_METRICS = ["inBps", "outBps", "inErrorsPerMin", "outErrorsPerMin", "rxDbm", "txDbm", "sfpTemperatureC", ...OLT_PORT_METRICS] as const;
 const querySchema = z.object({
   metric: z.enum([...DEVICE_METRICS, ...PORT_METRICS]),
   interfaceId: z.string().regex(UUID).optional(),

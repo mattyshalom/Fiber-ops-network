@@ -3424,3 +3424,20 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .nms-ipam-cust-list button:hover { background: var(--status-neutral-bg); }
 .nms-ipam-picked { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; }
 .nms-chip.nms-chip-bad { color: var(--status-danger-text); }
+
+/* OLT dashboard (T4, app/nms-olts.tsx) */
+.nms-olt-dash { display: grid; gap: 12px; }
+.nms-olt-tiles { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+.nms-olt-tiles div.nms-ont-tile { cursor: default; }
+.nms-olt-table td small.nms-sub { display: block; }
+.nms-olt-detail-row > td { padding: 0; background: var(--panel-muted, transparent); }
+.nms-olt-detail { display: grid; gap: 10px; padding: 12px; }
+.nms-olt-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 10px; color: var(--text-soft); }
+.nms-olt-facts span { display: inline-flex; align-items: center; gap: 4px; }
+.nms-olt-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nms-olt-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.nms-olt-h { margin: 4px 0 0; font-size: 12px; }
+.nms-olt-temps { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 760px) {
+  .nms-olt-charts { grid-template-columns: 1fr; }
+}
