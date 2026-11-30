@@ -7,10 +7,11 @@ import {
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Navigation, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
 } from "lucide-react";
-import { Award, Building2, Calculator, Hammer, Headset, MessagesSquare, MonitorPlay, UserPlus, Wallet } from "lucide-react";
+import { Award, Building2, Calculator, Hammer, Headset, PieChart, MessagesSquare, MonitorPlay, UserPlus, Wallet } from "lucide-react";
 import { BillingWorkspace } from "@/app/billing-workspace";
 import { RequestsWorkspace } from "@/app/requests-workspace";
 import { JobsWorkspace } from "@/app/jobs-workspace";
+import { SummaryWorkspace } from "@/app/summary-workspace";
 import { canViewRequests } from "@/lib/billing/request-roles";
 import { KPI_CHANGED, KpiWorkspace } from "@/app/kpi-workspace";
 import { isKpiRole } from "@/lib/kpi/catalog";
@@ -132,7 +133,7 @@ const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
 /** Who works with field jobs (T10): technicians and the people who send them. */
 const JOB_ROLES = new Set(["PLATFORM_ADMIN", "ORG_ADMIN", "NOC_ENGINEER", "FIELD_SUPERVISOR", "CUSTOMER_SUPPORT", "ENGINEER"]);
 /** Accounts staff see the money side only (docs/p11-modules.md §11). */
-const ACCOUNTS_WORKSPACES = new Set<string>(["overview", "accounts", "billing", "chat", "kpi", "audit"]);
+const ACCOUNTS_WORKSPACES = new Set<string>(["overview", "accounts", "billing", "chat", "kpi", "audit", "summary"]);
 
 /** Where each role lands after sign-in (docs/p11-modules.md §8), falling back to the overview. */
 function roleHome(role: string, modules: readonly string[]): Workspace {
@@ -145,7 +146,7 @@ function roleHome(role: string, modules: readonly string[]): Workspace {
   if ((role === "NETWORK_PLANNER" || role === "FIELD_SUPERVISOR" || role === "ENGINEER") && on("network")) return "map";
   return "overview";
 }
-type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs";
+type Workspace = "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs" | "summary";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -648,6 +649,7 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           {allowed("accounts") && billingVisible && canManageFinance(user.role) && <button className={`nav-item ${workspace === "accounts" ? "active" : ""}`} onClick={() => navigateWorkspace("accounts")}><Calculator size={17} /><span>Accounts desk</span></button>}
           {allowed("billing") && billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Subscribers</span></button>}
           {allowed("requests") && requestsVisible && <button className={`nav-item ${workspace === "requests" ? "active" : ""}`} onClick={() => navigateWorkspace("requests")}><UserPlus size={17} /><span>Connection requests</span></button>}
+          {allowed("summary") && (isAdminRole(user.role) || user.role === "ACCOUNTS") && <button className={`nav-item ${workspace === "summary" ? "active" : ""}`} onClick={() => navigateWorkspace("summary")}><PieChart size={17} /><span>Management summary</span></button>}
           {allowed("jobs") && JOB_ROLES.has(user.role) && <button className={`nav-item ${workspace === "jobs" ? "active" : ""}`} onClick={() => navigateWorkspace("jobs")}><Hammer size={17} /><span>Field jobs</span></button>}
           {allowed("wall") && nmsEnabled && <button className={`nav-item ${workspace === "wall" ? "active" : ""}`} onClick={() => navigateWorkspace("wall")}><MonitorPlay size={17} /><span>NOC wall</span></button>}
           {allowed("nms") && nmsEnabled && <button className={`nav-item ${workspace === "nms" ? "active" : ""}`} onClick={() => navigateWorkspace("nms")}><Activity size={17} /><span>Network monitoring</span><span className="nav-shortcut">18</span></button>}
@@ -685,6 +687,7 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           workspace === "chat" && chatEnabled ? <ChatWorkspace me={{ id: user.id, name: user.name, role: user.role }} initialChannelId={chatChannelId} onActiveChange={setChatChannelId} onOpenDevice={nmsEnabled ? openNmsDevice : undefined} /> :
           workspace === "requests" && requestsVisible ? <RequestsWorkspace /> :
           workspace === "jobs" && JOB_ROLES.has(user.role) ? <JobsWorkspace /> :
+          workspace === "summary" && (isAdminRole(user.role) || user.role === "ACCOUNTS") ? <SummaryWorkspace canExportBilling={canManageFinance(user.role) && billingVisible} /> :
           workspace === "billing" && billingVisible ? <BillingWorkspace canOperate={canOperateBilling(user.role)} canManage={canManageBilling(user.role)} canReply={canOperateBilling(user.role) || user.role === "NOC_ENGINEER"} canPay={canTakePayments(user.role)} canFinance={canManageFinance(user.role)} /> :
           workspace === "nms" && nmsEnabled ? <NmsWorkspace canOperate={canOperateNms(user.role)} canManage={canManageNms(user.role)} sites={assets} focus={nmsFocus} grafanaUrl={grafanaUrl} /> :
           workspace === "reports" && canViewIncidentQueue(user.role) ? <IncidentReportsWorkspace /> :

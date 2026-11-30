@@ -25,6 +25,10 @@ const itemSchema = z.object({
   serialized: z.boolean().default(false),
   trackLot: z.boolean().default(false),
   reorderLevel: z.string().regex(/^(?:0|[1-9]\d{0,10})(?:\.\d{1,3})?$/).default("0"),
+  /** T11: unit cost (kobo), warranty from purchase (months), usual supplier. */
+  unitCostKobo: z.number().int().min(0).max(10_000_000_000).nullable().optional(),
+  warrantyMonths: z.number().int().min(0).max(240).nullable().optional(),
+  supplierId: z.uuid().nullable().optional(),
   /** Optional opening stock, received at a location as the item is created (bulk items only). */
   openingQuantity: quantitySchema.optional(),
   openingLocationId: z.uuid().optional(),
@@ -43,6 +47,9 @@ const updateItemSchema = z.object({
   trackLot: z.boolean().optional(),
   reorderLevel: z.string().regex(/^(?:0|[1-9]\d{0,10})(?:\.\d{1,3})?$/).optional(),
   isActive: z.boolean().optional(),
+  unitCostKobo: z.number().int().min(0).max(10_000_000_000).nullable().optional(),
+  warrantyMonths: z.number().int().min(0).max(240).nullable().optional(),
+  supplierId: z.uuid().nullable().optional(),
 });
 const locationSchema = z.object({
   action: z.literal("CREATE_LOCATION"),
@@ -78,6 +85,10 @@ const movementSchema = z.object({
   fromLocationId: z.uuid().nullable().optional(),
   toLocationId: z.uuid().nullable().optional(),
   serialNumber: z.string().trim().max(120).nullable().optional(),
+  /** Receipts (T11): supplier, invoice / order number, cost of one unit in kobo. */
+  supplierId: z.uuid().nullable().optional(),
+  purchaseRef: z.string().trim().max(80).nullable().optional(),
+  unitCostKobo: z.number().int().min(0).max(10_000_000_000).nullable().optional(),
   ...referenceFields,
 }).refine((value) => {
   if (value.type === InventoryMovementType.RECEIPT || value.type === InventoryMovementType.RETURN) {
@@ -217,7 +228,7 @@ export async function GET() {
   const [items, locations, movements, reservations, projects, incidents, surveys, pops] = await Promise.all([
     prisma.inventoryItem.findMany({
       where: { organizationId: session.organizationId },
-      include: { balances: { include: { location: { select: { id: true, code: true, name: true } } } } },
+      include: { balances: { include: { location: { select: { id: true, code: true, name: true } } } }, supplier: { select: { id: true, name: true } } },
       orderBy: [{ isActive: "desc" }, { name: "asc" }],
     }),
     prisma.inventoryLocation.findMany({
@@ -300,6 +311,7 @@ export async function GET() {
     incidents,
     surveys,
     pops,
+    suppliers: await prisma.inventorySupplier.findMany({ where: { organizationId: session.organizationId }, orderBy: [{ isActive: "desc" }, { name: "asc" }] }),
     // Who can hold a van or bag (T10).
     holders: canManageInventory(session.role) ? await prisma.user.findMany({ where: { organizationId: session.organizationId, isActive: true, role: { in: ["ENGINEER", "FIELD_SUPERVISOR", "NOC_ENGINEER"] } }, select: { id: true, displayName: true }, orderBy: { displayName: "asc" } }) : [],
   });
@@ -347,6 +359,9 @@ export async function POST(request: Request) {
             serialized: input.serialized,
             trackLot: input.trackLot,
             reorderLevel: new Prisma.Decimal(input.reorderLevel),
+            unitCostKobo: input.unitCostKobo ?? null,
+            warrantyMonths: input.warrantyMonths ?? null,
+            supplierId: input.supplierId && await tx.inventorySupplier.findFirst({ where: { id: input.supplierId, organizationId: session.organizationId }, select: { id: true } }) ? input.supplierId : null,
           },
           select: { id: true, sku: true, name: true },
         });
@@ -384,7 +399,11 @@ export async function POST(request: Request) {
           serialized: input.serialized ?? item.serialized, trackLot: input.trackLot ?? item.trackLot,
           reorderLevel: input.reorderLevel === undefined ? item.reorderLevel : new Prisma.Decimal(input.reorderLevel),
           isActive: input.isActive ?? item.isActive,
+          unitCostKobo: input.unitCostKobo === undefined ? item.unitCostKobo : input.unitCostKobo,
+          warrantyMonths: input.warrantyMonths === undefined ? item.warrantyMonths : input.warrantyMonths,
+          supplierId: input.supplierId === undefined ? item.supplierId : input.supplierId,
         };
+        if (next.supplierId && next.supplierId !== item.supplierId && !await tx.inventorySupplier.findFirst({ where: { id: next.supplierId, organizationId: session.organizationId }, select: { id: true } })) return { kind: "SUPPLIER_NOT_FOUND" as const };
         // How it is tracked cannot change once stock has moved: serial and lot records would no longer match.
         if ((next.serialized !== item.serialized || next.trackLot !== item.trackLot) && await tx.inventoryMovement.count({ where: { itemId: item.id } })) {
           return { kind: "TRACKING_LOCKED" as const };
@@ -401,9 +420,10 @@ export async function POST(request: Request) {
           if (held || openReservations) return { kind: "ARCHIVE_BLOCKED" as const };
         }
         const changes: Record<string, { from: string | boolean | null; to: string | boolean | null }> = {};
-        for (const key of ["sku", "name", "category", "unit", "description", "serialized", "trackLot", "isActive"] as const) {
+        for (const key of ["sku", "name", "category", "unit", "description", "serialized", "trackLot", "isActive", "supplierId"] as const) {
           if (next[key] !== item[key]) changes[key] = { from: item[key], to: next[key] };
         }
+        for (const key of ["unitCostKobo", "warrantyMonths"] as const) if (next[key] !== item[key]) changes[key] = { from: item[key] === null ? null : String(item[key]), to: next[key] === null ? null : String(next[key]) };
         if (!new Prisma.Decimal(next.reorderLevel).equals(item.reorderLevel)) changes.reorderLevel = { from: item.reorderLevel.toString(), to: next.reorderLevel.toString() };
         if (!Object.keys(changes).length) return { kind: "UPDATED" as const };
         await tx.inventoryItem.update({ where: { id: item.id }, data: next });
@@ -582,7 +602,7 @@ export async function POST(request: Request) {
 
       const item = await tx.inventoryItem.findFirst({
         where: { id: input.itemId, organizationId: session.organizationId, isActive: true },
-        select: { id: true, sku: true, name: true, serialized: true, trackLot: true, unit: true },
+        select: { id: true, sku: true, name: true, serialized: true, trackLot: true, unit: true, unitCostKobo: true, warrantyMonths: true },
       });
       if (!item) return { kind: "ITEM_NOT_FOUND" as const };
       const quantity = new Prisma.Decimal(input.quantity);
@@ -657,6 +677,11 @@ export async function POST(request: Request) {
 
       const fromLocationId = input.fromLocationId ?? null;
       const toLocationId = input.toLocationId ?? null;
+      // Purchase details only belong on receipts (T11).
+      const receipt = input.action === "MOVEMENT" && input.type === InventoryMovementType.RECEIPT;
+      const supplierOk = receipt && input.supplierId ? await tx.inventorySupplier.findFirst({ where: { id: input.supplierId, organizationId: session.organizationId }, select: { id: true } }) : null;
+      if (receipt && input.supplierId && !supplierOk) return { kind: "SUPPLIER_NOT_FOUND" as const };
+      const purchase = { supplierId: supplierOk ? input.supplierId! : null, purchaseRef: receipt ? input.purchaseRef?.trim() || null : null, unitCostKobo: receipt ? input.unitCostKobo ?? null : null };
       const locationIds = [fromLocationId, toLocationId].filter((id): id is string => Boolean(id));
       const validLocations = await tx.inventoryLocation.count({
         where: { organizationId: session.organizationId, id: { in: locationIds }, isActive: true },
@@ -697,8 +722,11 @@ export async function POST(request: Request) {
       }
       if (item.serialized && serialNumber) {
         if (input.type === InventoryMovementType.RECEIPT) {
+          const now = new Date();
           await tx.inventorySerialBalance.create({
-            data: { organizationId: session.organizationId, itemId: item.id, serialNumber, lotCode, locationId: toLocationId },
+            data: { organizationId: session.organizationId, itemId: item.id, serialNumber, lotCode, locationId: toLocationId,
+              supplierId: purchase.supplierId, purchasedAt: now, unitCostKobo: purchase.unitCostKobo ?? item.unitCostKobo ?? null,
+              warrantyUntil: item.warrantyMonths ? new Date(new Date(now).setMonth(now.getMonth() + item.warrantyMonths)) : null },
           });
         } else {
           const updated = await tx.inventorySerialBalance.updateMany({
@@ -726,9 +754,12 @@ export async function POST(request: Request) {
           projectId: refs.projectId ?? null,
           actorId: session.id,
           notes: input.notes?.trim() || null,
+          supplierId: purchase.supplierId, purchaseRef: purchase.purchaseRef, unitCostKobo: purchase.unitCostKobo,
         },
         select: { id: true },
       });
+      // The last purchase price becomes the item's unit cost (stock value).
+      if (purchase.unitCostKobo !== null) await tx.inventoryItem.update({ where: { id: item.id }, data: { unitCostKobo: purchase.unitCostKobo } });
       await createAudit(tx, {
         organizationId: session.organizationId,
         actorId: session.id,
@@ -753,6 +784,7 @@ export async function POST(request: Request) {
     if (result.kind === "CODE_TAKEN") return NextResponse.json({ error: "Another location already uses that code." }, { status: 409 });
     if (result.kind === "LOCATION_ARCHIVE_BLOCKED") return NextResponse.json({ error: "This location still holds or has reserved stock. Transfer or issue it out (and release its reservations) before archiving." }, { status: 409 });
     if (result.kind === "ITEM_MISSING") return NextResponse.json({ error: "Inventory item not found." }, { status: 404 });
+    if (result.kind === "SUPPLIER_NOT_FOUND") return NextResponse.json({ error: "Supplier not found." }, { status: 404 });
     if (result.kind === "TRACKING_LOCKED") return NextResponse.json({ error: "Stock has already moved for this item, so serial or lot tracking can no longer change. Archive it and create a new item instead." }, { status: 409 });
     if (result.kind === "SKU_TAKEN") return NextResponse.json({ error: "Another item already uses that SKU." }, { status: 409 });
     if (result.kind === "ARCHIVE_BLOCKED") return NextResponse.json({ error: "This item still has stock on hand or reserved. Issue, transfer or adjust it to zero (and release its reservations) before archiving." }, { status: 409 });

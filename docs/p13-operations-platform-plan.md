@@ -1,6 +1,6 @@
 # P13 — FiberOps 2.0: from network records to a full operations platform (plan)
 
-Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8, T9 and T10 built** (see §8). The rest is planned.
+Status: **approved 2026-11-29; T1, T2, T3, T4 and T6 built; T5 built in preview (nothing sent to OLTs yet); T7, T8, T9, T10 and T11 built** (see §8). The rest is planned.
 
 This plan checks the "Telecom Operations Management Platform" brief against what FiberOps
 already does, keeps only what is missing and worth building, and orders it so that nothing
@@ -378,6 +378,32 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   Tests: `tests/integration/field-jobs.test.ts`.
 - Not done: working offline (jobs need a connection), push notifications for new jobs, a map of all
   jobs, time sheets.
+
+### T11. Inventory purchasing, exports and the management summary (2026-11-30). No device change
+- **Suppliers** (`InventorySupplier`; Inventory → Suppliers; inventory managers). Items get a unit
+  cost, a warranty in months and a usual supplier. Receipts (Record stock → Receipt) and deliveries
+  (Restock) record the supplier, invoice / order number and the cost of one unit; the last price
+  becomes the item's cost. A serial received gets its supplier, purchase date, cost and **warranty
+  until** (purchase + the item's warranty months).
+- **Low stock** (`lib/inventory-stock.ts`): an item is low when what is available (on hand less
+  reserved, active locations) is at or under its reorder level (0 = not watched). Inventory shows
+  them; a **daily Telegram message** (Inventory → low stock → settings: on, time, to inventory
+  managers who connected Telegram and / or groups) is sent by the notifier once a day.
+- **Excel exports** (real .xlsx, written by `lib/xlsx/writer.ts` without a library; header row,
+  filters, frozen header, number / money / date formats): Inventory → Export to Excel (stock and
+  value, by location, serials and warranty, 12 months of movements, suppliers); billing detail for a
+  period (subscribers with wallet, payments with receipt numbers, charges with invoice numbers and
+  VAT, adjustments; Accounts and administrators).
+- **Management summary** (menu: Management summary; administrators and Accounts): one month —
+  customers, money (collected, billed, owed, prepaid credit), connection requests, network (devices
+  up, ONUs online, alarms), incidents (opened, closed, median time to close), field jobs, inventory
+  (stock value, low items) — each only for modules the organization has; PDF and Excel.
+- API `GET/POST/PATCH /api/inventory/suppliers`, `GET/PUT /api/inventory/alerts`,
+  `GET /api/inventory/export`, `GET /api/billing/export`, `GET /api/summary[?format=pdf|xlsx]`.
+  Migration `20261201190000_t11_inventory_purchasing`. Tests: `lib/xlsx/writer.test.ts`,
+  `tests/integration/inventory-t11.test.ts`.
+- Not done: purchase orders before delivery, stock valuation by average cost (last price is used),
+  low-stock e-mail.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

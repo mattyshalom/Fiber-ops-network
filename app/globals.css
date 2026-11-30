@@ -3524,3 +3524,21 @@ button.demo-tag { cursor: pointer; font-family: inherit; }
 .jobs-signature-pad { width: 100%; height: 160px; border: 1px solid var(--edge-soft); border-radius: 8px; background: #fff; touch-action: none; }
 .jobs-signature-img { max-width: 320px; width: 100%; border: 1px solid var(--edge-soft); border-radius: 8px; background: #fff; }
 @media (max-width: 600px) { .jobs-line { grid-template-columns: 1fr 90px auto; } }
+
+/* Inventory purchasing and alerts (T11) */
+.inventory-alerts, .inventory-suppliers { display: grid; gap: 10px; }
+.inventory-alerts-form { align-items: end; }
+.inventory-restock-cost { width: 110px; }
+.inventory-table tr.archived { opacity: .55; }
+
+/* Management summary (T11) */
+.summary-page { display: grid; gap: 14px; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.summary-grid.loading { opacity: .6; }
+.summary-card-block { display: grid; gap: 8px; padding: 14px; }
+.summary-card-block h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-soft); }
+.summary-card-block dl { display: grid; gap: 6px; margin: 0; }
+.summary-card-block dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--edge-soft); padding-bottom: 5px; }
+.summary-card-block dt { display: grid; font-size: 13px; }
+.summary-card-block dt small { color: var(--text-faint); font-size: 11px; }
+.summary-card-block dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

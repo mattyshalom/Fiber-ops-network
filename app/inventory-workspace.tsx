@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, PackagePlus, Pencil, Plus, RefreshCw, Trash2, Warehouse, X } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Boxes, CircleHelp, ClipboardList, FileSpreadsheet, PackagePlus, Pencil, Plus, RefreshCw, Trash2, Truck, Warehouse, X } from "lucide-react";
 
 type Balance = { quantity: string; reservedQuantity: string; availableQuantity: string; location: { id: string; code: string; name: string } };
 type InventoryItem = {
   id: string; sku: string; name: string; category: string; unit: string; description: string | null;
   serialized: boolean; trackLot: boolean; reorderLevel: string; isActive: boolean; balances: Balance[];
+  unitCostKobo?: number | null; warrantyMonths?: number | null; supplierId?: string | null; supplier?: { id: string; name: string } | null;
 };
+type Supplier = { id: string; name: string; contactName: string | null; phone: string | null; email: string | null; notes: string | null; isActive: boolean };
 type Location = { id: string; code: string; name: string; type: string; isActive: boolean; popAsset: { id: string; code: string; name: string } | null; assignedUser?: { id: string; displayName: string } | null };
 type Pop = { id: string; code: string; name: string };
 type Reference = { id: string; title?: string; name?: string; code?: string; status?: string; asset?: { code: string } | null; device?: { name: string } | null };
@@ -25,6 +27,7 @@ type Reservation = {
 type InventoryData = {
   canManage: boolean; canIssue: boolean; items: InventoryItem[]; locations: Location[]; movements: Movement[];
   reservations: Reservation[]; projects: Reference[]; incidents: Reference[]; surveys: Reference[]; pops: Pop[];
+  suppliers?: Supplier[];
 };
 type MovementMode = "RECEIPT" | "TRANSFER" | "ISSUE" | "RETURN" | "ADJUSTMENT" | "RESERVE";
 
@@ -162,6 +165,11 @@ export function InventoryWorkspace() {
       serialNumber: String(form.get("serialNumber") || "").trim() || null,
       lotCode: String(form.get("lotCode") || "").trim() || null,
       notes: String(form.get("notes") || "").trim() || null,
+      ...(type === "RECEIPT" ? {
+        supplierId: String(form.get("supplierId") || "") || null,
+        purchaseRef: String(form.get("purchaseRef") || "").trim() || null,
+        unitCostKobo: form.get("unitCost") ? Math.round(Number(form.get("unitCost")) * 100) : null,
+      } : {}),
     };
     const payload = type === "RESERVE"
       ? {
@@ -208,9 +216,12 @@ export function InventoryWorkspace() {
   return <div className="inventory-page">
     <div className="section-heading">
       <div><span className="eyebrow">MATERIALS & EQUIPMENT</span><h1>Inventory</h1><p>Track bulk materials, serialized equipment, reservations, and auditable stock movements.</p></div>
-      <button className="soft-button" type="button" onClick={() => { setLoading(true); reload().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load inventory.")).finally(() => setLoading(false)); }} disabled={loading}>
-        <RefreshCw size={14} /> Refresh
-      </button>
+      <div className="health-actions">
+        <a className="soft-button" href="/api/inventory/export" title="Stock, value, serials and warranty, movements and suppliers"><FileSpreadsheet size={14} /> Export to Excel</a>
+        <button className="soft-button" type="button" onClick={() => { setLoading(true); reload().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load inventory.")).finally(() => setLoading(false)); }} disabled={loading}>
+          <RefreshCw size={14} /> Refresh
+        </button>
+      </div>
     </div>
     {error && <div className="error-banner" role="alert"><AlertTriangle size={15} />{error}<button type="button" onClick={() => setError("")}>Dismiss</button></div>}
     {notice && <div className="inventory-notice" role="status">{notice}</div>}
@@ -221,12 +232,14 @@ export function InventoryWorkspace() {
       <div className="summary-card"><span>OPEN RESERVATIONS</span><strong>{data?.reservations.length ?? "—"}</strong><small>Held for field or project work</small></div>
     </div>
 
+    <LowStockAlerts canManage={manager} />
+    {manager && <SuppliersPanel suppliers={data?.suppliers ?? []} onChanged={reload} />}
     {manager && <section className="panel inventory-restock-cta">
       <div className="panel-heading"><div className="mini-icon green"><PackagePlus size={17} /></div><div><h2>Receive a delivery</h2><p>Restock in one go: every item you already stock is listed, just type how much arrived. Add any new item in the same place.</p></div>
         <button type="button" className="primary-button" disabled={!activeLocations.length} onClick={() => setRestocking(true)}><PackagePlus size={15} /> Restock</button></div>
       {!activeLocations.length && <p className="subtle-note">Add a stock location first.</p>}
     </section>}
-    {restocking && data && <RestockModal items={activeItems} locations={activeLocations} onClose={() => setRestocking(false)}
+    {restocking && data && <RestockModal items={activeItems} locations={activeLocations} suppliers={(data.suppliers ?? []).filter((s) => s.isActive)} onClose={() => setRestocking(false)}
       onDone={async (message) => { setRestocking(false); await reload(); setNotice(message); window.setTimeout(() => setNotice(""), 5000); }} />}
 
     {manager && <div className="inventory-admin-grid">
@@ -279,6 +292,11 @@ export function InventoryWorkspace() {
           {mode === "ADJUSTMENT" && <div className="inventory-inline-fields"><div><label className="field-label" htmlFor="stock-adjustment-direction">Adjustment direction</label><select id="stock-adjustment-direction" name="adjustmentDirection" className="select-input" value={adjustmentDirection} onChange={(event) => setAdjustmentDirection(event.target.value)}><option value="INCREASE">Increase stock</option><option value="DECREASE">Decrease stock</option></select></div></div>}
           {(selectedItem?.serialized || selectedItem?.trackLot) && <div className="form-row">
             {selectedItem?.serialized && <div><label className="field-label" htmlFor="stock-action-serial">Serial number</label><input id="stock-action-serial" name="serialNumber" className="text-input" required maxLength={120} /></div>}
+            {mode === "RECEIPT" && <>
+              <div><label className="field-label" htmlFor="stock-action-supplier">Supplier</label><select id="stock-action-supplier" name="supplierId" className="select-input" defaultValue={selectedItem?.supplierId ?? ""}><option value="">—</option>{(data?.suppliers ?? []).filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+              <div><label className="field-label" htmlFor="stock-action-ref">Invoice / order no.</label><input id="stock-action-ref" name="purchaseRef" className="text-input" maxLength={80} /></div>
+              <div><label className="field-label" htmlFor="stock-action-cost">Cost of one (₦)</label><input id="stock-action-cost" name="unitCost" className="text-input" type="number" min="0" step="0.01" placeholder={selectedItem?.unitCostKobo ? String(selectedItem.unitCostKobo / 100) : ""} /></div>
+            </>}
             {selectedItem?.trackLot && <div><label className="field-label" htmlFor="stock-action-lot">Lot / batch code</label><input id="stock-action-lot" name="lotCode" className="text-input" required maxLength={100} /></div>}
           </div>}
           <div className="form-row inventory-reference-row">
@@ -318,7 +336,7 @@ export function InventoryWorkspace() {
           <td>{numberValue(item.reorderLevel).toLocaleString()} {item.unit}</td>
           {manager && <td className="inventory-row-actions"><button type="button" className="text-action" onClick={() => setEditing(item)} aria-label={`Edit ${item.name}`}><Pencil size={12} /> Edit</button></td>}
         </tr>)}</tbody></table></div>}
-      {editing && <EditItem key={editing.id} item={editing} onHand={stockTotals.find((t) => t.item.id === editing.id)?.quantity ?? 0} saving={saving}
+      {editing && <EditItem key={editing.id} item={editing} suppliers={data?.suppliers ?? []} onHand={stockTotals.find((t) => t.item.id === editing.id)?.quantity ?? 0} saving={saving}
         onClose={() => setEditing(null)}
         onSave={async (payload, message) => { if (await post({ action: "UPDATE_ITEM", itemId: editing.id, ...payload }, message)) setEditing(null); }} />}
     </section>
@@ -362,17 +380,19 @@ export function InventoryWorkspace() {
  * Correct a catalog item created with a mistake. Serial / lot tracking can change only before any
  * stock has moved; archiving needs nothing on hand or reserved (the server checks both).
  */
-function EditItem({ item, onHand, saving, onClose, onSave }: {
-  item: InventoryItem; onHand: number; saving: boolean; onClose: () => void;
+function EditItem({ item, suppliers = [], onHand, saving, onClose, onSave }: {
+  item: InventoryItem; suppliers?: Supplier[]; onHand: number; saving: boolean; onClose: () => void;
   onSave: (payload: Record<string, unknown>, message: string) => Promise<void>;
 }) {
-  const [f, setF] = useState({ sku: item.sku, name: item.name, category: item.category, unit: item.unit, description: item.description ?? "", reorderLevel: String(Number(item.reorderLevel)), serialized: item.serialized, trackLot: item.trackLot });
+  const [f, setF] = useState({ sku: item.sku, name: item.name, category: item.category, unit: item.unit, description: item.description ?? "", reorderLevel: String(Number(item.reorderLevel)), serialized: item.serialized, trackLot: item.trackLot,
+    unitCost: item.unitCostKobo ? String(item.unitCostKobo / 100) : "", warrantyMonths: item.warrantyMonths ? String(item.warrantyMonths) : "", supplierId: item.supplierId ?? "" });
   const moved = item.balances.length > 0; // stock has moved through a location
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (f.unit.trim() !== item.unit && onHand > 0 && !window.confirm(`${onHand.toLocaleString()} ${item.unit} are already in stock. Change the unit to "${f.unit.trim()}"? The quantities themselves will not be converted.`)) return;
-    await onSave({ sku: f.sku.trim(), name: f.name.trim(), category: f.category.trim(), unit: f.unit.trim(), description: f.description.trim() || null, reorderLevel: f.reorderLevel || "0", serialized: f.serialized, trackLot: f.trackLot }, "Inventory item updated.");
+    await onSave({ sku: f.sku.trim(), name: f.name.trim(), category: f.category.trim(), unit: f.unit.trim(), description: f.description.trim() || null, reorderLevel: f.reorderLevel || "0", serialized: f.serialized, trackLot: f.trackLot,
+      unitCostKobo: f.unitCost ? Math.round(Number(f.unitCost) * 100) : null, warrantyMonths: f.warrantyMonths ? Number(f.warrantyMonths) : null, supplierId: f.supplierId || null }, "Inventory item updated.");
   };
   const toggleArchive = () => {
     if (item.isActive && !window.confirm(`Archive ${item.name}? It disappears from stock actions but stays on record and can be restored.`)) return;
@@ -388,6 +408,9 @@ function EditItem({ item, onHand, saving, onClose, onSave }: {
           <div><label className="field-label" htmlFor="edit-unit">Unit</label><input id="edit-unit" className="text-input" required maxLength={20} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></div></div>
         <div className="form-row"><div><label className="field-label" htmlFor="edit-reorder">Reorder level</label><input id="edit-reorder" className="text-input" type="number" min="0" step="0.001" value={f.reorderLevel} onChange={(e) => setF({ ...f, reorderLevel: e.target.value })} /></div>
           <div><label className="field-label" htmlFor="edit-description">Description</label><input id="edit-description" className="text-input" maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-cost">Cost of one (₦)</label><input id="edit-cost" className="text-input" type="number" min="0" step="0.01" value={f.unitCost} onChange={(e) => setF({ ...f, unitCost: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="edit-warranty">Warranty (months from purchase)</label><input id="edit-warranty" className="text-input" type="number" min="0" max="240" value={f.warrantyMonths} onChange={(e) => setF({ ...f, warrantyMonths: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="edit-supplier">Usual supplier</label><select id="edit-supplier" className="select-input" value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })}><option value="">—</option>{suppliers.filter((s) => s.isActive || s.id === f.supplierId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div><div /></div>
         <div className="inventory-checkbox-row">
           <label title={moved ? "Stock has already moved for this item" : undefined}><input type="checkbox" checked={f.serialized} disabled={moved} onChange={(e) => setF({ ...f, serialized: e.target.checked })} /> Serialized equipment</label>
           <label title={moved ? "Stock has already moved for this item" : undefined}><input type="checkbox" checked={f.trackLot} disabled={moved} onChange={(e) => setF({ ...f, trackLot: e.target.checked })} /> Track lot / batch</label>
@@ -447,7 +470,10 @@ function EditLocation({ location, pops, holders = [], types, holding, saving, on
 type NewRow = { key: number; sku: string; name: string; category: string; unit: string; quantity: string };
 
 /** Restock: every active item with how much is here, type only what arrived; new items in the same request. */
-function RestockModal({ items, locations, onClose, onDone }: { items: InventoryItem[]; locations: Location[]; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+function RestockModal({ items, locations, suppliers = [], onClose, onDone }: { items: InventoryItem[]; locations: Location[]; suppliers?: Supplier[]; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+  const [supplierId, setSupplierId] = useState("");
+  const [purchaseRef, setPurchaseRef] = useState("");
+  const [costs, setCosts] = useState<Record<string, string>>({});
   const [locationId, setLocationId] = useState((locations.find((l) => l.type === "WAREHOUSE") ?? locations[0])?.id ?? "");
   const [qty, setQty] = useState<Record<string, string>>({});
   const [lots, setLots] = useState<Record<string, string>>({});
@@ -463,7 +489,7 @@ function RestockModal({ items, locations, onClose, onDone }: { items: InventoryI
   const shown = bulk.filter((i) => !q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
   const serialized = items.filter((i) => i.serialized);
   const hereOf = (i: InventoryItem) => numberValue(i.balances.find((b) => b.location.id === locationId)?.quantity ?? "0");
-  const lines = Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([itemId, quantity]) => ({ itemId, quantity: quantity.trim(), ...(lots[itemId]?.trim() ? { lotCode: lots[itemId].trim() } : {}) }));
+  const lines = Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([itemId, quantity]) => ({ itemId, quantity: quantity.trim(), ...(lots[itemId]?.trim() ? { lotCode: lots[itemId].trim() } : {}), ...(costs[itemId] ? { unitCostKobo: Math.round(Number(costs[itemId]) * 100) } : {}) }));
   const newItems = rows.filter((r) => r.name.trim() || r.sku.trim() || Number(r.quantity) > 0);
   const lotMissing = lines.some((l) => items.find((i) => i.id === l.itemId)?.trackLot && !l.lotCode);
   const newIncomplete = newItems.some((r) => !r.sku.trim() || r.name.trim().length < 2 || !r.category.trim() || !r.unit.trim() || /^\d/.test(r.unit.trim()) || !(Number(r.quantity) > 0));
@@ -476,7 +502,7 @@ function RestockModal({ items, locations, onClose, onDone }: { items: InventoryI
     setBusy(true); setError("");
     try {
       const r = await fetch("/api/inventory/restock", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locationId, notes: notes.trim() || undefined, lines, newItems: newItems.map((n) => ({ sku: n.sku.trim(), name: n.name.trim(), category: n.category.trim(), unit: n.unit.trim(), quantity: n.quantity.trim() })) }) });
+        body: JSON.stringify({ locationId, notes: notes.trim() || undefined, supplierId: supplierId || null, purchaseRef: purchaseRef.trim() || null, lines, newItems: newItems.map((n) => ({ sku: n.sku.trim(), name: n.name.trim(), category: n.category.trim(), unit: n.unit.trim(), quantity: n.quantity.trim() })) }) });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || "Restock failed.");
       await onDone(`Received ${body.received} item${body.received === 1 ? "" : "s"}${body.created ? ` and added ${body.created} new item${body.created === 1 ? "" : "s"}` : ""} at ${body.location}.`);
@@ -489,16 +515,19 @@ function RestockModal({ items, locations, onClose, onDone }: { items: InventoryI
       <div className="inventory-restock-head">
         <label><span className="field-label">Received at</span><select className="select-input" value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}</select></label>
         <label><span className="field-label">Find an item</span><input className="text-input" value={query} placeholder="Name, SKU or category" onChange={(e) => setQuery(e.target.value)} /></label>
-        <label><span className="field-label">Note (supplier, waybill…)</span><input className="text-input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></label>
+        <label><span className="field-label">Supplier</span><select className="select-input" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label><span className="field-label">Invoice / order no.</span><input className="text-input" value={purchaseRef} maxLength={80} onChange={(e) => setPurchaseRef(e.target.value)} /></label>
+        <label><span className="field-label">Note (waybill…)</span><input className="text-input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></label>
       </div>
       <div className="table-wrap inventory-restock-table"><table className="inventory-table">
-        <thead><tr><th>Item</th><th>Category</th><th>Here now</th><th>Received</th></tr></thead>
+        <thead><tr><th>Item</th><th>Category</th><th>Here now</th><th>Received</th><th>Cost of one (₦)</th></tr></thead>
         <tbody>{shown.map((i) => <tr key={i.id} className={Number(qty[i.id]) > 0 ? "filled" : ""}>
           <td><strong>{i.name}</strong><small className="table-secondary">{i.sku}</small></td>
           <td>{i.category}</td>
           <td>{hereOf(i).toLocaleString("en-GB")} {i.unit}</td>
           <td><div className="inventory-restock-qty"><input className="text-input" inputMode="decimal" placeholder="0" aria-label={`Received ${i.name}`} value={qty[i.id] ?? ""} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value.replace(/[^0-9.]/g, "") })} /><span>{i.unit}</span></div>
             {i.trackLot && Number(qty[i.id]) > 0 && <input className="text-input inventory-restock-lot" placeholder="Lot / batch code" value={lots[i.id] ?? ""} onChange={(e) => setLots({ ...lots, [i.id]: e.target.value })} />}</td>
+          <td>{Number(qty[i.id]) > 0 && <input className="text-input inventory-restock-cost" inputMode="decimal" placeholder={i.unitCostKobo ? String(i.unitCostKobo / 100) : "optional"} aria-label={`Cost of one ${i.name}`} value={costs[i.id] ?? ""} onChange={(e) => setCosts({ ...costs, [i.id]: e.target.value.replace(/[^0-9.]/g, "") })} />}</td>
         </tr>)}
           {!shown.length && <tr><td colSpan={4} className="table-secondary">{bulk.length ? "Nothing matches: add it below as a new item." : "No items yet: add them below."}</td></tr>}
         </tbody>
@@ -529,4 +558,78 @@ function RestockModal({ items, locations, onClose, onDone }: { items: InventoryI
       </div>
     </div>
   </div>;
+}
+
+type AlertView = { enabled: boolean; at: string; toManagers: boolean; groupIds: string[]; recipients: number; groups: Array<{ id: string; title: string | null }>; low: Array<{ id: string; name: string; sku: string; available: number; reorderLevel: number; unit: string; supplier: string | null }> };
+
+/** Low stock now, and the daily Telegram message (T11). */
+function LowStockAlerts({ canManage }: { canManage: boolean }) {
+  const [v, setV] = useState<AlertView | null>(null);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => fetch("/api/inventory/alerts", { credentials: "include" }).then((r) => r.ok ? r.json() : null).then(setV).catch(() => setV(null)), []);
+  useEffect(() => { void load(); }, [load]);
+  if (!v) return null;
+  const save = async (patch: Partial<AlertView>) => {
+    const next = { enabled: v.enabled, at: v.at, toManagers: v.toManagers, groupIds: v.groupIds, ...patch };
+    const r = await fetch("/api/inventory/alerts", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+    const d = await r.json().catch(() => ({}));
+    setMsg(r.ok ? "Saved." : (d as { error?: string }).error ?? "Unable to save."); await load();
+  };
+  return <section className="panel inventory-alerts">
+    <div className="panel-heading"><div className={`mini-icon ${v.low.length ? "orange" : "green"}`}><AlertTriangle size={17} /></div>
+      <div><h2>{v.low.length ? `${v.low.length} item${v.low.length === 1 ? "" : "s"} low on stock` : "Nothing is low on stock"}</h2>
+        <p>{v.enabled ? `A Telegram message lists low items every day at ${v.at} (${v.recipients} chat${v.recipients === 1 ? "" : "s"}).` : "Daily low-stock message: off."} Items are low when what is available is at or under their reorder level.</p></div>
+      <button type="button" className="text-action" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : v.low.length ? "Show" : "Settings"}</button></div>
+    {open && <>
+      {v.low.length > 0 && <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Item</th><th>Available</th><th>Reorder at</th><th>Supplier</th></tr></thead>
+        <tbody>{v.low.map((l) => <tr key={l.id}><td><strong>{l.name}</strong><small className="table-secondary">{l.sku}</small></td><td className="inventory-warning-value">{l.available.toLocaleString()} {l.unit}</td><td>{l.reorderLevel.toLocaleString()} {l.unit}</td><td>{l.supplier ?? "—"}</td></tr>)}</tbody></table></div>}
+      {canManage && <div className="form-row inventory-alerts-form">
+        <label className="inventory-checkbox-row"><input type="checkbox" checked={v.enabled} onChange={(e) => void save({ enabled: e.target.checked })} /> Send the daily low-stock message</label>
+        <div><label className="field-label" htmlFor="low-stock-at">At</label><input id="low-stock-at" className="text-input" type="time" value={v.at} onChange={(e) => void save({ at: e.target.value })} /></div>
+        <label className="inventory-checkbox-row"><input type="checkbox" checked={v.toManagers} onChange={(e) => void save({ toManagers: e.target.checked })} /> To inventory managers who connected Telegram</label>
+        {v.groups.length > 0 && <div><span className="field-label">And Telegram groups</span>{v.groups.map((g) => <label key={g.id} className="inventory-checkbox-row"><input type="checkbox" checked={v.groupIds.includes(g.id)} onChange={(e) => void save({ groupIds: e.target.checked ? [...v.groupIds, g.id] : v.groupIds.filter((x) => x !== g.id) })} /> {g.title ?? "Group"}</label>)}</div>}
+        {msg && <p className="table-secondary">{msg}</p>}
+      </div>}
+    </>}
+  </section>;
+}
+
+/** Who stock is bought from (T11). */
+function SuppliersPanel({ suppliers, onChanged }: { suppliers: Supplier[]; onChanged: () => Promise<unknown> }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<{ id?: string; name: string; contactName: string; phone: string; email: string; notes: string } | null>(null);
+  const [error, setError] = useState("");
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); if (!form) return; setError("");
+    const body = { ...(form.id ? { id: form.id } : {}), name: form.name.trim(), contactName: form.contactName.trim() || null, phone: form.phone.trim() || null, email: form.email.trim() || null, notes: form.notes.trim() || null };
+    const r = await fetch("/api/inventory/suppliers", { method: form.id ? "PATCH" : "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { setError((d as { error?: string }).error ?? "Unable to save."); return; }
+    setForm(null); await onChanged();
+  };
+  const archive = async (s: Supplier) => {
+    await fetch("/api/inventory/suppliers", { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: s.id, isActive: !s.isActive }) });
+    await onChanged();
+  };
+  return <section className="panel inventory-suppliers">
+    <div className="panel-heading"><div className="mini-icon"><Truck size={17} /></div><div><h2>Suppliers ({suppliers.filter((s) => s.isActive).length})</h2><p>Who you buy from: chosen when stock is received, shown on serials with their warranty.</p></div>
+      <button type="button" className="text-action" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Show"}</button></div>
+    {open && <>
+      {suppliers.length > 0 && <div className="table-wrap"><table className="inventory-table"><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>E-mail</th><th /></tr></thead>
+        <tbody>{suppliers.map((s) => <tr key={s.id} className={s.isActive ? "" : "archived"}><td><strong>{s.name}</strong>{s.notes && <small className="table-secondary">{s.notes}</small>}</td><td>{s.contactName ?? "—"}</td><td>{s.phone ?? "—"}</td><td>{s.email ?? "—"}</td>
+          <td><button type="button" className="text-action" onClick={() => setForm({ id: s.id, name: s.name, contactName: s.contactName ?? "", phone: s.phone ?? "", email: s.email ?? "", notes: s.notes ?? "" })}>Edit</button>
+            <button type="button" className="text-action" onClick={() => void archive(s)}>{s.isActive ? "Archive" : "Restore"}</button></td></tr>)}</tbody></table></div>}
+      {!form && <button type="button" className="soft-button" onClick={() => setForm({ name: "", contactName: "", phone: "", email: "", notes: "" })}><Plus size={14} /> Add supplier</button>}
+      {form && <form className="inventory-form" onSubmit={(e) => void save(e)}>
+        <div className="form-row"><div><label className="field-label" htmlFor="sup-name">Name</label><input id="sup-name" className="text-input" required minLength={2} maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="sup-contact">Contact person</label><input id="sup-contact" className="text-input" maxLength={120} value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} /></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="sup-phone">Phone</label><input id="sup-phone" className="text-input" maxLength={40} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+          <div><label className="field-label" htmlFor="sup-email">E-mail</label><input id="sup-email" className="text-input" type="email" maxLength={160} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div></div>
+        <div><label className="field-label" htmlFor="sup-notes">Notes</label><input id="sup-notes" className="text-input" maxLength={2000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+        {error && <div className="form-error">{error}</div>}
+        <div className="inventory-edit-actions"><button className="primary-button" type="submit">Save supplier</button><button className="text-action" type="button" onClick={() => setForm(null)}>Cancel</button></div>
+      </form>}
+    </>}
+  </section>;
 }

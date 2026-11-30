@@ -995,6 +995,24 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 ---
 
+## 20b. Inventory purchasing, low-stock alerts, exports and the management summary
+
+### Steps
+1. **Inventory → Suppliers → Add supplier** for each company you buy from.
+2. On each item (**Edit**): its cost, warranty in months and usual supplier; set a **reorder level**
+   for what you must not run out of (0 = not watched).
+3. When stock arrives (**Restock** or **Record stock → Receipt**), choose the supplier and type the
+   invoice number and the cost of one; serial numbers get their warranty date.
+4. **Low stock → Settings**: turn on the daily Telegram message and its time.
+5. **Export to Excel** on Inventory; **Management summary** in the menu (administrators and
+   Accounts) for a month's figures with **PDF** and **Excel**, and the month's **billing detail**.
+
+### Check it worked
+- A test item under its reorder level shows in Low stock, and the next morning's message lists it.
+- The Excel files open in Excel or Google Sheets with a filter on each sheet.
+
+---
+
 ## 20. Billing: importing existing customers and switching to RADIUS (live network)
 
 **Who:** administrators, with the network engineer for each router.

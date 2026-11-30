@@ -2,6 +2,7 @@ import "dotenv/config";
 import { notifyMentions } from "@/lib/chat/notify-mentions";
 import { flags } from "@/lib/feature-flags";
 import { runAlarmIncidents } from "@/lib/nms/alarm-incidents";
+import { sendDueLowStockAlerts } from "@/lib/inventory-stock";
 import { configuredSenders, channelStatus, deliverNotifications, planNotifications } from "@/lib/nms/notify";
 import { telegramConfig } from "@/lib/nms/telegram";
 import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
@@ -51,6 +52,7 @@ async function main() {
   const senders = configuredSenders();
   const telegram = telegramConfig();
   let incidentsAt = 0;
+  let stockAt = 0;
   while (!stopRequested) {
     try {
       if (telegram) await processTelegramUpdates(telegram).catch((error) => console.error("[nms-notifier] Telegram updates:", error instanceof Error ? error.message : error));
@@ -64,6 +66,13 @@ async function main() {
           incidentsAt = Date.now();
           const r = await runAlarmIncidents().catch((error) => { console.error("[nms-notifier] Incidents from alarms:", error instanceof Error ? error.message : error); return null; });
           if (r && (r.opened || r.joined || r.cleared || r.failed)) console.info(`[nms-notifier] incidents from alarms: opened ${r.opened}, joined ${r.joined}, cleared ${r.cleared}, failed ${r.failed}.`);
+        }
+      }
+      // Low-stock message once a day (docs/p13 T11), when an organization turned it on.
+      if (Date.now() - stockAt >= 60_000) {
+        stockAt = Date.now();
+        for (const r of await sendDueLowStockAlerts().catch((error) => { console.error("[nms-notifier] Low stock:", error instanceof Error ? error.message : error); return []; })) {
+          if (r.low) console.info(`[nms-notifier] low stock: ${r.low} item(s), sent to ${r.sent} chat(s).`);
         }
       }
       if (flags.chat) {

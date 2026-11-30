@@ -200,6 +200,7 @@ enum ConnectionSide {
 }
 
 model Organization {
+  inventorySuppliers       InventorySupplier[]
   fieldJobs                FieldJob[]
   fieldJobPhotos           FieldJobPhoto[]
   nmsNeighbors             NmsNeighbor[]
@@ -915,6 +916,12 @@ model InventoryItem {
   serialized     Boolean                  @default(false)
   trackLot       Boolean                  @default(false)
   reorderLevel   Decimal                  @default(0) @db.Decimal(14, 3)
+  /// Cost of one unit in kobo (the last purchase price; used for stock value), warranty in months
+  /// from purchase, and where it is usually bought (T11).
+  unitCostKobo   Int?
+  warrantyMonths Int?
+  supplierId     String?                  @db.Uuid
+  supplier       InventorySupplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   isActive       Boolean                  @default(true)
   createdAt      DateTime                 @default(now())
   updatedAt      DateTime                 @updatedAt
@@ -926,6 +933,26 @@ model InventoryItem {
 
   @@unique([organizationId, sku])
   @@index([organizationId, isActive, name])
+}
+
+/// Who stock is bought from (T11).
+model InventorySupplier {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  name           String
+  contactName    String?
+  phone          String?
+  email          String?
+  notes          String?                  @db.Text
+  isActive       Boolean                  @default(true)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items          InventoryItem[]
+  serials        InventorySerialBalance[]
+  movements      InventoryMovement[]
+
+  @@unique([organizationId, name])
 }
 
 model InventoryLocation {
@@ -976,6 +1003,12 @@ model InventorySerialBalance {
   serialNumber   String
   lotCode        String?
   locationId     String?            @db.Uuid
+  /// Purchase of this unit (T11): from whom, when, at what cost, and until when it is under warranty.
+  supplierId     String?            @db.Uuid
+  supplier       InventorySupplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  purchasedAt    DateTime?
+  unitCostKobo   Int?
+  warrantyUntil  DateTime?
   updatedAt      DateTime           @updatedAt
   organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   item           InventoryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
@@ -996,6 +1029,11 @@ model InventoryMovement {
   serialNumber   String?
   lotCode        String?
   incidentId     String?               @db.Uuid
+  /// Purchase details of a receipt (T11): supplier, invoice / order number, cost of one unit (kobo).
+  supplierId     String?               @db.Uuid
+  supplier       InventorySupplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  purchaseRef    String?
+  unitCostKobo   Int?
   /// Materials used on a technician's job (T10).
   fieldJobId     BigInt?
   fieldJob       FieldJob?             @relation(fields: [fieldJobId], references: [id], onDelete: SetNull)
