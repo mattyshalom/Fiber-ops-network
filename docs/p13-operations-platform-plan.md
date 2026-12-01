@@ -424,10 +424,16 @@ through request and approval, and wait; sending stays off (`FIBEROPS_DEVICE_SEND
   profiles and templates (stored under `settings.provisioning.vendors`; VSOL where T5 kept it).
 - **Telnet**: Huawei paging ("---- More ----"), confirmations ("(y/n)[n]:", "[yes/no]:", answered
   for approved commands and noted in the output) and optional-parameter questions ("{ <cr>|… }:").
-- **Read-back**: Huawei through its existing ONT reader; ZTE ONU lists are not read yet, so a ZTE
-  change can never be confirmed and would be left FAILED for a person to check.
+- **Read-back**: Huawei through its existing ONT reader; ZTE through the ZTE ONU reader added on
+  2026-12-01 (below), itself unverified.
 - Needed before any of it is used: a Huawei and a ZTE OLT in a lab or partner network, a test of
   every operation on a spare port, then `VERIFIED` set for that make.
+
+### ZTE ONU reader (2026-12-01). Reads only, UNVERIFIED
+ZTE C300 / C320 / C600 OLTs now get the full ONU list like Huawei and VSOL: online / offline and why
+(lost signal, power), serials, names, ONU type, received and transmitted light, customer matching,
+grouped alarms, the OLT dashboard, and read-back for ZTE provisioning. Written from ZTE's MIB, not a
+real OLT: walk one ZTE OLT before relying on it (docs/p7-nms.md §30). No temperature or waiting list.
 
 ### T6. IP address management (2026-11-30). Records and reads only
 - **Prefixes** (`IpPrefix`, IPv4 and IPv6): use (infrastructure, management, loopbacks, transit,

@@ -26,9 +26,10 @@ const NO_VALUE = 2147483647;
 export const isHuaweiOlt = (d: { kind: string; vendor: string | null; sysObjectId: string | null }) =>
   d.kind === "OLT" && (/huawei/i.test(d.vendor ?? "") || (d.sysObjectId ?? "").replace(/^\./, "").startsWith(HUAWEI_ENTERPRISE));
 
-/** "<pon>.<ont>" after the column OID. */
+/** "<pon>.<ont>" after the column OID (ZTE's light table adds a trailing ".1", which is dropped). */
 export function ontIndex(oid: string, column: string) {
   const rest = oid.replace(/^\./, "").slice(column.length + 1).split(".");
+  if (rest.length === 3 && rest[2] === "1") rest.pop();
   if (rest.length !== 2) return null;
   const pon = Number(rest[0]); const ont = Number(rest[1]);
   return Number.isFinite(pon) && Number.isInteger(ont) ? { pon, ont, key: `${pon}.${ont}` } : null;

@@ -334,7 +334,7 @@ location ~ ^/api/(live|nms)/stream$ {
 }
 ```
 
-### Steps: OLTs and ONTs (Huawei, VSOL)
+### Steps: OLTs and ONTs (Huawei, VSOL, ZTE)
 1. Add the OLT with kind **OLT** and SNMP (read-only community). Within a few minutes its page shows an **ONTs** section: online count, lost signal (fibre), power off, weak light, PON ports.
 2. Set the OLT's **Upstream device** (Edit device) to the router it hangs off. When that router is down, the OLT's alarms are grouped under it instead of flooding the NOC.
 3. Match ONTs to customers with **Match customers** in the ONTs section, or let the network assistant (section 6e) suggest them. Suggestions come from names, phone numbers and account numbers (for example `IFB221`) in the ONT's description, or in the ONU name the OLT reports (VSOL: `GPON01ONU11 IFB221-…`), and from ONTs that go down together with a customer's PPPoE login. Or import a list of `serial,account`. **Tip:** write the account number into each ONT's description on the OLT when installing; it then matches by itself.
@@ -351,6 +351,12 @@ location ~ ^/api/(live|nms)/stream$ {
    in an alert rule to get it on Telegram. Nothing here changes the OLT: registering from FiberOps
    comes later. Huawei and ZTE waiting lists are not read yet (not checked on a real OLT); their new
    ONTs are still noticed.
+
+**ZTE OLTs** (C300 / C320 / C600) are read like the others: ONUs online and offline and why, serials,
+names, ONU type and light (no temperature). This is built from ZTE's documentation and **not yet
+checked on a real ZTE OLT**: when you add one, compare a few ONUs with the OLT's own `show gpon onu
+state` and `show pon power onu-rx`; if every ONU shows offline, tell us (the states are numbered
+differently on that firmware).
 
 **OLTs** (button in Network monitoring) shows every OLT at once: ONUs online, lost signal
 (fibre), power off at the customer, weak light, PON ports with how full each is (128 ONUs on GPON),

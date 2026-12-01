@@ -58,7 +58,7 @@ export async function runOperation(op: DeviceOperation, deps: Dependencies = {})
   if (refused) return finishOperation(op.id, { output: out.join("\n"), ran: true, verified: false, verifyNote: `The OLT refused or stopped answering after ${sent} of ${commands.length} commands. Check the OLT before asking again; nothing was retried.` });
 
   const profile = profileFor(d);
-  // ZTE: FiberOps cannot read its ONU list yet, so the change cannot be confirmed (it stays FAILED for a person to check).
+  // An OLT whose ONU list FiberOps cannot read: the change cannot be confirmed (it stays FAILED for a person to check).
   const check = profile ? await readBack(op, d as typeof d & { snmpCredentials: string }, profile, deps) : { ok: false, note: "The commands were accepted, but FiberOps cannot read this OLT's ONU list to confirm the change. Check it on the OLT." };
   const status = await finishOperation(op.id, { output: out.join("\n"), ran: true, verified: check.ok, verifyNote: check.note });
   if (status === "DONE") await afterDone(op);

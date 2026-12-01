@@ -3,7 +3,8 @@ import snmp from "net-snmp";
 import { GET as listOnts } from "@/app/api/nms/devices/[id]/onts/route";
 import { PATCH as linkOnt } from "@/app/api/nms/onts/[id]/route";
 import { HUAWEI_ONT } from "@/lib/nms/olt-huawei";
-import { readConfig, readLight, readStatus, VSOL_PROFILE } from "@/lib/nms/onts";
+import { readConfig, readLight, readStatus, VSOL_PROFILE, ZTE_PROFILE } from "@/lib/nms/onts";
+import { ZTE_ONT } from "@/lib/nms/olt-zte";
 import { VSOL_ONT } from "@/lib/nms/olt-vsol";
 import type { Session } from "@/lib/nms/snmp-walk";
 import { prisma } from "@/lib/prisma";
@@ -138,3 +139,35 @@ describe("reading ONUs from a VSOL OLT", () => {
   });
 });
 
+
+describe("reading ONUs from a ZTE OLT (from ZTE's MIB, unverified)", () => {
+  it("phase state as status and reason, binary and text serials, light with its trailing .1, read port by port", async () => {
+    const zte = await prisma.nmsDevice.create({ data: { organizationId: a.id, name: `C320-${a.tag}`, kind: "OLT", vendor: "ZTE", managementIp: `10.251.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, state: "UP" } });
+    const P = 268501248;
+    await prisma.nmsInterface.create({ data: { organizationId: a.id, deviceId: zte.id, ifIndex: P, name: "gpon-olt_1/2/1", adminStatus: "up", operStatus: "up" } });
+    const S = snmp.ObjectType.OctetString; const I = snmp.ObjectType.Integer;
+    const zsn = (hex: string) => Buffer.concat([Buffer.from("ZTEG"), Buffer.from(hex, "hex")]);
+    const rows: Row[] = [
+      { oid: `${ZTE_ONT.phaseState}.${P}.1`, type: I, value: 4 }, { oid: `${ZTE_ONT.phaseState}.${P}.2`, type: I, value: 5 }, { oid: `${ZTE_ONT.phaseState}.${P}.3`, type: I, value: 2 },
+      { oid: `${ZTE_ONT.serial}.${P}.1`, type: S, value: zsn("c0a1b2c3") }, { oid: `${ZTE_ONT.serial}.${P}.2`, type: S, value: Buffer.from("1,ZTEGc0a1b2c4") }, { oid: `${ZTE_ONT.serial}.${P}.3`, type: S, value: zsn("c0a1b2c5") },
+      { oid: `${ZTE_ONT.name}.${P}.1`, type: S, value: Buffer.from(`ada-${a.tag}`) }, { oid: `${ZTE_ONT.name}.${P}.2`, type: S, value: Buffer.from("") }, { oid: `${ZTE_ONT.name}.${P}.3`, type: S, value: Buffer.from("spare") },
+      { oid: `${ZTE_ONT.type}.${P}.1`, type: S, value: Buffer.from("ZTE-F660") },
+      { oid: `${ZTE_ONT.rxPower}.${P}.1.1`, type: I, value: 5000 }, { oid: `${ZTE_ONT.rxPower}.${P}.2.1`, type: I, value: 65535 },
+      { oid: `${ZTE_ONT.txPower}.${P}.1.1`, type: I, value: 16250 },
+    ];
+    const cmp = (x: string, y: string) => { const p = x.split(".").map(Number), q = y.split(".").map(Number); for (let j = 0; j < Math.min(p.length, q.length); j++) if (p[j] !== q[j]) return p[j] - q[j]; return p.length - q.length; };
+    table = rows.sort((x, y) => cmp(x.oid, y.oid));
+    const d = { id: zte.id, organizationId: a.id, name: "C320", managementIp: "x", snmpPort: 161, snmpCredentials: "x" };
+    expect(await readStatus(d, fake, ZTE_PROFILE)).toMatchObject({ rows: 3, complete: true });
+    expect(await readConfig(d, fake, ZTE_PROFILE)).toMatchObject({ rows: 3, complete: true });
+    expect(await readLight(d, fake, ZTE_PROFILE)).toMatchObject({ rows: 2, complete: true });
+    const onus = await prisma.nmsOnt.findMany({ where: { deviceId: zte.id }, orderBy: { ontId: "asc" } });
+    expect(onus.map((o) => [o.ponIfIndex, o.ontId, o.serial, o.status, o.lastDownCause, o.description, o.model, o.rxDbm, o.txDbm, o.temperatureC])).toEqual([
+      [P, 1, "ZTEGC0A1B2C3", "ONLINE", null, `ada-${a.tag}`, "ZTE-F660", -20, 2.5, null],
+      [P, 2, "ZTEGC0A1B2C4", "OFFLINE", "DYING_GASP", null, null, null, null, null],
+      [P, 3, "ZTEGC0A1B2C5", "OFFLINE", "LOS", "spare", null, null, null, null],
+    ]);
+    // Ada is matched by her PPPoE user name in the ONU's name, as on the other makes.
+    expect(onus[0].customerId).toBe(ids.ada);
+  });
+});

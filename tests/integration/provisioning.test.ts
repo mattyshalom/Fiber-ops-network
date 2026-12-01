@@ -181,7 +181,7 @@ describe("Huawei and ZTE OLTs (T12, unverified, preview only)", () => {
     expect((await readJson<{ commands: string[] }>(await post({ action: "preview", deviceId: huawei, kind: "ONU_REBOOT", ontId: ont.id }))).body.commands).toEqual(["config", "interface gpon 0/1", "ont reset 0 0", "quit", "quit"]);
   });
 
-  it("previews ZTE registration; ZTE ONUs are not read yet, so other changes have no ONU to work on", async () => {
+  it("previews ZTE registration; an ONU FiberOps has not read cannot be changed", async () => {
     const r = await readJson<{ commands: string[] }>(await post({ action: "preview", deviceId: zte, kind: "ONU_AUTHORIZE", ponIfIndex: 268501248, serial: "ZTEGC1234567", profile: "ZTE-F660", name: "TEST-2" }));
     expect(r.body.commands.slice(0, 3)).toEqual(["configure terminal", "interface gpon-olt_1/2/3", "onu 1 type ZTE-F660 sn ZTEGC1234567"]);
     expect((await post({ action: "preview", deviceId: zte, kind: "ONU_REBOOT", ontId: discoveryId }))!.status).toBe(404);

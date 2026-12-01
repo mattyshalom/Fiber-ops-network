@@ -876,3 +876,30 @@ suggestions by name, long name, phone; engineers refused; batch link audited onc
 automatic matcher; foreign customer refused; import preview with every outcome then apply across serial
 forms and PPPoE names; timing suggestion outranks a description match).
 
+## 30. OLTs and ONTs, part 4: ZTE (2026-12-01). UNVERIFIED
+
+Written from ZTE's published MIB (ZXGPON-SERVICE-MIB) for the ZXA10 **C300 / C320 / C600**, **not
+from a walk of a real ZTE OLT** (none was available; IFB runs VSOL). Same reader, schedule, matching,
+alarms and screens as the other makes, through a third profile (`ZTE_PROFILE`, `lib/nms/olt-zte.ts`).
+
+- **Recognised** by vendor "ZTE" or a sysObjectID under `1.3.6.1.4.1.3902`.
+- **ONU tables**, index `<PON ifIndex>.<ONU id>` (the gpon-olt port's own IF-MIB ifIndex, e.g.
+  268501248 for gpon-olt_1/2/1, so no PON mapping is needed, as on Huawei):
+  - `…1012.3.28.1.1`: 1 ONU type (read as the model, e.g. "ZTE-F660"), 2 **name** (read as the
+    description: it is what FiberOps' rename sets, so a rename can be read back), 5 serial (8 bytes,
+    or text "1,ZTEGC0A1B2C3" on some firmware; both read as ZTEGC0A1B2C3).
+  - `…1012.3.28.2.1.4` **phase state**: 1 logging, 2 LOS, 3 syncMib, **4 working (online)**,
+    5 dyingGasp, 6 authFailed, 7 offline. Everything but working is offline; the same value is the
+    reason (LOS = fibre, dyingGasp = power). No separate down-cause column.
+  - `…1012.3.50.12.1.1` light, index with a trailing `.1`: 10 ONU receive, 14 ONU transmit; signed
+    16-bit, dBm = value × 0.002 − 30, 65535 = no reading. Read one PON port at a time.
+  - No ONU temperature; the waiting (unregistered) list is not read.
+- **Provisioning read-back** (T5 / T12) now works for ZTE through this profile, so a ZTE change can be
+  confirmed, once both the templates and this reader are checked.
+- **Before relying on it**: walk one ZTE OLT (`npm run snmp-walk -- "<OLT name>" 1.3.6.1.4.1.3902.1012.3`)
+  and compare: that working is 4 (if every ONU shows offline, the states are numbered from 0), the
+  serial form, and a light value against `show pon power onu-rx` on the CLI.
+
+**Tested:** unit (`olt-zte.test.ts`: phase state and reason, both serial forms, light formula and
+wrap below −30 dBm, the trailing `.1`, ZTE recognition) and integration (`nms-onts.test.ts`: a fake C320
+— online / dying gasp / LOS, serials, names, model, light, matching by PPPoE name in the ONU name).

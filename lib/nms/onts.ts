@@ -2,6 +2,7 @@ import { decryptCredentials } from "@/lib/nms/credentials";
 import { syncOntAlarms } from "@/lib/nms/ont-alarms";
 import { downCause, HUAWEI_ONT, isHuaweiOlt, lightDbm, normalizeSerial, ontIndex, ontSerial, runStatus, temperatureC } from "@/lib/nms/olt-huawei";
 import { isVsolOlt, VSOL_ONT, VSOL_ONT_MODEL, vsolDownCause, vsolName, vsolNumber, vsolPonIfIndex, vsolSerial, vsolStatus } from "@/lib/nms/olt-vsol";
+import { isZteOlt, ZTE_ONT, zteDownCause, zteLight, zteSerial, zteStatus, zteText } from "@/lib/nms/olt-zte";
 import { lifecycleChanges, modelText, noteNewOnts, readAutofind, saveAutofind, syncDiscoveryAlarm, vendorFromSerial, type Placed } from "@/lib/nms/onu-discovery";
 import { openSession } from "@/lib/nms/snmp";
 import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
@@ -19,7 +20,7 @@ import { onuNameDescriptions } from "@/lib/nms/ont-match-data";
  *   light (received/transmitted, temperature)   every NMS_ONT_LIGHT_MINUTES (30)
  *   serials and descriptions (+ customer match) every NMS_ONT_CONFIG_HOURS (6), and on the first run
  * Each task is claimed in NmsWorkerState first, so two pollers never read the same OLT at once.
- * What the vendor tables mean is in a profile per make (Huawei, VSOL).
+ * What the vendor tables mean is in a profile per make (Huawei, VSOL, ZTE).
  */
 
 const STATUS_MS = Math.max(1, Number(process.env.NMS_ONT_STATUS_MINUTES) || 5) * 60_000;
@@ -54,7 +55,7 @@ export type OntTaskResult = { device: string; task: "status" | "light" | "config
 /** What one OLT make's ONT tables mean. Rows are indexed <PON>.<ONT>. */
 export type OltProfile = {
   vendor: string;
-  columns: { status: string; cause: string; serial: string; description: string | null; rx: string; tx: string; temp: string; model?: string | null };
+  columns: { status: string; cause: string; serial: string; description: string | null; rx: string; tx: string; temp: string | null; model?: string | null };
   status: (v: unknown) => "ONLINE" | "OFFLINE" | "UNKNOWN";
   cause: (v: unknown) => { cause: string | null; code: number | null };
   serial: (v: unknown) => string | null;
@@ -92,8 +93,23 @@ export const VSOL_PROFILE: OltProfile = {
   lightPerPort: false, ponIsIfIndex: false, autofind: true,
 };
 
+/**
+ * ZTE C300 / C320 / C600 (2026-12-01, UNVERIFIED: from ZTE's MIB, not yet a real walk; olt-zte.ts).
+ * The phase state is both the status and, when offline, the reason; the ONU's name is what
+ * FiberOps' rename sets, so it is read as the description. No temperature.
+ */
+export const ZTE_PROFILE: OltProfile = {
+  vendor: "ZTE",
+  columns: { status: ZTE_ONT.phaseState, cause: ZTE_ONT.phaseState, serial: ZTE_ONT.serial, description: ZTE_ONT.name, rx: ZTE_ONT.rxPower, tx: ZTE_ONT.txPower, temp: null, model: ZTE_ONT.type },
+  status: zteStatus,
+  cause: (v) => ({ cause: zteDownCause(v), code: typeof v === "number" ? v : null }),
+  serial: zteSerial, description: zteText,
+  rx: (v) => zteLight(v, "rx"), tx: (v) => zteLight(v, "tx"), temp: () => null,
+  lightPerPort: true, ponIsIfIndex: true, autofind: false,
+};
+
 export function profileFor(d: { kind: string; vendor: string | null; sysObjectId: string | null }) {
-  return isHuaweiOlt(d) ? HUAWEI_PROFILE : isVsolOlt(d) ? VSOL_PROFILE : null;
+  return isHuaweiOlt(d) ? HUAWEI_PROFILE : isVsolOlt(d) ? VSOL_PROFILE : isZteOlt(d) ? ZTE_PROFILE : null;
 }
 
 /** Claim a task if it is due: true when this process should run it now. */
@@ -180,7 +196,7 @@ export async function readStatus(d: Device, s: Session, p: OltProfile = HUAWEI_P
 export async function readLight(d: Device, s: Session, p: OltProfile = HUAWEI_PROFILE) {
   const ponOf = await ponMapper(d, p);
   const light = new Map<string, { pon: number; ont: number; rx: number | null; tx: number | null; temp: number | null }>();
-  const fields = [[p.columns.rx, "rx"], [p.columns.tx, "tx"], [p.columns.temp, "temp"]] as const;
+  const fields = ([[p.columns.rx, "rx"], [p.columns.tx, "tx"], [p.columns.temp, "temp"]] as const).filter((f): f is [string, "rx" | "tx" | "temp"] => f[0] !== null);
   const take = (column: string, field: "rx" | "tx" | "temp") => (vb: { oid: string; value: unknown }) => {
     const i = ontIndex(vb.oid, column); if (!i) return;
     const pon = ponOf(i.pon); const key = `${pon}.${i.ont}`;
@@ -312,7 +328,7 @@ export async function readDiscovery(d: Device, s: Session, p: OltProfile) {
 
 /**
  * One pass over the OLTs: runs whatever is due on each (OLTs that are up, have
- * SNMP and a known make: Huawei, VSOL). Returns what was done, for the poller's log.
+ * SNMP and a known make: Huawei, VSOL, ZTE). Returns what was done, for the poller's log.
  */
 export async function runOntCycle(now = new Date()) {
   const olts = (await prisma.nmsDevice.findMany({ where: { kind: "OLT", state: "UP", snmpCredentials: { not: null }, organization: moduleWhere("monitoring") }, select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true, kind: true, vendor: true, sysObjectId: true } }))
