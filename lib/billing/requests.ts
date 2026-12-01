@@ -240,7 +240,7 @@ export type ActResult = { password?: string; username?: string; link?: string; a
 export async function act(actor: Actor, id: bigint, input: RequestAction): Promise<ActResult> {
   const result = await actOn(actor, id, input);
   // Survey and installation jobs follow the request's surveyor, installer and stage (T10).
-  await syncRequestJobs(actor.organizationId, id).catch((e) => console.error("[jobs] Could not update the request's jobs:", e instanceof Error ? e.message : e));
+  await syncRequestJobs(actor.organizationId, id, undefined, actor.id).catch((e) => console.error("[jobs] Could not update the request's jobs:", e instanceof Error ? e.message : e));
   return result;
 }
 

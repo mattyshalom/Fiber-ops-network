@@ -4,6 +4,7 @@ import { flags } from "@/lib/feature-flags";
 import { runAlarmIncidents } from "@/lib/nms/alarm-incidents";
 import { sendDueLowStockAlerts } from "@/lib/inventory-stock";
 import { forgetOldSyncs } from "@/lib/jobs/offline";
+import { sendJobNotices } from "@/lib/jobs/notices";
 import { configuredSenders, channelStatus, deliverNotifications, planNotifications } from "@/lib/nms/notify";
 import { telegramConfig } from "@/lib/nms/telegram";
 import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
@@ -82,6 +83,9 @@ async function main() {
         syncTidyAt = Date.now();
         await forgetOldSyncs().catch((error) => console.error("[nms-notifier] Job sync tidy-up:", error instanceof Error ? error.message : error));
       }
+      // Technicians told about their jobs: new, taken off them, cancelled, new time (lib/jobs/notices.ts).
+      const jobs = await sendJobNotices(senders).catch((error) => { console.error("[nms-notifier] Job notices:", error instanceof Error ? error.message : error); return null; });
+      if (jobs && (jobs.sent || jobs.failed)) console.info(`[nms-notifier] job notices: sent ${jobs.sent}, skipped ${jobs.skipped}, failed ${jobs.failed}.`);
       if (flags.chat) {
         const mentions = await notifyMentions(senders);
         if (mentions.sent || mentions.failed) console.info(`[nms-notifier] chat mentions: sent ${mentions.sent}, held ${mentions.skipped}, failed ${mentions.failed}.`);

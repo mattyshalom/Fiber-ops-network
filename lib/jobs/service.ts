@@ -1,5 +1,6 @@
 import { Prisma, type FieldJobKind, type FieldJobStatus } from "@prisma/client";
 import { z } from "zod";
+import { queueJobNotices } from "@/lib/jobs/notices";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -96,6 +97,8 @@ export async function createJob(actor: Actor, input: z.infer<typeof createJobSch
   }
   return prisma.$transaction(async (tx) => {
     const job = await tx.fieldJob.create({ data });
+    // The technician hears of it on Telegram / e-mail (lib/jobs/notices.ts).
+    await queueJobNotices(tx, actor.organizationId, job.id, null, job, actor.id);
     await tx.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: "FIELD_JOB_CREATED", entityType: "FieldJob", entityId: job.id.toString(), details: { label: `Job #${job.id}: ${job.title}` } } });
     return job;
   });
@@ -120,10 +123,11 @@ export async function updateJob(actor: Actor, id: bigint, input: { assignedToId?
   if (input.scheduledAt !== undefined) data.scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
   if (input.details !== undefined) data.details = input.details;
   if (input.cancel) { data.status = "CANCELLED"; data.outcome = input.reason ? `Cancelled: ${input.reason}` : "Cancelled"; }
-  await prisma.$transaction([
-    prisma.fieldJob.update({ where: { id }, data }),
-    prisma.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: input.cancel ? "FIELD_JOB_CANCELLED" : "FIELD_JOB_UPDATED", entityType: "FieldJob", entityId: id.toString(), details: { label: `Job #${id}: ${input.cancel ? "cancelled" : "changed"}${input.reason ? ` (${input.reason})` : ""}` } } }),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    const after = await tx.fieldJob.update({ where: { id }, data });
+    await queueJobNotices(tx, actor.organizationId, id, job, after, actor.id);
+    await tx.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: input.cancel ? "FIELD_JOB_CANCELLED" : "FIELD_JOB_UPDATED", entityType: "FieldJob", entityId: id.toString(), details: { label: `Job #${id}: ${input.cancel ? "cancelled" : "changed"}${input.reason ? ` (${input.reason})` : ""}` } } });
+  });
 }
 
 /** The technician moves the job along: on the way, on site (or back). `at`: when it happened (sent later from a phone that was offline). */
@@ -144,8 +148,8 @@ async function incidentNote(actor: Actor, incidentId: string, text: string, db: 
   await db.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: "INCIDENT_FIELD_UPDATE", entityType: "Incident", entityId: incidentId, details: { label: text } } });
 }
 
-/** Survey and installation jobs follow their connection request (called after every request action). */
-export async function syncRequestJobs(organizationId: string, requestId: bigint, db: Prisma.TransactionClient | typeof prisma = prisma) {
+/** Survey and installation jobs follow their connection request (called after every request action). `actorId`: who acted (not told of their own change). */
+export async function syncRequestJobs(organizationId: string, requestId: bigint, db: Prisma.TransactionClient | typeof prisma = prisma, actorId: string | null = null) {
   const r = await db.serviceRequest.findFirst({ where: { id: requestId, organizationId }, select: { id: true, name: true, phone: true, address: true, latitude: true, longitude: true, stage: true, customerId: true,
     surveyorId: true, surveyAt: true, surveyResult: true, installerId: true, installAt: true, installedAt: true, plan: { select: { name: true } } } });
   if (!r) return;
@@ -166,9 +170,11 @@ export async function syncRequestJobs(organizationId: string, requestId: bigint,
     };
     if (existing) {
       if (existing.status === "DONE" || existing.status === "CANCELLED") continue; // recorded visits stay as they were
-      await db.fieldJob.update({ where: { id: existing.id }, data });
+      const after = await db.fieldJob.update({ where: { id: existing.id }, data });
+      await queueJobNotices(db, organizationId, existing.id, existing, after, actorId);
     } else {
-      await db.fieldJob.create({ data: { organizationId, kind, serviceRequestId: r.id, ...data } });
+      const created = await db.fieldJob.create({ data: { organizationId, kind, serviceRequestId: r.id, ...data } });
+      await queueJobNotices(db, organizationId, created.id, null, created, actorId);
     }
   }
 }

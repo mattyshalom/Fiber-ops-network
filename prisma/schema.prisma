@@ -294,6 +294,7 @@ model Organization {
 
 model User {
   fieldJobsAssigned         FieldJob[]                   @relation("FieldJobAssignee")
+  fieldJobNotices           FieldJobNotice[]
   fieldJobsCreated          FieldJob[]                   @relation("FieldJobCreator")
   inventoryLocationsHeld    InventoryLocation[]          @relation("InventoryLocationHolder")
   serviceRequestsOwned      ServiceRequest[]             @relation("ServiceRequestOwner")
@@ -2914,11 +2915,34 @@ model FieldJob {
   photos           FieldJobPhoto[]
   materials        InventoryMovement[]
   syncs            FieldJobSync[]
+  notices          FieldJobNotice[]
 
   @@unique([serviceRequestId, kind])
   @@index([organizationId, status, scheduledAt])
   @@index([organizationId, assignedToId, status])
   @@index([incidentId])
+}
+
+/// A message to a technician about their jobs (2026-12-01): assigned to them, taken off them, cancelled,
+/// or its time changed. Queued when it happens, sent by the notifier after a minute (Telegram if they
+/// linked it, else e-mail), so a change undone at once is never sent; quiet hours hold it.
+model FieldJobNotice {
+  id             BigInt    @id @default(autoincrement())
+  organizationId String    @db.Uuid
+  jobId          BigInt
+  userId         String    @db.Uuid
+  /// ASSIGNED / UNASSIGNED / CANCELLED / RESCHEDULED
+  kind           String
+  createdAt      DateTime  @default(now())
+  /// When it was dealt with, and how: SENT / SKIPPED (undone, or nowhere to send) / FAILED
+  notifiedAt     DateTime?
+  status         String?
+  channel        String?
+  job            FieldJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([notifiedAt, createdAt])
+  @@index([jobId])
 }
 
 /// An action a technician's phone queued while offline and sent later (on the way, on site, a photo,

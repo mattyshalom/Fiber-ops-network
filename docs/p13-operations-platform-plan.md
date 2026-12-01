@@ -376,7 +376,7 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `POST /api/jobs/:id/photos`, `GET/DELETE /api/jobs/photos/:id`, `GET /api/jobs/:id/signature`,
   `GET /api/jobs/options`. Migration `20261201180000_t10_field_jobs`.
   Tests: `tests/integration/field-jobs.test.ts`.
-- Not done: push notifications for new jobs, a map of all jobs, time sheets. (Working offline: below.)
+- Not done: a map of all jobs, time sheets. (Working offline, and Telegram job notices: below.)
 
 ### E-mailing invoices and receipts (2026-12-01). Customer-facing: off until an administrator switches it on
 - **What**: the invoice or receipt PDF (T9) e-mailed to the customer, from the server's SMTP address
@@ -398,6 +398,21 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   once per document; PDF, subject, reply-to; no address; retries then FAILED; no SMTP; off/on; staff
   sends to own or typed address, audit, wallet; route permissions and other organizations).
 - Not done: a per-customer "no e-mails" choice, HTML e-mails, e-mailing statements.
+
+### Telegram notices for jobs (2026-12-01). Staff messages only
+- `lib/jobs/notices.ts`: when a job's assignment, status or time changes (createJob, updateJob,
+  syncRequestJobs for survey / installation jobs), `noticesFor(before, after, actor)` queues
+  `FieldJobNotice` rows (migration `20261201230000_field_job_notices`): ASSIGNED to the new
+  technician, UNASSIGNED to the old, CANCELLED, RESCHEDULED. The person who made the change is not told.
+- The notifier sends them after a minute (`sendJobNotices`): each is checked against the job as it
+  is then (an undone change is SKIPPED; a job given and taken back before they heard of it is
+  silent), several for one person become one message with one line per job, the strongest news per
+  job. Telegram private chat if linked (My alerts), else e-mail; quiet hours hold them (dropped after a day).
+- Messages link to `/field?job=<id>`, which opens the job (also on the phone, offline lists).
+- Tests: `lib/jobs/notices.test.ts`, `tests/integration/field-job-notices.test.ts` (new job by
+  Telegram with link, delay, once; reassign tells both, e-mail fallback; reschedule then cancel
+  sends only the cancellation; own change silent; undone within the minute; quiet hours; request
+  survey jobs).
 
 ### Offline job lists (2026-12-01). No device change
 Technicians keep working with no signal:

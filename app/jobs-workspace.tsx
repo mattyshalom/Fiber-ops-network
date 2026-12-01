@@ -130,6 +130,11 @@ export function JobsWorkspace() {
     }
   }, [scope, state]);
   useEffect(() => { void load(); const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, [load]);
+  // A link from a Telegram / e-mail job message: /field?job=123 opens that job.
+  useEffect(() => {
+    const job = new URLSearchParams(window.location.search).get("job");
+    if (job && /^\d{1,18}$/.test(job)) setOpenId(job);
+  }, []);
   const field = useField(data?.me.id ?? null);
   // Something just got sent: read the list again.
   const sentAt = useRef(0);

@@ -1046,8 +1046,17 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
    - Opening `/field` with no signal at all works after it has been opened once with signal on the
      server version (not on a development copy); the full app still needs signal.
 
+6. **Technicians are told about their jobs** on Telegram: a new job (with when, where and a link
+   that opens it), a job taken off them, cancelled, or given a new time. Each technician connects
+   Telegram once: **Network monitoring → Alerts → My alerts → Connect Telegram** (without it the
+   message goes by e-mail). Messages go out a minute after the change, so a mistake put right at
+   once is never sent; several changes become one message; their quiet hours hold messages until
+   morning. Nobody is told about a change they made themselves.
+
 ### Check it worked
 - A test job moves through on the way → on site → done; its photos and signature show on the job.
+- Assign a test job to a technician who connected Telegram: within about a minute they get
+  "New job #…" with a link that opens it.
 - Inventory shows the materials leaving the van, linked to the job.
 - On a phone: open `/field` with signal, open a job, then switch on flight mode. The job still
   opens; press **On site** and add a photo (both show "not sent yet"). Switch flight mode off: within
