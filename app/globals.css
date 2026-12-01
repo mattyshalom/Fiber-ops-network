@@ -3716,3 +3716,12 @@ body { background:
 .jobs-times-head h2 { margin: 0; font-size: 16px; }
 .jobs-times-head span { color: var(--text-soft); font-size: 13px; }
 .jobs-times-check ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+
+/* Database backups in the platform console (app/platform-backups.tsx) */
+.platform-backups .backup-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.platform-backups .bill-tile strong { font-size: 15px; }
+.backup-problems { display: grid; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; }
+.backup-problems li { display: flex; align-items: flex-start; gap: 6px; color: var(--status-danger-text); font-size: 11px; }
+.backup-problems li svg, .backup-fine svg { flex: none; margin-top: 2px; }
+.backup-fine { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--status-success-text); font-size: 11px; }
+@media (max-width: 720px) { .platform-backups .backup-tiles { grid-template-columns: 1fr; } }

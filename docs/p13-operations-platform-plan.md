@@ -421,6 +421,29 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
   GitHub account security, penetration test before billing goes live, NDPA registration duties.
 
+### Database backups (2026-12-01). No device change; reads the database only
+- `scripts/db-backup.sh` (the `backup` service, postgis image so `pg_dump` matches the server):
+  nightly dump at `BACKUP_AT`; retention newest per day / ISO week / month for 7 / 4 / 6
+  (`plan` prints what would be deleted; one `date` call for the whole list); second location
+  `BACKUP_COPY_DIR` → `/offsite`, copy checked against the checksum, optional gpg AES-256
+  encryption (`BACKUP_COPY_PASSPHRASE`), same retention there; weekly restore test
+  (`BACKUP_RESTORE_TEST_DAY`, default Sunday) into a scratch database: same migration count as
+  live, main tables present and not empty where live has rows.
+- Each backup and restore test is written to `BackupRun` with psql variables (never fails the
+  backup); `BackupAlert` records "no good backup" alerts.
+- `lib/backups.ts`: `backupHealth` (ok / late after 26 h / failed / never; restore test due after
+  8 days; copy ok / failed / off; problems in plain words), `backupStatus`, `sendBackupAlerts` (run
+  by the notifier every minute: failures from the last 2 days once each, late at most daily,
+  nothing for a server that never recorded a backup; quiet hours hold it; platform administrators
+  of the platform organization, Telegram else e-mail).
+- `GET /api/platform/backups` (platform operator); **Platform console → Database backups**
+  (`app/platform-backups.tsx`).
+- On the current PC: `docker-compose.override.yml` (git-ignored) puts the nightly backups in
+  a folder beside the hand-made ones; second location not yet chosen.
+- Tests: `lib/backups.test.ts` (health, wording, retention through the real script where a shell
+  with GNU date exists), `tests/integration/backups.test.ts` (console, permissions, alerts once,
+  quiet hours, late repeat, failed copy).
+
 ### Technician time sheets (2026-12-01). Reads only
 - `lib/jobs/timesheets.ts`: from finished jobs' startedAt / arrivedAt / doneAt (offline-sent actions
   carry the real time): travel = On my way → On site, on site = On site → finished; per technician

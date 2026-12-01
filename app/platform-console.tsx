@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PlatformBackups } from "@/app/platform-backups";
 import { Building2, KeyRound, LoaderCircle, Pause, Play, Plus, X } from "lucide-react";
 
 /**
@@ -59,6 +60,7 @@ export function PlatformConsole() {
     </table></div>
     {editing && v.organizations.find((o) => o.id === editing) && <EditOrganization key={editing} org={v.organizations.find((o) => o.id === editing)!} modules={v.modules} isMine={editing === v.me}
       onDone={async () => { setEditing(null); await load(); }} />}
+    <PlatformBackups />
     <section className="panel ops-panel">
       <div className="bill-form-head"><div><span className="eyebrow">HISTORY</span><h2>Recent platform changes</h2></div></div>
       {!v.history.length ? <div className="ops-empty">No changes yet.</div>

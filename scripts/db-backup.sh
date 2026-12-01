@@ -2,75 +2,175 @@
 # ThinkNet FiberOps database backups. Runs inside the "backup" service
 # (postgis image, so pg_dump matches the server version).
 #
-#   (no argument) / loop   back up every day at BACKUP_AT (HH:MM, in TZ)
+#   (no argument) / loop   back up every day at BACKUP_AT (HH:MM, in TZ); on
+#                          BACKUP_RESTORE_TEST_DAY also restore-test that backup
 #   once                   back up now and exit
 #   verify [file]          restore a backup (default: newest) into a scratch
-#                          database, print row counts, drop the scratch database
+#                          database, check it, drop the scratch database
+#   plan                   (testing) read backup names on stdin, print the ones
+#                          the retention rules would delete
 #
 # Connection comes from PGHOST / PGUSER / PGPASSWORD / PGDATABASE.
 # Backups are written to /backups as fiberops-<UTC time>.dump (pg_dump custom
-# format) with a .sha256 file; only the newest BACKUP_KEEP are kept.
-# After each successful backup, BACKUP_COPY_COMMAND (if set) is run with the
-# new file's path as $1, e.g.  cp "$1" /offsite/
+# format) with a .sha256 file. Kept: the newest of each of the last
+# BACKUP_KEEP_DAILY days, BACKUP_KEEP_WEEKLY weeks and BACKUP_KEEP_MONTHLY months.
+#
+# Second location: when BACKUP_COPY_TO is set (a directory inside this container,
+# mounted from another disk or a cloud-synced folder), each backup is copied
+# there and the copy is checked against the checksum; with BACKUP_COPY_PASSPHRASE
+# the copy is encrypted (gpg, AES-256) as .dump.gpg. The same retention applies
+# there. BACKUP_COPY_COMMAND (if set) is still run with the new file as $1.
+#
+# Every backup and restore test is recorded in the database ("BackupRun"), so the
+# platform console shows the last good backup and the notifier can raise an alert.
 set -eu
 umask 077
 
 DIR=/backups
-KEEP=${BACKUP_KEEP:-14}
 AT=${BACKUP_AT:-01:30}
+KEEP_DAILY=${BACKUP_KEEP_DAILY:-7}
+KEEP_WEEKLY=${BACKUP_KEEP_WEEKLY:-4}
+KEEP_MONTHLY=${BACKUP_KEEP_MONTHLY:-6}
+# ISO day of week (1 = Monday ... 7 = Sunday) for the weekly restore test; "off" for none.
+TEST_DAY=${BACKUP_RESTORE_TEST_DAY:-7}
+COPY_TO=${BACKUP_COPY_TO:-}
 
 log() { echo "[backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
+now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# record KIND OK STARTED FILE BYTES SHA256 COPY_OK DETAIL COUNTS_JSON
+# Writes one "BackupRun" row. Never fails the backup itself (older schema, database down).
+record() {
+  psql -X -q -v ON_ERROR_STOP=1 \
+    -v kind="$1" -v ok="$2" -v started="$3" -v file="$4" -v bytes="$5" -v sha="$6" \
+    -v copy_ok="$7" -v detail="$8" -v counts="$9" >/dev/null 2>&1 <<'SQL' || log "Could not record this run in the database (the backup itself is unaffected)."
+INSERT INTO "BackupRun" ("kind", "ok", "startedAt", "finishedAt", "file", "bytes", "sha256", "copyOk", "detail", "counts")
+VALUES (:'kind', :'ok'::boolean, :'started'::timestamptz, now(), NULLIF(:'file', ''), NULLIF(:'bytes', '')::bigint,
+        NULLIF(:'sha', ''), NULLIF(:'copy_ok', '')::boolean, NULLIF(:'detail', ''), NULLIF(:'counts', '')::jsonb);
+SQL
+}
+
+# Retention: read fiberops-<stamp>.dump[.gpg] names (any order) on stdin, print
+# those to delete. Newest per day for KEEP_DAILY days, per ISO week for
+# KEEP_WEEKLY weeks, per month for KEEP_MONTHLY months; a file kept by any rule stays.
+plan() {
+  tmp=$(mktemp -d)
+  tr -d '\r' | grep -E '^fiberops-[0-9]{8}T[0-9]{6}Z\.dump(\.gpg)?$' | sort -r > "$tmp/names" || true
+  # ISO week of every file in one call to date (one line per name, same order).
+  cut -c10-17 "$tmp/names" | date -u -f - +%G-%V > "$tmp/weeks"
+  paste -d' ' "$tmp/names" "$tmp/weeks" | awk -v kd="$KEEP_DAILY" -v kw="$KEEP_WEEKLY" -v km="$KEEP_MONTHLY" '
+    NF == 2 {
+      d = substr($1, 10, 8); m = substr($1, 10, 6); keep = 0
+      if (!(d in day))     { day[d] = 1;     nd++; if (nd <= kd) keep = 1 }
+      if (!($2 in week))   { week[$2] = 1;   nw++; if (nw <= kw) keep = 1 }
+      if (!(m in month))   { month[m] = 1;   nm++; if (nm <= km) keep = 1 }
+      if (!keep) print $1
+    }'
+  rm -rf "$tmp"
+}
+
+# prune DIR: apply the retention rules to the backups in DIR.
+prune() {
+  ls -1 "$1" 2>/dev/null | plan | while read -r old; do
+    rm -f "$1/$old" "$1/$old.sha256"; log "Removed old backup $1/$old"
+  done
+}
+
+# copy_off FILE SHA256: copy to COPY_TO (encrypted when a passphrase is set) and check the copy.
+copy_off() {
+  src=$1; sha=$2; name=$(basename "$src")
+  mkdir -p "$COPY_TO" || return 1
+  if [ -n "${BACKUP_COPY_PASSPHRASE:-}" ]; then
+    dest="$COPY_TO/$name.gpg"
+    printf '%s' "$BACKUP_COPY_PASSPHRASE" | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 0 \
+      --symmetric --cipher-algo AES256 -o "$dest.partial" "$src" || { rm -f "$dest.partial"; return 1; }
+    got=$(printf '%s' "$BACKUP_COPY_PASSPHRASE" | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 \
+      --decrypt "$dest.partial" 2>/dev/null | sha256sum | cut -d' ' -f1)
+  else
+    dest="$COPY_TO/$name"
+    cp "$src" "$dest.partial" || { rm -f "$dest.partial"; return 1; }
+    got=$(sha256sum "$dest.partial" | cut -d' ' -f1)
+  fi
+  [ "$got" = "$sha" ] || { rm -f "$dest.partial"; log "Copy did not match the backup's checksum."; return 1; }
+  mv "$dest.partial" "$dest"
+  echo "$sha  $name" > "$dest.sha256"
+  prune "$COPY_TO"
+}
 
 backup_once() {
+  started=$(now_utc)
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   file="$DIR/fiberops-$stamp.dump"
   log "Starting backup of database \"$PGDATABASE\" to $file"
   if ! pg_dump -Fc -f "$file.partial"; then
-    rm -f "$file.partial"; log "FAILED: pg_dump error"; return 1
+    rm -f "$file.partial"; log "FAILED: pg_dump error"
+    record BACKUP false "$started" "" "" "" "" "pg_dump failed" ""; return 1
   fi
   # A dump that pg_restore cannot list is not a backup.
   if ! pg_restore --list "$file.partial" >/dev/null; then
-    rm -f "$file.partial"; log "FAILED: dump is not readable"; return 1
+    rm -f "$file.partial"; log "FAILED: dump is not readable"
+    record BACKUP false "$started" "" "" "" "" "The dump could not be read back" ""; return 1
   fi
   mv "$file.partial" "$file"
   (cd "$DIR" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+  sha=$(cut -d' ' -f1 "$file.sha256")
+  bytes=$(wc -c < "$file" | tr -d ' ')
   log "OK $(du -h "$file" | cut -f1) $file"
+  prune "$DIR"
 
-  # Retention: keep the newest $KEEP dumps (names sort by time).
-  ls -1 "$DIR"/fiberops-*.dump 2>/dev/null | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
-    rm -f "$old" "$old.sha256"; log "Removed old backup $(basename "$old")"
-  done
-
+  copy_ok=""; detail=""; status=0
+  if [ -n "$COPY_TO" ]; then
+    if copy_off "$file" "$sha"; then copy_ok=true; log "Copied to $COPY_TO${BACKUP_COPY_PASSPHRASE:+ (encrypted)}"
+    else copy_ok=false; detail="Copy to the second location failed"; status=1; log "FAILED: copy to $COPY_TO (the local backup is still kept)"; fi
+  fi
   if [ -n "${BACKUP_COPY_COMMAND:-}" ]; then
     if sh -c "$BACKUP_COPY_COMMAND" copy-off "$file"; then
-      log "Copy-off OK"
+      log "Copy-off command OK"; [ -n "$copy_ok" ] || copy_ok=true
     else
-      log "FAILED: copy-off command exited non-zero (the local backup is still kept)"; return 1
+      copy_ok=false; detail="Copy-off command failed"; status=1; log "FAILED: copy-off command exited non-zero (the local backup is still kept)"
     fi
   fi
+  record BACKUP true "$started" "$(basename "$file")" "$bytes" "$sha" "$copy_ok" "$detail" ""
   date -u +%Y-%m-%dT%H:%M:%SZ > "$DIR/last-success"
+  LAST_FILE=$file
+  return $status
 }
 
+# count DB TABLE: rows in a table, or "missing".
+count() { psql -X -d "$1" -tAc "SELECT count(*) FROM \"$2\"" 2>/dev/null || echo missing; }
+
 verify() {
+  started=$(now_utc)
   file=${1:-$(ls -1 "$DIR"/fiberops-*.dump 2>/dev/null | sort -r | head -n 1)}
-  [ -n "$file" ] && [ -f "$file" ] || { log "No backup found to verify."; return 1; }
+  [ -n "$file" ] && [ -f "$file" ] || { log "No backup found to verify."; record RESTORE_TEST false "$started" "" "" "" "" "No backup found to test" ""; return 1; }
+  name=$(basename "$file")
   if [ -f "$file.sha256" ]; then
-    (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null) || { log "FAILED: checksum mismatch for $file"; return 1; }
+    (cd "$(dirname "$file")" && sha256sum -c "$name.sha256" >/dev/null) || {
+      log "FAILED: checksum mismatch for $file"; record RESTORE_TEST false "$started" "$name" "" "" "" "The file does not match its checksum" ""; return 1; }
   fi
   scratch="fiberops_restore_check_$(date -u +%Y%m%d%H%M%S)"
-  log "Restoring $(basename "$file") into scratch database $scratch"
-  createdb "$scratch"
-  status=0
-  if pg_restore --no-owner -d "$scratch" "$file"; then
-    for table in Organization User Project Asset Incident Customer ProjectCloseout AuditEvent; do
-      count=$(psql -d "$scratch" -tAc "SELECT count(*) FROM \"$table\"" 2>/dev/null || echo "missing")
-      printf '  %-16s %s\n' "$table" "$count"
+  log "Restoring $name into scratch database $scratch"
+  createdb "$scratch" || { log "FAILED: could not create the scratch database"; record RESTORE_TEST false "$started" "$name" "" "" "" "Could not create a scratch database" ""; return 1; }
+  status=0; detail=""; json=""
+  if pg_restore --no-owner --exit-on-error -d "$scratch" "$file" >/dev/null; then
+    # The restored copy must have every migration the live database has, and data in the main tables.
+    for table in _prisma_migrations Organization User Customer Subscription Asset FieldJob AuditEvent; do
+      restored=$(count "$scratch" "$table"); live=$(count "$PGDATABASE" "$table")
+      printf '  %-20s %s (live now %s)\n' "$table" "$restored" "$live"
+      case "$restored" in *[!0-9]*|"") v="null" ;; *) v=$restored ;; esac
+      json="$json${json:+,}\"$table\":$v"
+      if [ "$restored" = missing ] && [ "$live" != missing ]; then status=1; detail="Table $table is missing from the restored copy"
+      elif [ "$table" = _prisma_migrations ] && [ "$restored" != "$live" ]; then status=1; detail="The restored copy has $restored migrations, the live database $live"
+      elif [ "$restored" = 0 ] && [ "$live" != 0 ] && [ "$live" != missing ]; then status=1; detail="Table $table is empty in the restored copy"
+      fi
     done
-    log "Restore OK"
   else
-    log "FAILED: pg_restore reported errors"; status=1
+    status=1; detail="pg_restore reported errors"
   fi
-  dropdb "$scratch"
+  dropdb "$scratch" || log "Could not drop scratch database $scratch; drop it by hand."
+  if [ $status = 0 ]; then log "Restore test OK"; else log "FAILED: $detail"; fi
+  ok=true; [ $status = 0 ] || ok=false
+  record RESTORE_TEST "$ok" "$started" "$name" "$(wc -c < "$file" | tr -d ' ')" "" "" "$detail" "{$json}"
   return $status
 }
 
@@ -83,20 +183,23 @@ seconds_until_next_run() {
 
 loop() {
   case "$AT" in [0-2][0-9]:[0-5][0-9]) ;; *) log "Invalid BACKUP_AT=\"$AT\" (expected HH:MM)"; exit 1 ;; esac
-  log "Scheduled daily at $AT (${TZ:-UTC}), keeping $KEEP backups in $DIR${BACKUP_COPY_COMMAND:+, with copy-off}."
+  case "$TEST_DAY" in [1-7]|off) ;; *) log "Invalid BACKUP_RESTORE_TEST_DAY=\"$TEST_DAY\" (1-7 or off)"; exit 1 ;; esac
+  log "Scheduled daily at $AT (${TZ:-UTC}); keeping $KEEP_DAILY daily, $KEEP_WEEKLY weekly, $KEEP_MONTHLY monthly in $DIR${COPY_TO:+, copied to $COPY_TO}${BACKUP_COPY_PASSPHRASE:+ (encrypted)}; restore test on day $TEST_DAY."
   trap 'log "Stopping."; exit 0' TERM INT
   while :; do
     wait_s=$(seconds_until_next_run)
     log "Next backup in $((wait_s / 3600))h $((wait_s % 3600 / 60))m"
     sleep "$wait_s" & wait $!
-    backup_once || log "Backup failed; will try again at the next scheduled time."
+    LAST_FILE=""
+    backup_once || log "Backup not fully done; will try again at the next scheduled time."
+    if [ -n "$LAST_FILE" ] && [ "$(date +%u)" = "$TEST_DAY" ]; then verify "$LAST_FILE" || true; fi
   done
 }
 
-mkdir -p "$DIR"
 case "${1:-loop}" in
-  loop) loop ;;
-  once) backup_once ;;
+  plan) plan ;;
+  loop) mkdir -p "$DIR"; loop ;;
+  once) mkdir -p "$DIR"; LAST_FILE=""; backup_once ;;
   verify) verify "${2:-}" ;;
-  *) echo "Usage: db-backup.sh [loop|once|verify [file]]" >&2; exit 2 ;;
+  *) echo "Usage: db-backup.sh [loop|once|verify [file]|plan]" >&2; exit 2 ;;
 esac

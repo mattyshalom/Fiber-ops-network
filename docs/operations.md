@@ -99,11 +99,21 @@ The `backup` service dumps the database every day at `BACKUP_AT` (in
 - `fiberops-<UTC time>.dump` — `pg_dump` custom format, checked with
   `pg_restore --list` before it counts as a backup;
 - `fiberops-<UTC time>.dump.sha256` — checksum, checked again before a restore;
-- `last-success` — time of the last good backup. If it is more than a day old,
-  look at `docker compose logs backup`.
+- `last-success` — time of the last good backup.
 
-Only the newest `BACKUP_KEEP` (default 14) nightly dumps are kept. Pre-deploy
-dumps (`pre-deploy-*.dump`) are not pruned automatically; delete old ones by hand.
+Retention: the newest dump of each of the last `BACKUP_KEEP_DAILY` days (7),
+`BACKUP_KEEP_WEEKLY` ISO weeks (4) and `BACKUP_KEEP_MONTHLY` months (6); a dump
+kept by any rule stays. (`BACKUP_KEEP` is no longer used.) Pre-deploy dumps
+(`pre-deploy-*.dump`) are not pruned automatically; delete old ones by hand.
+
+On `BACKUP_RESTORE_TEST_DAY` (ISO day, default 7 = Sunday; `off` for none) that
+night's dump is also restore-tested (`verify`, below).
+
+Every backup and restore test is written to the `BackupRun` table. The platform
+console (**Database backups**) shows the health and the last 30 runs, and the
+notifier alerts the platform operator (Telegram, else e-mail) about failed
+backups, failed copies, failed restore tests, and no good backup for 26 hours
+(repeated daily). A server that never recorded a backup is not alerted about.
 
 ```sh
 scripts/deploy.sh --backup-now               # back up now
@@ -112,18 +122,28 @@ docker compose run --rm backup verify /backups/fiberops-20261115T013000Z.dump
 docker compose logs backup                   # schedule, results, failures
 ```
 
-`verify` restores into a temporary database, prints row counts for the main
-tables, and drops it again; it never touches the live database. Run it at
-least monthly and after any change to the backup setup.
+`verify` restores into a temporary database, compares it with the live one
+(same number of migrations; every main table present and, where the live one
+has rows, not empty), prints row counts, and drops it again; it never writes
+to the live database apart from its `BackupRun` record. It runs weekly by
+itself; run it by hand after any change to the backup setup.
 
 ### Copying backups off the server
 
 A backup on the same disk as the database does not survive losing that
-server. Set `BACKUP_COPY_COMMAND` to copy each new dump elsewhere; it runs in
-the backup container with the file path as `$1`, after the local dump
-succeeds. A failed copy is logged as `FAILED: copy-off` and the local dump is
-kept. The off-site copy is not pruned by `BACKUP_KEEP`; manage its retention
-at the destination.
+server. Set `BACKUP_COPY_DIR` (a host directory: another disk, a NAS mount, a
+cloud-synced folder); the service mounts it at `/offsite`, copies each new
+dump there, checks the copy against the checksum and applies the same
+retention there. With `BACKUP_COPY_PASSPHRASE` the copies are encrypted with
+gpg (AES-256) as `.dump.gpg`; their `.sha256` is of the decrypted dump. Read
+one with `gpg -d file.dump.gpg > file.dump`. A failed copy is recorded and
+alerted; the local dump is kept.
+
+`BACKUP_COPY_COMMAND` still works for anything else: it runs in the backup
+container with the file path as `$1`, after the local dump succeeds, and is
+not pruned; manage its retention at the destination.
+
+The rest of this section describes the older way of mounting a target by hand.
 
 Example: a NAS or USB disk mounted on the server at `/mnt/fiberops-offsite`.
 Create `docker-compose.override.yml` next to `docker-compose.yml`:

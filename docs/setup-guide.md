@@ -140,11 +140,10 @@ that reaches their management addresses.
 
 ### Steps: backups off the laptop
 1. The `backup` service writes a database backup every night to `BACKUP_DIR`
-   (default `./backups`) and keeps 14.
-2. A backup on the same laptop dies with it. At least weekly, copy the newest file to the USB
-   stick or another machine, or set `BACKUP_COPY_COMMAND` (see `docs/operations.md`).
-3. Once a month, check that a backup restores:
-   `docker compose exec backup sh /opt/fiberops/db-backup.sh verify`.
+   (default `./backups`) and tests a restore every Sunday (section 11).
+2. A backup on the same laptop dies with it. Set `BACKUP_COPY_DIR` to the USB disk or a
+   cloud-synced folder, with `BACKUP_COPY_PASSPHRASE` so the copies are encrypted (section 11).
+3. Look at **Platform console → Database backups** once a week.
 
 ### Check it worked
 - `scripts/deploy.sh --status` shows the containers running and the health check passing.
@@ -716,15 +715,43 @@ It runs on your server; no data leaves it.
 
 **Who:** whoever runs the server.
 
+The `backup` service takes a copy of the whole database every night. It keeps the newest copy
+of each of the last **7 days, 4 weeks and 6 months** (13 files, about 1–2 MB each today), copies
+each one to a **second place** and checks the copy, and every **Sunday** restores that night's
+copy into a scratch database to prove it works. Every backup and test is shown in the platform
+console, and the platform operator gets an alert when one fails.
+
 ### Steps
-1. Backups run nightly at `BACKUP_AT` (default 01:30) into `BACKUP_DIR` (default `./backups`), keeping the newest `BACKUP_KEEP` (default 14).
-2. Copy backups off the server. Mount a NAS or USB disk in `docker-compose.override.yml` and set, with single quotes:
-   `BACKUP_COPY_COMMAND='cp "$1" /offsite/'`
-3. Keep a copy of `.env` somewhere safe and separate. Without `SESSION_SECRET` and `WEBHOOK_SECRET_KEY`, a restored database cannot read its stored keys.
+1. Start it (once; it then starts with Docker): `docker compose up -d --no-deps backup`.
+   Backups go to `BACKUP_DIR` (default `./backups`) at `BACKUP_AT` (default 01:30).
+2. **Second place.** A backup on the same computer dies with it. In `.env` set:
+   - `BACKUP_COPY_DIR`: another disk, a NAS, or a folder your cloud storage syncs
+     (OneDrive, Google Drive), e.g. `D:/FiberOps-backups`;
+   - `BACKUP_COPY_PASSPHRASE`: a long passphrase. The copies there are encrypted with it.
+     **Write it down and keep it apart from the backups**: without it the copies cannot be read.
+   Then run step 1 again so the service picks them up.
+3. Keep a copy of `.env` somewhere safe and separate. Without `SESSION_SECRET` and
+   `WEBHOOK_SECRET_KEY`, a restored database cannot read its stored keys.
+4. Alerts: the platform operator links Telegram (or uses e-mail) under **Alert settings**.
+   The notifier sends a message when a backup or restore test fails, when a copy to the second
+   place fails, and when there has been no good backup for over a day (repeated daily).
 
 ### Check it worked
-- `docker compose run --rm backup verify` restores the newest backup into a scratch database and prints row counts. Run it monthly.
-- `backups/last-success` is less than a day old.
+- **Platform console → Database backups**: last good backup within a day, second location
+  **Copied**, restore test **Passed** within the week, and no red lines.
+- Back up now: `docker compose exec backup sh /opt/fiberops/db-backup.sh once`.
+- Restore test now: `docker compose exec backup sh /opt/fiberops/db-backup.sh verify`
+  (restores into a scratch database, compares the main tables, drops it; never touches the
+  live database).
+- Reading an encrypted copy (e.g. on a new server):
+  `gpg -d fiberops-<time>.dump.gpg > fiberops-<time>.dump`, then restore as in `docs/operations.md`.
+
+### If something goes wrong
+- **No good backup for a day**: `docker compose ps backup` (is it running?) and
+  `docker compose logs backup`. On a PC, Docker Desktop must be running at night.
+- **Copy failed**: is the disk plugged in, or the cloud folder still there?
+- **Restore test failed**: the reason is shown in the console. Take a new backup and test it;
+  if it fails again, ask for help before anything else changes.
 
 ---
 

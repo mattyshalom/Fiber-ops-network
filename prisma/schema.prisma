@@ -3172,3 +3172,36 @@ model IpObservation {
   @@unique([deviceId, source, address])
   @@index([organizationId, address])
 }
+
+/// One nightly backup or weekly restore test, written by scripts/db-backup.sh (the "backup" service).
+/// Server-wide, not per organization: the platform console shows them, the notifier alerts on failures.
+model BackupRun {
+  id         BigInt    @id @default(autoincrement())
+  /// BACKUP / RESTORE_TEST
+  kind       String
+  ok         Boolean
+  startedAt  DateTime  @db.Timestamptz(3)
+  finishedAt DateTime  @default(now()) @db.Timestamptz(3)
+  /// fiberops-<UTC time>.dump (no directory)
+  file       String?
+  bytes      BigInt?
+  sha256     String?
+  /// Copy to the second location: true / false (failed) / null (no second location set up)
+  copyOk     Boolean?
+  /// What went wrong (or a note), in plain words
+  detail     String?
+  /// Restore test: rows per main table in the restored copy
+  counts     Json?
+  /// When the platform operator was told about this run's failure
+  alertedAt  DateTime?
+
+  @@index([kind, finishedAt])
+}
+
+/// "No good backup for over a day" alerts sent, so the notifier repeats them at most daily.
+model BackupAlert {
+  id     BigInt   @id @default(autoincrement())
+  kind   String
+  sentAt DateTime @default(now())
+  detail String?
+}

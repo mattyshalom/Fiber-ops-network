@@ -330,9 +330,17 @@ services:
       PGDATABASE: fiberops
       PGPASSWORD: ${POSTGRES_PASSWORD:-fiberops-local}
       BACKUP_AT: ${BACKUP_AT:-01:30}
-      BACKUP_KEEP: ${BACKUP_KEEP:-14}
-      # Run after each successful backup with the new file as $1, e.g. cp "$1" /offsite/
-      # (mount the off-site target in docker-compose.override.yml; see docs/operations.md).
+      # Kept: newest of each of the last 7 days, 4 weeks and 6 months.
+      BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+      BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+      BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-6}
+      # Weekly restore test into a scratch database: ISO day (7 = Sunday) or "off".
+      BACKUP_RESTORE_TEST_DAY: ${BACKUP_RESTORE_TEST_DAY:-7}
+      # Second location: set BACKUP_COPY_DIR (another disk, a NAS, a cloud-synced folder).
+      BACKUP_COPY_TO: ${BACKUP_COPY_DIR:+/offsite}
+      # Encrypts the copies in the second location (gpg AES-256). Keep it safe: lost = copies unreadable.
+      BACKUP_COPY_PASSPHRASE: ${BACKUP_COPY_PASSPHRASE:-}
+      # Optional extra command after each backup, with the new file as $1.
       BACKUP_COPY_COMMAND: ${BACKUP_COPY_COMMAND:-}
       TZ: ${P5_TIME_ZONE:-Africa/Lagos}
     entrypoint: ["sh", "/opt/fiberops/db-backup.sh"]
@@ -340,6 +348,8 @@ services:
     volumes:
       - ./scripts/db-backup.sh:/opt/fiberops/db-backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
+      # Unused (BACKUP_COPY_TO empty) unless BACKUP_COPY_DIR is set.
+      - ${BACKUP_COPY_DIR:-./backups}:/offsite
     restart: unless-stopped
 
 volumes:

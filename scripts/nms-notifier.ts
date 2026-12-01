@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { sendBackupAlerts } from "@/lib/backups";
 import { notifyMentions } from "@/lib/chat/notify-mentions";
 import { flags } from "@/lib/feature-flags";
 import { runAlarmIncidents } from "@/lib/nms/alarm-incidents";
@@ -56,6 +57,7 @@ async function main() {
   let incidentsAt = 0;
   let stockAt = 0;
   let syncTidyAt = 0;
+  let backupsAt = 0;
   while (!stopRequested) {
     try {
       if (telegram) await processTelegramUpdates(telegram).catch((error) => console.error("[nms-notifier] Telegram updates:", error instanceof Error ? error.message : error));
@@ -82,6 +84,12 @@ async function main() {
       if (Date.now() - syncTidyAt >= 3_600_000) {
         syncTidyAt = Date.now();
         await forgetOldSyncs().catch((error) => console.error("[nms-notifier] Job sync tidy-up:", error instanceof Error ? error.message : error));
+      }
+      // Database backups: failures and "no good backup for a day" to the platform operator (lib/backups.ts).
+      if (Date.now() - backupsAt >= 60_000) {
+        backupsAt = Date.now();
+        const b = await sendBackupAlerts(senders).catch((error) => { console.error("[nms-notifier] Backup alerts:", error instanceof Error ? error.message : error); return null; });
+        if (b && (b.sent || b.failed)) console.info(`[nms-notifier] backup alerts: sent ${b.sent}, failed ${b.failed}.`);
       }
       // Technicians told about their jobs: new, taken off them, cancelled, new time (lib/jobs/notices.ts).
       const jobs = await sendJobNotices(senders).catch((error) => { console.error("[nms-notifier] Job notices:", error instanceof Error ? error.message : error); return null; });
