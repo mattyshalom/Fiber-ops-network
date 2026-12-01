@@ -1,3 +1,4 @@
+import { routerOsApi } from "@/lib/nms/routeros-rest";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isMikrotik } from "@/lib/nms/mikrotik";
@@ -73,9 +74,7 @@ export async function fetchConfig(d: Device, fetchers: Fetchers = {}): Promise<{
   if (!d.cliCredentials || d.cliProtocol !== METHOD_PROTOCOL[method]) throw new Error(`Save a ${METHOD_PROTOCOL[method] === "REST" ? "REST API" : "Telnet"} login for this device first.`);
   const login = readCliLogin(d.cliCredentials) as { username: string; password: string; enablePassword?: string | null; insecureTls?: boolean };
   if (method === "MIKROTIK_EXPORT") {
-    const port = d.cliPort ?? 443;
-    const url = `${port === 80 ? "http" : "https"}://${d.managementIp}${port === 80 || port === 443 ? "" : `:${port}`}`;
-    const text = await (fetchers.rest ?? restExecute)({ url, user: login.username, password: login.password, insecureTls: login.insecureTls ?? true }, "/export");
+    const text = await (fetchers.rest ?? restExecute)(routerOsApi(d)!, "/export");
     if (!/\/(interface|ip|system)\b/.test(text)) throw new Error("The router's answer does not look like a configuration export.");
     return { method, text };
   }

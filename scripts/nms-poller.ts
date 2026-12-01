@@ -74,7 +74,7 @@ async function main() {
   void (async () => {
     while (!stopRequested) {
       try {
-        for (const r of await runIpamCycle()) console.info(`[nms] ${r.device} IP addresses: ${r.addresses} own, ${r.arp} in ARP${r.complete ? "" : ` (incomplete: ${r.error})`}`);
+        for (const r of await runIpamCycle()) console.info(r.leases !== undefined ? `[nms] ${r.device} DHCP: ${r.leases} lease(s), ${r.pools} pool(s)${r.complete ? "" : ` (${r.error})`}` : `[nms] ${r.device} IP addresses: ${r.addresses} own, ${r.arp} in ARP${r.complete ? "" : ` (incomplete: ${r.error})`}`);
       } catch (error) {
         console.error("[nms] IP address read failed.", error instanceof Error ? error.message : error);
       }

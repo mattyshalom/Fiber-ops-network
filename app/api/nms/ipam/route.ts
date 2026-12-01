@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readAddressesNow } from "@/lib/ipam/collect";
 import { classify, formatIp, parseIp, parsePrefix } from "@/lib/ipam/ip";
-import { findProblems, PREFIX_USES, prefixSuggestions, prefixTree, search, usedAddresses, vlanSightings } from "@/lib/ipam/service";
+import { findProblems, PREFIX_USES, prefixSuggestions, prefixTree, routerPools, search, usedAddresses, vlanSightings } from "@/lib/ipam/service";
 import { requireNms } from "@/lib/nms/api";
 import { prisma } from "@/lib/prisma";
 
@@ -17,7 +17,7 @@ import { prisma } from "@/lib/prisma";
  *     prefix-update { id, … }      prefix-delete { id }
  *     vlan-create { vid, name, description?, siteAssetId? }   vlan-update { id, … }   vlan-delete { id }
  *     assign { address, kind, customerId?, deviceId?, description? }   unassign { id }
- *     read-now { deviceId? }       read the routers' addresses and ARP tables now
+ *     read-now { deviceId? }       read the routers' addresses, ARP tables and (MikroTik REST) DHCP leases and pools now
  */
 const prefixFields = z.object({
   use: z.enum(PREFIX_USES), description: z.string().trim().max(200).nullable().optional(), siteAssetId: z.uuid().nullable().optional(), vlanId: z.uuid().nullable().optional(),
@@ -52,15 +52,16 @@ export async function GET(request: Request) {
     if (!q.trim()) return NextResponse.json({ within: [], results: [], truncated: false });
     return NextResponse.json(search(used, prefixes, q.slice(0, 100)));
   }
-  const [vlans, sightings, suggestions, pops, assignments, devices] = await Promise.all([
+  const [vlans, sightings, suggestions, pops, assignments, devices, pools] = await Promise.all([
     prisma.ipVlan.findMany({ where: { organizationId: org }, orderBy: [{ vid: "asc" }], select: { id: true, vid: true, name: true, description: true, siteAssetId: true, _count: { select: { prefixes: true } } } }),
     vlanSightings(org),
     prefixSuggestions(org, prefixes),
     prisma.asset.findMany({ where: { organizationId: org, type: "POP" }, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
     prisma.ipAssignment.findMany({ where: { organizationId: org }, orderBy: { address: "asc" }, select: { id: true, address: true, kind: true, description: true, updatedAt: true, customer: { select: { id: true, accountRef: true, name: true } }, device: { select: { id: true, name: true } } } }),
-    prisma.nmsDevice.findMany({ where: { organizationId: org, snmpCredentials: { not: null } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.nmsDevice.findMany({ where: { organizationId: org, OR: [{ snmpCredentials: { not: null } }, { cliProtocol: "REST", cliCredentials: { not: null } }] }, select: { id: true, name: true, cliProtocol: true, cliCredentials: true }, orderBy: { name: "asc" } }),
+    routerPools(org, prefixes),
   ]);
-  const reads = new Map((await prisma.nmsWorkerState.findMany({ where: { key: { in: devices.map((d) => `ipam.read.${d.id}`) } } })).map((w) => [w.key, w.value]));
+  const reads = new Map((await prisma.nmsWorkerState.findMany({ where: { key: { in: devices.flatMap((d) => [`ipam.read.${d.id}`, `ipam.dhcp.${d.id}`]) } } })).map((w) => [w.key, w.value]));
   const recorded = new Set(vlans.map((v) => v.vid));
   return NextResponse.json({
     uses: PREFIX_USES,
@@ -68,10 +69,11 @@ export async function GET(request: Request) {
     vlans: vlans.map((v) => ({ ...v, prefixes: v._count.prefixes, seenOn: sightings.get(v.vid) ?? [] })),
     vlanSuggestions: [...sightings.entries()].filter(([vid]) => !recorded.has(vid)).map(([vid, seenOn]) => ({ vid, seenOn })).sort((a, b) => a.vid - b.vid),
     assignments,
-    problems: findProblems(prefixes, used),
+    problems: findProblems(prefixes, used, new Date(), pools),
+    pools,
     suggestions,
-    counts: { addresses: new Set(used.map((u) => u.address)).size, bySource: Object.fromEntries(["ASSIGNMENT", "SUBSCRIPTION", "SESSION", "INTERFACE", "ARP"].map((s) => [s, used.filter((u) => u.source === s).length])) },
-    devices: devices.map((d) => ({ ...d, lastRead: reads.get(`ipam.read.${d.id}`) ?? null })),
+    counts: { addresses: new Set(used.map((u) => u.address)).size, bySource: Object.fromEntries(["ASSIGNMENT", "SUBSCRIPTION", "SESSION", "INTERFACE", "ARP", "DHCP"].map((s) => [s, used.filter((u) => u.source === s).length])) },
+    devices: devices.map(({ cliProtocol, cliCredentials, ...d }) => ({ ...d, lastRead: reads.get(`ipam.read.${d.id}`) ?? null, dhcp: cliProtocol === "REST" && !!cliCredentials, lastDhcpRead: reads.get(`ipam.dhcp.${d.id}`) ?? null })),
     pops,
   });
 }

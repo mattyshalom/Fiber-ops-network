@@ -498,7 +498,26 @@ real OLT: walk one ZTE OLT before relying on it (docs/p7-nms.md §30). No temper
   pools and customer blocks 90 % full. **Suggestions**: networks seen on router interfaces that no
   prefix covers, one click to add.
 - **Search**: an address, a network, a customer, a MAC.
-- Not done: DHCP leases and pools from MikroTik (not in SNMP; needs the RouterOS API), CGNAT
-  port-block tracking, IP conflict alarms.
+- Not done: CGNAT port-block tracking, IP conflict alarms. (MikroTik DHCP leases and pools: below.)
+
+### MikroTik DHCP leases and pools for IPAM (2026-12-01). Reads only
+- **How**: RouterOS v7 REST API, GET only (`lib/nms/routeros-rest.ts`), with the REST login saved for
+  configuration backups (T7; read, api, rest-api rights). Lists `/ip/dhcp-server/lease`, `/ip/pool`
+  and `/ip/pool/used`, every 15 minutes per router (poller, after the SNMP address reads; "Read
+  routers now" includes it).
+- **Leases** (`lib/ipam/dhcp.ts`): IP observations with source DHCP: address in use (or reserved),
+  MAC, host name, server, status (bound / waiting), dynamic or static, expiry, comment (new columns
+  `IpObservation.hostName`, `detail`). The router's list is the truth: after each read, leases no
+  longer on it are removed (unlike ARP sightings, kept 30 days).
+- **Pools** (`IpRouterPool`): name, ranges as configured (a-b, single addresses, prefixes), size,
+  how many are handed out now (DHCP and PPP), next pool; the recorded prefix holding each.
+  Migration `20261201220000_ipam_dhcp`.
+- **Problems added**: DHCP handing out a customer's fixed address (error); a fixed address inside a
+  router pool; two MACs on one address now also from bound leases; a reserved address with a bound
+  lease; a router pool 90 % full or more. Search finds host names.
+- Screen: IP addresses → **Router pools** tab; leases under Addresses ("DHCP lease").
+- Tests: `lib/ipam/dhcp.test.ts` (lease and pool parsing from REST-shaped rows, ranges);
+  `tests/integration/ipam-dhcp.test.ts` (a fake router: GET of the three lists with the saved login,
+  stored leases and pools, problems, search, removal of gone leases and pools, no login, read now).
 - Screen: Network monitoring → **IP addresses**. API `GET/POST /api/nms/ipam` (audited).
   Migration `20261201120000_ipam`. Tests: `lib/ipam/*.test.ts`, `tests/integration/ipam.test.ts`.

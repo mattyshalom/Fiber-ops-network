@@ -210,6 +210,7 @@ model Organization {
   ipVlans                  IpVlan[]
   ipAssignments            IpAssignment[]
   ipObservations           IpObservation[]
+  ipRouterPools            IpRouterPool[]
   chatAttachments          ChatAttachment[]
   chatReactions            ChatReaction[]
   ontDiscoveries           OntDiscovery[]
@@ -1377,6 +1378,7 @@ enum SnmpVersion {
 model NmsDevice {
   onts               NmsOnt[]
   ipObservations     IpObservation[]
+  ipRouterPools      IpRouterPool[]
   ipAssignments      IpAssignment[]
   ontDiscoveries     OntDiscovery[]
   /// Changes from FiberOps are allowed on this device (T1); off until an administrator turns it on.
@@ -3103,6 +3105,26 @@ model IpAssignment {
 
 /// An address a monitored device reports (read over SNMP, IP-MIB): on one of its own interfaces
 /// (INTERFACE, with the network length) or in its ARP table (ARP, with the MAC). Kept 30 days.
+/// An address pool configured on a router (MikroTik /ip/pool, read over REST, 2026-12-01): DHCP and
+/// PPPoE hand addresses out of these. `used` is how many addresses the router has handed out now.
+model IpRouterPool {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  deviceId       String       @db.Uuid
+  name           String
+  /// As configured: "10.20.0.10-10.20.0.254,10.20.1.0/24"
+  ranges         String
+  size           Int
+  used           Int
+  nextPool       String?
+  seenAt         DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device         NmsDevice    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, name])
+  @@index([organizationId])
+}
+
 model IpObservation {
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid
@@ -3114,6 +3136,10 @@ model IpObservation {
   ifIndex        Float?
   interfaceName  String?
   mac            String?
+  /// DHCP leases (MikroTik REST, 2026-12-01): the name the client gave.
+  hostName       String?
+  /// DHCP leases: { server, status, dynamic, expiresAfter, comment }.
+  detail         Json?
   firstSeenAt    DateTime     @default(now())
   lastSeenAt     DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

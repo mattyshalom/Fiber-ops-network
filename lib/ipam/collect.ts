@@ -4,6 +4,7 @@ import { walkSubtree, type Session } from "@/lib/nms/snmp-walk";
 import { moduleWhere } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { formatIp, maskLength, parseIp } from "@/lib/ipam/ip";
+import { dhcpDevices, readDhcp } from "@/lib/ipam/dhcp";
 
 /**
  * What the network itself says about addresses (docs/p13 T6): read over SNMP from every monitored
@@ -12,9 +13,12 @@ import { formatIp, maskLength, parseIp } from "@/lib/ipam/ip";
  *   ipAdEntIfIndex / ipAdEntNetMask (1.3.6.1.2.1.4.20.1.2 / .3)  the device's own addresses and masks
  *   ipNetToMediaPhysAddress (1.3.6.1.2.1.4.22.1.2)                  its ARP table: address → MAC
  * Kept 30 days after last seen. "Read now" makes a device due at once.
+ * MikroTik routers with a REST login also give their DHCP leases and address pools, every 15 minutes
+ * (lib/ipam/dhcp.ts).
  */
 export const IP_MIB = { ifIndex: "1.3.6.1.2.1.4.20.1.2", netmask: "1.3.6.1.2.1.4.20.1.3", arp: "1.3.6.1.2.1.4.22.1.2" } as const;
 const EVERY_MS = 60 * 60_000;
+const DHCP_EVERY_MS = 15 * 60_000;
 const MAX_ARP = 20_000;
 const KEEP_DAYS = 30;
 
@@ -57,8 +61,8 @@ export async function readDeviceAddresses(d: Device, s: Session, now = new Date(
   return { addresses: own.size, arp: arp.size, complete: a.complete && b.complete && c.complete, error: a.error ?? b.error ?? c.error };
 }
 
-async function claim(key: string, now: Date) {
-  const due = new Date(now.getTime() - EVERY_MS).toISOString();
+async function claim(key: string, now: Date, everyMs = EVERY_MS) {
+  const due = new Date(now.getTime() - everyMs).toISOString();
   const n = await prisma.$executeRaw`INSERT INTO "NmsWorkerState" (key, value, "updatedAt") VALUES (${key}, ${now.toISOString()}, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = now() WHERE "NmsWorkerState".value < ${due}`;
   return n > 0;
@@ -67,7 +71,7 @@ async function claim(key: string, now: Date) {
 /** Make a device's (or every device's) address read due now. */
 export async function readAddressesNow(organizationId: string, deviceId?: string) {
   const devices = await prisma.nmsDevice.findMany({ where: { organizationId, ...(deviceId ? { id: deviceId } : {}) }, select: { id: true } });
-  await prisma.nmsWorkerState.updateMany({ where: { key: { in: devices.map((d) => `ipam.read.${d.id}`) } }, data: { value: "2000-01-01T00:00:00.000Z" } });
+  await prisma.nmsWorkerState.updateMany({ where: { key: { in: devices.flatMap((d) => [`ipam.read.${d.id}`, `ipam.dhcp.${d.id}`]) } }, data: { value: "2000-01-01T00:00:00.000Z" } });
   return devices.length;
 }
 
@@ -77,13 +81,19 @@ export async function runIpamCycle(now = new Date()) {
     where: { enabled: true, state: { in: ["UP", "DEGRADED"] }, snmpCredentials: { not: null }, organization: moduleWhere("monitoring") },
     select: { id: true, organizationId: true, name: true, managementIp: true, snmpPort: true, snmpCredentials: true },
   });
-  const results: Array<{ device: string; addresses: number; arp: number; complete: boolean; error: string | null }> = [];
+  const results: Array<{ device: string; addresses: number; arp: number; complete: boolean; error: string | null; leases?: number; pools?: number }> = [];
   for (const d of devices) {
     if (!(await claim(`ipam.read.${d.id}`, now))) continue;
     const s = openSession({ address: d.managementIp, port: d.snmpPort, credentials: decryptCredentials(d.snmpCredentials!), timeoutMs: 10_000, retries: 1 });
     try { results.push({ device: d.name, ...(await readDeviceAddresses(d as Device, s, now)) }); }
     catch (error) { results.push({ device: d.name, addresses: 0, arp: 0, complete: false, error: error instanceof Error ? error.message : "failed" }); }
     finally { s.close(); }
+  }
+  // DHCP leases and pools (MikroTik REST).
+  for (const d of await dhcpDevices({ organization: moduleWhere("monitoring") })) {
+    if (!(await claim(`ipam.dhcp.${d.id}`, now, DHCP_EVERY_MS))) continue;
+    try { results.push({ device: d.name, addresses: 0, arp: 0, complete: true, error: null, ...(await readDhcp(d, undefined, now)) }); }
+    catch (error) { results.push({ device: d.name, addresses: 0, arp: 0, leases: 0, pools: 0, complete: false, error: `DHCP: ${error instanceof Error ? error.message : "failed"}` }); }
   }
   return results;
 }

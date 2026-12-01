@@ -6,7 +6,8 @@ import { AlertTriangle, Globe, LoaderCircle, Pencil, Plus, RefreshCw, Search, Tr
 /**
  * IP address management (docs/p13-operations-platform-plan.md T6): prefixes with how full they
  * are, recorded addresses, VLANs, problems, and search across everything the app knows (records,
- * subscriptions' static IPs, PPPoE sessions, routers' interfaces and ARP). Records only.
+ * subscriptions' static IPs, PPPoE sessions, routers' interfaces and ARP, MikroTik DHCP leases), and the
+ * routers' own address pools (MikroTik, over REST). Records only.
  */
 
 type Customer = { id: string; accountRef: string; name: string };
@@ -18,15 +19,17 @@ type Problem = { kind: string; severity: "error" | "warning"; address?: string; 
 type Data = {
   uses: string[]; prefixes: PrefixRow[]; vlans: Vlan[]; vlanSuggestions: Array<{ vid: number; seenOn: string[] }>; assignments: Assignment[]; problems: Problem[];
   suggestions: Array<{ cidr: string; class: string; seenOn: string[] }>; counts: { addresses: number; bySource: Record<string, number> };
-  devices: Array<{ id: string; name: string; lastRead: string | null }>; pops: Array<{ id: string; code: string; name: string }>;
+  devices: Array<{ id: string; name: string; lastRead: string | null; dhcp: boolean; lastDhcpRead: string | null }>; pops: Array<{ id: string; code: string; name: string }>;
+  pools: RouterPool[];
 };
+type RouterPool = { id: string; name: string; ranges: string; size: number; used: number; nextPool: string | null; seenAt: string; utilization: number | null; device: { id: string; name: string }; prefix: { cidr: string; use: string } | null };
 type Found = { address: string; source: string; holder: string; kind?: string; mac?: string | null; at?: string | null; online?: boolean; customer?: Customer | null };
 
 const USE_LABEL: Record<string, string> = {
   INFRASTRUCTURE: "Infrastructure", MANAGEMENT: "Management", LOOPBACK: "Loopbacks", TRANSIT: "Transit / upstream", CUSTOMER_STATIC: "Customer static",
   PPPOE_POOL: "PPPoE pool", DHCP_POOL: "DHCP pool", CGNAT_POOL: "CGNAT pool", PUBLIC_BLOCK: "Public block", OTHER: "Other",
 };
-const SOURCE_LABEL: Record<string, string> = { ASSIGNMENT: "Recorded", SUBSCRIPTION: "Subscription static IP", SESSION: "PPPoE session", INTERFACE: "Router interface", ARP: "ARP table" };
+const SOURCE_LABEL: Record<string, string> = { ASSIGNMENT: "Recorded", SUBSCRIPTION: "Subscription static IP", SESSION: "PPPoE session", INTERFACE: "Router interface", ARP: "ARP table", DHCP: "DHCP lease" };
 const CLASS_LABEL: Record<string, string> = { PUBLIC: "public", PRIVATE: "private", CGNAT: "CGNAT", LOOPBACK: "loopback", LINK_LOCAL: "link-local", MULTICAST: "multicast", DOCUMENTATION: "documentation", UNIQUE_LOCAL: "unique local" };
 const when = (iso: string | null | undefined) => (!iso ? "never" : iso.startsWith("2000-") ? "reading now…" : new Date(iso).toLocaleString());
 
@@ -39,7 +42,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function IpamPanel({ canOperate, onClose }: { canOperate: boolean; onClose: () => void }) {
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<"prefixes" | "addresses" | "vlans" | "problems">("prefixes");
+  const [tab, setTab] = useState<"prefixes" | "addresses" | "pools" | "vlans" | "problems">("prefixes");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { setData(await call<Data>("/api/nms/ipam")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Unable to load."); } }, []);
@@ -64,14 +67,15 @@ export function IpamPanel({ canOperate, onClose }: { canOperate: boolean; onClos
         <span><strong>{data.prefixes.length}</strong> prefixes</span>
         <span><strong>{data.counts.addresses}</strong> addresses in use</span>
         <span className="nms-sub">{Object.entries(data.counts.bySource).filter(([, n]) => n).map(([s, n]) => `${n} ${SOURCE_LABEL[s].toLowerCase()}`).join(" · ") || "Nothing read yet"}</span>
-        {canOperate && <button type="button" className="soft-button" disabled={busy} title={data.devices.map((d) => `${d.name}: read ${when(d.lastRead)}`).join("\n")} onClick={() => void act({ action: "read-now" })}><RefreshCw size={12} /> Read routers now</button>}
+        {canOperate && <button type="button" className="soft-button" disabled={busy} title={data.devices.map((d) => `${d.name}: read ${when(d.lastRead)}${d.dhcp ? `; DHCP ${when(d.lastDhcpRead)}` : ""}`).join("\n")} onClick={() => void act({ action: "read-now" })}><RefreshCw size={12} /> Read routers now</button>}
       </div>
       <div className="nms-tabs" role="tablist">
-        {([["prefixes", `Prefixes (${data.prefixes.length})`], ["addresses", "Addresses"], ["vlans", `VLANs (${data.vlans.length})`], ["problems", `Problems (${data.problems.length})`]] as const).map(([k, label]) =>
+        {([["prefixes", `Prefixes (${data.prefixes.length})`], ["addresses", "Addresses"], ["pools", `Router pools (${data.pools.length})`], ["vlans", `VLANs (${data.vlans.length})`], ["problems", `Problems (${data.problems.length})`]] as const).map(([k, label]) =>
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={`nms-chip ${tab === k ? "active" : ""} ${k === "problems" && errors ? "nms-chip-bad" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
       </div>
       {tab === "prefixes" && <Prefixes data={data} canOperate={canOperate} busy={busy} act={act} />}
       {tab === "addresses" && <Addresses data={data} canOperate={canOperate} busy={busy} act={act} />}
+      {tab === "pools" && <RouterPools data={data} />}
       {tab === "vlans" && <Vlans data={data} canOperate={canOperate} busy={busy} act={act} />}
       {tab === "problems" && <Problems problems={data.problems} />}
     </>}
@@ -227,6 +231,25 @@ function Vlans({ data, canOperate, busy, act }: ActProps) {
       <ul>{data.vlanSuggestions.map((s) => <li key={s.vid}><strong>VLAN {s.vid}</strong> <span className="nms-sub">{s.seenOn.join("; ")}</span>
         {canOperate && <button type="button" className="text-action" onClick={() => setForm({ ...blank, vid: String(s.vid), name: `VLAN ${s.vid}`, description: `Seen on ${s.seenOn[0]}` })}><Plus size={11} /> Add</button>}</li>)}</ul></div>}
   </div>;
+}
+
+/** The routers' own address pools (MikroTik /ip/pool over REST): how full, and the recorded prefix holding each. */
+function RouterPools({ data }: { data: Data }) {
+  const withRest = data.devices.filter((d) => d.dhcp);
+  if (!data.pools.length) return <p className="nms-hint">{withRest.length
+    ? `No pools read yet from ${withRest.map((d) => d.name).join(", ")}. They are read every 15 minutes (or press Read routers now).`
+    : "Pools and DHCP leases are read from MikroTik routers over the REST API, with the read-only login saved for configuration backups (Config backups → Add login → REST API). No router has one yet."}</p>;
+  return <>
+    <div className="table-wrap"><table className="data-table compact">
+      <thead><tr><th>Router</th><th>Pool</th><th>Ranges</th><th className="num">In use</th><th>Recorded prefix</th></tr></thead>
+      <tbody>{data.pools.map((p) => <tr key={p.id}>
+        <td>{p.device.name}</td><td><strong>{p.name}</strong>{p.nextPool ? <small className="nms-sub"> then {p.nextPool}</small> : null}</td><td><code>{p.ranges}</code></td>
+        <td className={`num ${p.utilization !== null && p.utilization >= 90 ? "tone-bad-ink" : ""}`}>{p.used} / {p.size}{p.utilization !== null ? ` (${p.utilization} %)` : ""}</td>
+        <td>{p.prefix ? <><code>{p.prefix.cidr}</code> <small className="nms-sub">{USE_LABEL[p.prefix.use] ?? p.prefix.use}</small></> : <span className="nms-sub">none: record one under Prefixes</span>}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <p className="nms-hint">In use = what the router has handed out of the pool now (DHCP leases and PPPoE sessions). Read every 15 minutes; leases appear under Addresses (source DHCP lease). Nothing is changed on the router.</p>
+  </>;
 }
 
 function Problems({ problems }: { problems: Problem[] }) {

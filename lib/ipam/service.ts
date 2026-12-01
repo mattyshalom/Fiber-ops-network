@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/prisma";
+import { inRanges, parseRanges } from "@/lib/ipam/dhcp";
 import { classify, containsIp, containsPrefix, formatIp, ipKey, parseIp, parsePrefix, prefixOf, usableCount, type Ip, type Prefix } from "@/lib/ipam/ip";
 
 /**
  * IP address management (docs/p13-operations-platform-plan.md T6). One picture per request from:
  *   - prefixes, VLANs and assignments people record;
  *   - subscriptions' static IPs (billing) and the addresses PPPoE sessions were given (RADIUS);
- *   - what the routers report: their own interface addresses and ARP tables (lib/ipam/collect.ts).
+ *   - what the routers report: their own interface addresses and ARP tables (lib/ipam/collect.ts), and
+ *     MikroTik DHCP leases and address pools (lib/ipam/dhcp.ts).
  * Nothing here changes a device.
  */
 
@@ -15,11 +17,13 @@ const RECENT_DAYS = 7;
 
 export type Used = {
   address: string; ip: Ip;
-  source: "ASSIGNMENT" | "SUBSCRIPTION" | "SESSION" | "INTERFACE" | "ARP";
+  source: "ASSIGNMENT" | "SUBSCRIPTION" | "SESSION" | "INTERFACE" | "ARP" | "DHCP";
   holder: string; kind?: string;
   customer?: { id: string; accountRef: string; name: string } | null;
   device?: { id: string; name: string } | null;
   mac?: string | null; at?: Date | null; online?: boolean;
+  /** DHCP leases: given out by the router (dynamic) or reserved for a MAC (static), and bound now or not. */
+  lease?: { dynamic: boolean; bound: boolean; hostName: string | null };
 };
 
 /** Every address the organization is known to use, from every source. */
@@ -28,7 +32,7 @@ export async function usedAddresses(organizationId: string, now = new Date()): P
   const [assignments, statics, observations, sessions] = await Promise.all([
     prisma.ipAssignment.findMany({ where: { organizationId }, select: { address: true, kind: true, description: true, updatedAt: true, customer: { select: { id: true, accountRef: true, name: true } }, device: { select: { id: true, name: true } } } }),
     prisma.subscription.findMany({ where: { organizationId, staticIp: { not: null }, status: { not: "TERMINATED" } }, select: { staticIp: true, username: true, customer: { select: { id: true, accountRef: true, name: true } } } }),
-    prisma.ipObservation.findMany({ where: { organizationId, lastSeenAt: { gte: since } }, select: { source: true, address: true, mac: true, interfaceName: true, lastSeenAt: true, device: { select: { id: true, name: true } } } }),
+    prisma.ipObservation.findMany({ where: { organizationId, lastSeenAt: { gte: since } }, select: { source: true, address: true, mac: true, interfaceName: true, hostName: true, detail: true, lastSeenAt: true, device: { select: { id: true, name: true } } } }),
     // Addresses PPPoE sessions were given (online now, or in the last week).
     prisma.$queryRaw<Array<{ ip: string; username: string; online: boolean; at: Date | null; customerId: string; accountRef: string; name: string }>>`
       SELECT DISTINCT ON (host(r.framedipaddress)) host(r.framedipaddress) AS ip, r.username, r.acctstoptime IS NULL AS online,
@@ -42,7 +46,15 @@ export async function usedAddresses(organizationId: string, now = new Date()): P
   for (const a of assignments) push({ address: a.address, source: "ASSIGNMENT", kind: a.kind, holder: [a.customer ? `${a.customer.accountRef} · ${a.customer.name}` : a.device?.name, a.description].filter(Boolean).join(" · ") || a.kind.toLowerCase(), customer: a.customer, device: a.device, at: a.updatedAt });
   for (const s of statics) push({ address: s.staticIp!, source: "SUBSCRIPTION", holder: `${s.customer.accountRef} · ${s.customer.name}`, customer: s.customer });
   for (const r of sessions) push({ address: r.ip, source: "SESSION", holder: `${r.accountRef} · ${r.name} (${r.username})`, customer: { id: r.customerId, accountRef: r.accountRef, name: r.name }, at: r.at, online: r.online });
-  for (const o of observations) push({ address: o.address, source: o.source as Used["source"], holder: o.source === "INTERFACE" ? `${o.device.name}${o.interfaceName ? ` · ${o.interfaceName}` : ""}` : `${o.mac ?? "?"} (ARP on ${o.device.name}${o.interfaceName ? ` · ${o.interfaceName}` : ""})`, device: o.device, mac: o.mac, at: o.lastSeenAt });
+  for (const o of observations) {
+    if (o.source === "DHCP") {
+      const d = (o.detail ?? {}) as { server?: string | null; status?: string | null; dynamic?: boolean; comment?: string | null };
+      const lease = { dynamic: !!d.dynamic, bound: d.status === "bound", hostName: o.hostName };
+      push({ address: o.address, source: "DHCP", holder: `${[o.hostName, o.mac].filter(Boolean).join(" · ") || "?"} (DHCP ${lease.dynamic ? "lease" : "reservation"}${d.status ? `, ${d.status}` : ""} on ${o.device.name}${d.server ? ` · ${d.server}` : ""}${d.comment ? `; ${d.comment}` : ""})`, device: o.device, mac: o.mac, at: o.lastSeenAt, lease });
+      continue;
+    }
+    push({ address: o.address, source: o.source as Used["source"], holder: o.source === "INTERFACE" ? `${o.device.name}${o.interfaceName ? ` · ${o.interfaceName}` : ""}` : `${o.mac ?? "?"} (ARP on ${o.device.name}${o.interfaceName ? ` · ${o.interfaceName}` : ""})`, device: o.device, mac: o.mac, at: o.lastSeenAt });
+  }
   return out;
 }
 
@@ -70,9 +82,11 @@ export function prefixTree(prefixes: PrefixRow[], used: Used[]) {
 }
 
 export type Problem = { kind: string; severity: "error" | "warning"; address?: string; cidr?: string; message: string };
+export type RouterPoolRow = { name: string; ranges: string; size: number; used: number; device: { id: string; name: string } };
 
-/** Conflicts and risks, worked out from the same picture. */
-export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date()): Problem[] {
+/** Conflicts and risks, worked out from the same picture (and the routers' own pools, when read). */
+export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date(), pools: RouterPoolRow[] = []): Problem[] {
+  const poolRanges = pools.map((p) => ({ pool: p, ranges: parseRanges(p.ranges) }));
   const problems: Problem[] = [];
   const parsed = prefixes.map((p) => ({ row: p, prefix: parsePrefix(p.cidr)! })).filter((p) => p.prefix);
   const byAddress = new Map<string, Used[]>();
@@ -85,14 +99,19 @@ export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date
     if (holders.size > 1) problems.push({ kind: "TWO_CUSTOMERS", severity: "error", address, message: `${address} is used by ${[...holders.values()].join(" and ")}.` });
     const devices = new Set(list.filter((u) => u.source === "INTERFACE").map((u) => u.device?.name));
     if (devices.size > 1) problems.push({ kind: "TWO_DEVICES", severity: "error", address, message: `${address} is configured on ${[...devices].join(" and ")}.` });
-    const macs = new Set(list.filter((u) => u.source === "ARP" && u.mac && (u.at?.getTime() ?? 0) >= dayAgo).map((u) => u.mac));
+    // ARP and bound DHCP leases: two MACs on one address means two devices may be using it.
+    const macs = new Set(list.filter((u) => (u.source === "ARP" || (u.source === "DHCP" && u.lease?.bound)) && u.mac && (u.at?.getTime() ?? 0) >= dayAgo).map((u) => u.mac));
     if (macs.size > 1) problems.push({ kind: "TWO_MACS", severity: "error", address, message: `${address} answered from ${macs.size} different MAC addresses in the last day (${[...macs].join(", ")}): two devices may be using it.` });
     const reserved = list.find((u) => u.source === "ASSIGNMENT" && u.kind === "RESERVED");
-    const live = list.find((u) => (u.source === "ARP" || (u.source === "SESSION" && u.online)) && (u.at?.getTime() ?? 0) >= dayAgo);
+    const live = list.find((u) => (u.source === "ARP" || (u.source === "SESSION" && u.online) || (u.source === "DHCP" && u.lease?.bound)) && (u.at?.getTime() ?? 0) >= dayAgo);
     if (reserved && live) problems.push({ kind: "RESERVED_IN_USE", severity: "warning", address, message: `${address} is reserved but in use (${live.holder}).` });
     const fixed = list.find((u) => (u.source === "SUBSCRIPTION" || (u.source === "ASSIGNMENT" && u.kind === "STATIC")));
     const pool = fixed && parsed.find((p) => POOL_USES.has(p.row.use) && containsIp(p.prefix, fixed.ip));
     if (fixed && pool) problems.push({ kind: "STATIC_IN_POOL", severity: "warning", address, cidr: pool.row.cidr, message: `${address} (${fixed.holder}) is a fixed address inside the pool ${pool.row.cidr}: the pool may hand it to someone else.` });
+    const routerPool = fixed && poolRanges.find((p) => inRanges(p.ranges, fixed.ip));
+    if (fixed && routerPool) problems.push({ kind: "STATIC_IN_ROUTER_POOL", severity: "warning", address, message: `${address} (${fixed.holder}) is a fixed address inside the pool "${routerPool.pool.name}" on ${routerPool.pool.device.name} (${routerPool.pool.ranges}): the router may hand it to someone else.` });
+    const handedOut = fixed && list.find((u) => u.source === "DHCP" && u.lease?.dynamic && u.lease.bound);
+    if (fixed && handedOut) problems.push({ kind: "DHCP_ON_FIXED", severity: "error", address, message: `${address} is fixed for ${fixed.holder}, but DHCP gave it to ${handedOut.holder}.` });
     if (parsed.length && (fixed || list.some((u) => u.source === "ASSIGNMENT")) && !parsed.some((p) => containsIp(p.prefix, list[0].ip))) {
       problems.push({ kind: "OUTSIDE_PREFIX", severity: "warning", address, message: `${address} (${list[0].holder}) is not inside any recorded prefix.` });
     }
@@ -102,7 +121,22 @@ export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date
       problems.push({ kind: "NEARLY_FULL", severity: t.utilization >= 100 ? "error" : "warning", cidr: t.cidr, message: `${t.cidr} (${t.use.replaceAll("_", " ").toLowerCase()}) is ${t.utilization} % used (${t.used} of ${t.usableText}).` });
     }
   }
+  for (const p of pools) {
+    const pct = p.size ? Math.round((p.used / p.size) * 1000) / 10 : 0;
+    if (p.size && pct >= 90) problems.push({ kind: "ROUTER_POOL_NEARLY_FULL", severity: pct >= 100 ? "error" : "warning", message: `The pool "${p.name}" on ${p.device.name} (${p.ranges}) is ${pct} % used (${p.used} of ${p.size}).` });
+  }
   return problems.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
+}
+
+/** The routers' own address pools (MikroTik), with how full each is and the recorded prefix holding it. */
+export async function routerPools(organizationId: string, prefixes: PrefixRow[]) {
+  const rows = await prisma.ipRouterPool.findMany({ where: { organizationId }, orderBy: [{ device: { name: "asc" } }, { name: "asc" }], select: { id: true, name: true, ranges: true, size: true, used: true, nextPool: true, seenAt: true, device: { select: { id: true, name: true } } } });
+  const parsed = prefixes.map((p) => ({ row: p, prefix: parsePrefix(p.cidr) })).filter((p): p is { row: PrefixRow; prefix: Prefix } => !!p.prefix);
+  return rows.map((r) => {
+    const ranges = parseRanges(r.ranges);
+    const inside = parsed.filter((p) => ranges.length && ranges.every((x) => containsIp(p.prefix, x.from) && containsIp(p.prefix, x.to))).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+    return { ...r, utilization: r.size ? Math.round((r.used / r.size) * 1000) / 10 : null, prefix: inside ? { cidr: inside.row.cidr, use: inside.row.use } : null };
+  });
 }
 
 /** Networks seen on router interfaces that no recorded prefix covers: one click to add. */
@@ -146,7 +180,7 @@ export function search(used: Used[], prefixes: PrefixRow[], q: string) {
   const lower = text.toLowerCase();
   const rows = ip ? used.filter((u) => u.address === formatIp(ip))
     : net ? used.filter((u) => containsIp(net, u.ip))
-    : used.filter((u) => `${u.address} ${u.holder} ${u.mac ?? ""} ${u.customer?.accountRef ?? ""} ${u.customer?.name ?? ""} ${u.device?.name ?? ""}`.toLowerCase().includes(lower));
+    : used.filter((u) => `${u.address} ${u.holder} ${u.mac ?? ""} ${u.lease?.hostName ?? ""} ${u.customer?.accountRef ?? ""} ${u.customer?.name ?? ""} ${u.device?.name ?? ""}`.toLowerCase().includes(lower));
   const within = ip ? prefixes.filter((p) => { const x = parsePrefix(p.cidr); return x && containsIp(x, ip); }).map((p) => p.cidr) : [];
   return {
     within,

@@ -412,10 +412,18 @@ memory and each disk are shown, and the disk alarm follows the fullest disk.
    static IPs and PPPoE session addresses are known already; routers' interface addresses and ARP
    tables are read every hour (**Read routers now** to refresh). Record the others by hand
    (a gateway, CCTV at the PoP, an address to keep free).
-3. **VLANs**: record them; VLAN numbers in device interface names (vlan300, ether1.300) are suggested.
-4. **Problems** lists conflicts: an address used by two customers or two devices, a fixed address
-   inside a pool, a reserved address in use, a pool nearly full.
-Nothing here changes a router: it is your records plus what the routers already report over SNMP.
+3. **Router pools** and **DHCP leases** (MikroTik): give the router the read-only REST API login
+   from **Config backups → Login → Add** (the same login backups use: a user in a group with
+   read, api and rest-api rights). Every 15 minutes FiberOps reads its DHCP leases (address, MAC,
+   the name the device gave, dynamic or reserved) and its address pools with how much of each is
+   handed out (DHCP and PPPoE). Leases show under **Addresses** (search a device name such as
+   `laptop-ada`); pools under **Router pools**, with the recorded prefix holding each.
+4. **VLANs**: record them; VLAN numbers in device interface names (vlan300, ether1.300) are suggested.
+5. **Problems** lists conflicts: an address used by two customers or two devices, a fixed address
+   inside a pool (yours or the router's), DHCP handing out a customer's fixed address, two MACs on
+   one address (ARP and DHCP), a reserved address in use, a pool nearly full (yours or the router's).
+Nothing here changes a router: it is your records plus what the routers already report (SNMP, and
+for MikroTik the REST API, read only).
 
 OLTs that list each customer's ONU as an interface (VSOL `GPON01ONU1`, `GPON01ONU2`…) have those
 entries shown as **ONT on a PON port**, not ports: a customer switching off is not a port-down
