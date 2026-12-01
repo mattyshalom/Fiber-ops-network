@@ -425,6 +425,14 @@ memory and each disk are shown, and the disk alarm follows the fullest disk.
 Nothing here changes a router: it is your records plus what the routers already report (SNMP, and
 for MikroTik the REST API, read only).
 
+The serious ones also become **alarms** on the router involved, so they reach Telegram through your
+alert rules: **IP address conflict** (major: two customers or two devices on one address, two MACs
+answering for one address, DHCP handing out a customer's fixed address) and **address pool full**
+(a MikroTik pool: warning at 90 %, major when full). One alarm per router lists everything wrong; it
+opens only after the problem has lasted 30 minutes (addresses that simply moved do not alarm) and
+clears by itself. Problems not tied to any router (two subscriptions recorded with the same static
+IP) stay on the Problems tab only.
+
 OLTs that list each customer's ONU as an interface (VSOL `GPON01ONU1`, `GPON01ONU2`…) have those
 entries shown as **ONT on a PON port**, not ports: a customer switching off is not a port-down
 alarm. The PON port itself (`GPON0/1`) still alarms. On MikroTik routers, PPPoE / L2TP / SSTP /

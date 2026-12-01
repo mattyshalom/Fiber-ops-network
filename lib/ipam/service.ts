@@ -81,7 +81,8 @@ export function prefixTree(prefixes: PrefixRow[], used: Used[]) {
   });
 }
 
-export type Problem = { kind: string; severity: "error" | "warning"; address?: string; cidr?: string; message: string };
+/** `deviceIds`: the monitored devices it involves (IP alarms are raised on them; lib/ipam/alarms.ts). */
+export type Problem = { kind: string; severity: "error" | "warning"; address?: string; cidr?: string; message: string; deviceIds?: string[]; key?: string };
 export type RouterPoolRow = { name: string; ranges: string; size: number; used: number; device: { id: string; name: string } };
 
 /** Conflicts and risks, worked out from the same picture (and the routers' own pools, when read). */
@@ -96,12 +97,14 @@ export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date
     // Customers holding the same address (assigned, static on a subscription, or in a session online now).
     const holders = new Map<string, string>();
     for (const u of list) if (u.customer && (u.source !== "SESSION" || u.online)) holders.set(u.customer.id, `${u.customer.accountRef} (${u.source === "SESSION" ? "PPPoE session" : u.source === "SUBSCRIPTION" ? "static on subscription" : "assigned"})`);
-    if (holders.size > 1) problems.push({ kind: "TWO_CUSTOMERS", severity: "error", address, message: `${address} is used by ${[...holders.values()].join(" and ")}.` });
+    const ids = (rows: Used[]) => [...new Set(rows.flatMap((u) => (u.device ? [u.device.id] : [])))];
+    if (holders.size > 1) problems.push({ kind: "TWO_CUSTOMERS", severity: "error", address, key: `TWO_CUSTOMERS:${address}`, deviceIds: ids(list), message: `${address} is used by ${[...holders.values()].join(" and ")}.` });
     const devices = new Set(list.filter((u) => u.source === "INTERFACE").map((u) => u.device?.name));
-    if (devices.size > 1) problems.push({ kind: "TWO_DEVICES", severity: "error", address, message: `${address} is configured on ${[...devices].join(" and ")}.` });
+    if (devices.size > 1) problems.push({ kind: "TWO_DEVICES", severity: "error", address, key: `TWO_DEVICES:${address}`, deviceIds: ids(list.filter((u) => u.source === "INTERFACE")), message: `${address} is configured on ${[...devices].join(" and ")}.` });
     // ARP and bound DHCP leases: two MACs on one address means two devices may be using it.
-    const macs = new Set(list.filter((u) => (u.source === "ARP" || (u.source === "DHCP" && u.lease?.bound)) && u.mac && (u.at?.getTime() ?? 0) >= dayAgo).map((u) => u.mac));
-    if (macs.size > 1) problems.push({ kind: "TWO_MACS", severity: "error", address, message: `${address} answered from ${macs.size} different MAC addresses in the last day (${[...macs].join(", ")}): two devices may be using it.` });
+    const macRows = list.filter((u) => (u.source === "ARP" || (u.source === "DHCP" && u.lease?.bound)) && u.mac && (u.at?.getTime() ?? 0) >= dayAgo);
+    const macs = new Set(macRows.map((u) => u.mac));
+    if (macs.size > 1) problems.push({ kind: "TWO_MACS", severity: "error", address, key: `TWO_MACS:${address}`, deviceIds: ids(macRows), message: `${address} answered from ${macs.size} different MAC addresses in the last day (${[...macs].join(", ")}): two devices may be using it.` });
     const reserved = list.find((u) => u.source === "ASSIGNMENT" && u.kind === "RESERVED");
     const live = list.find((u) => (u.source === "ARP" || (u.source === "SESSION" && u.online) || (u.source === "DHCP" && u.lease?.bound)) && (u.at?.getTime() ?? 0) >= dayAgo);
     if (reserved && live) problems.push({ kind: "RESERVED_IN_USE", severity: "warning", address, message: `${address} is reserved but in use (${live.holder}).` });
@@ -111,7 +114,7 @@ export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date
     const routerPool = fixed && poolRanges.find((p) => inRanges(p.ranges, fixed.ip));
     if (fixed && routerPool) problems.push({ kind: "STATIC_IN_ROUTER_POOL", severity: "warning", address, message: `${address} (${fixed.holder}) is a fixed address inside the pool "${routerPool.pool.name}" on ${routerPool.pool.device.name} (${routerPool.pool.ranges}): the router may hand it to someone else.` });
     const handedOut = fixed && list.find((u) => u.source === "DHCP" && u.lease?.dynamic && u.lease.bound);
-    if (fixed && handedOut) problems.push({ kind: "DHCP_ON_FIXED", severity: "error", address, message: `${address} is fixed for ${fixed.holder}, but DHCP gave it to ${handedOut.holder}.` });
+    if (fixed && handedOut) problems.push({ kind: "DHCP_ON_FIXED", severity: "error", address, key: `DHCP_ON_FIXED:${address}`, deviceIds: ids([handedOut]), message: `${address} is fixed for ${fixed.holder}, but DHCP gave it to ${handedOut.holder}.` });
     if (parsed.length && (fixed || list.some((u) => u.source === "ASSIGNMENT")) && !parsed.some((p) => containsIp(p.prefix, list[0].ip))) {
       problems.push({ kind: "OUTSIDE_PREFIX", severity: "warning", address, message: `${address} (${list[0].holder}) is not inside any recorded prefix.` });
     }
@@ -123,7 +126,7 @@ export function findProblems(prefixes: PrefixRow[], used: Used[], now = new Date
   }
   for (const p of pools) {
     const pct = p.size ? Math.round((p.used / p.size) * 1000) / 10 : 0;
-    if (p.size && pct >= 90) problems.push({ kind: "ROUTER_POOL_NEARLY_FULL", severity: pct >= 100 ? "error" : "warning", message: `The pool "${p.name}" on ${p.device.name} (${p.ranges}) is ${pct} % used (${p.used} of ${p.size}).` });
+    if (p.size && pct >= 90) problems.push({ kind: "ROUTER_POOL_NEARLY_FULL", severity: pct >= 100 ? "error" : "warning", key: `POOL:${p.device.id}:${p.name}`, deviceIds: [p.device.id], message: `The pool "${p.name}" on ${p.device.name} (${p.ranges}) is ${pct} % used (${p.used} of ${p.size}).` });
   }
   return problems.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
 }

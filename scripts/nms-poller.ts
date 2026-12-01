@@ -3,6 +3,7 @@ import { prunePingEvents, runPingWatchCycle } from "@/lib/nms/ping-watch";
 import { flags } from "@/lib/feature-flags";
 import { runOntCycle } from "@/lib/nms/onts";
 import { runIpamCycle } from "@/lib/ipam/collect";
+import { runIpamAlarmCycle } from "@/lib/ipam/alarms";
 import { runConfigBackups } from "@/lib/config-backup/service";
 import { runNeighborCycle } from "@/lib/nms/neighbors";
 import { pruneSamples, runPollCycle } from "@/lib/nms/poller";
@@ -77,6 +78,12 @@ async function main() {
         for (const r of await runIpamCycle()) console.info(r.leases !== undefined ? `[nms] ${r.device} DHCP: ${r.leases} lease(s), ${r.pools} pool(s)${r.complete ? "" : ` (${r.error})`}` : `[nms] ${r.device} IP addresses: ${r.addresses} own, ${r.arp} in ARP${r.complete ? "" : ` (incomplete: ${r.error})`}`);
       } catch (error) {
         console.error("[nms] IP address read failed.", error instanceof Error ? error.message : error);
+      }
+      // IP conflicts and full router pools become alarms (every 5 minutes per organization).
+      try {
+        for (const r of await runIpamAlarmCycle()) if (r.changes) console.info(`[nms] ${r.organization} IP alarms: ${r.alarming} problem(s) alarming, ${r.changes} alarm change(s).`);
+      } catch (error) {
+        console.error("[nms] IP alarm check failed.", error instanceof Error ? error.message : error);
       }
       await new Promise((resolve) => setTimeout(resolve, 60_000));
     }

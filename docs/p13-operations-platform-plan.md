@@ -498,7 +498,22 @@ real OLT: walk one ZTE OLT before relying on it (docs/p7-nms.md §30). No temper
   pools and customer blocks 90 % full. **Suggestions**: networks seen on router interfaces that no
   prefix covers, one click to add.
 - **Search**: an address, a network, a customer, a MAC.
-- Not done: CGNAT port-block tracking, IP conflict alarms. (MikroTik DHCP leases and pools: below.)
+- Not done: CGNAT port-block tracking. (MikroTik DHCP leases and pools, and IP conflict alarms: below.)
+
+### IP conflict alarms (2026-12-01). Alarms only; nothing changes a device
+- `lib/ipam/alarms.ts`: every 5 minutes per organization (poller, after the address reads) IPAM's
+  problems are worked out and the serious ones become alarms on the device they involve
+  (`Problem.deviceIds` / `key`, set by `findProblems`):
+  `IP_CONFLICT` (MAJOR): two customers, two devices, two MACs (ARP / bound DHCP), DHCP on a fixed
+  address; `IP_POOL_FULL`: a router pool at 90 % (WARNING) or full (MAJOR).
+- One alarm per device and type, its detail listing every item; updated in place (an acknowledgement
+  is kept), cleared with an event when nothing is left; recovery messages go out like other types.
+- A problem must last 30 minutes first (first-seen times kept in `NmsWorkerState`
+  `ipam.conflicts.<org>`); one that goes away starts the wait again. Problems involving no monitored
+  device stay on the Problems tab. Not an incident type.
+- Tests: `lib/ipam/alarms.test.ts` (what alarms, the 30-minute wait, grouping and severity);
+  `tests/integration/ipam-alarms.test.ts` (wait, open per type, records-only problem ignored,
+  unchanged, acknowledgement kept on change, clear).
 
 ### MikroTik DHCP leases and pools for IPAM (2026-12-01). Reads only
 - **How**: RouterOS v7 REST API, GET only (`lib/nms/routeros-rest.ts`), with the REST login saved for
