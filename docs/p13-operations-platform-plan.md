@@ -399,6 +399,28 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   sends to own or typed address, audit, wallet; route permissions and other organizations).
 - Not done: a per-customer "no e-mails" choice, HTML e-mails, e-mailing statements.
 
+### Security hardening (2026-12-01)
+- **Packages**: Next.js 15.5.29; MapLibre 6.20 (namespace imports; the critical sanitizer advisory);
+  npm overrides pin postcss ^8.5.34, effect ^3.22.5 and deepmerge-ts ^8.0.2 (inside the Prisma CLI;
+  Prisma 7 is a separate, planned major upgrade). `npm audit --omit=dev`: 0 vulnerabilities.
+- **Headers** (`next.config.ts`): Content-Security-Policy (scripts and styles from the site only,
+  https-only connections for map tiles, blob workers for the map, `frame-ancestors 'self'`,
+  `object-src 'none'`), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS in
+  production. 'unsafe-inline' for scripts remains (Next.js inline scripts without per-request nonces).
+- **Source-free image** (`Dockerfile`, two stages): Next.js standalone output; workers and admin
+  commands compiled and minified with esbuild (`scripts/build-workers.mjs`), package.json scripts
+  rewritten to run them in the image; dev packages pruned; only `prisma/schema.prisma` and migrations.
+  `prisma` moved to dependencies (the migrate service needs its CLI). Verified: 0 TypeScript files in
+  the image, health, pages and commands work.
+- **Licence**: proprietary `LICENSE` (Nigeria Copyright Act 2022, Berne / WCT), `UNLICENSED` in
+  package.json, notices in README and compiled files.
+- **Privacy notice** (`app/privacy/[orgId]`, NDPA 2023 / GAID): controller and contact from the
+  organization's document details, data, purposes and lawful bases, sharing, retention, security,
+  rights, NDPC; linked from every customer page and the sign-up form.
+- **Dependabot** (`.github/dependabot.yml`): weekly npm and Docker update pull requests.
+- Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
+  GitHub account security, penetration test before billing goes live, NDPA registration duties.
+
 ### Map of field jobs (2026-12-01). Screen only
 - Field jobs → To do → **Map** (`app/jobs-map.tsx`, loaded on demand with `next/dynamic`, so the
   offline phone page stays light): open jobs as pins from the job's latitude / longitude (already set

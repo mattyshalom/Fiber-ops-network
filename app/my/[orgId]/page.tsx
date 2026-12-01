@@ -54,7 +54,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
   const org = UUID.test(orgId) && (await hasModule(orgId, "subscribers")) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
   if (!org) return <main className="usage-page"><section className="usage-card usage-message"><h1>Page not found</h1><p>Check the address you were given.</p></section></main>;
   const session = await customerSession(orgId);
-  if (!session) return <main className="usage-page"><BrandStyle settings={org.settings} /><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;
+  if (!session) return <main className="usage-page"><BrandStyle settings={org.settings} /><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section><p className="privacy-link"><a href={`/privacy/${orgId}`}>Privacy notice</a></p></main>;
 
   const [d, check] = await Promise.all([portalData(orgId, session.customerId), connectionCheck(orgId, session.customerId)]);
   const checkView = { ...check, since: check.since?.toISOString() ?? null, checkedAt: check.checkedAt?.toISOString() ?? null };
@@ -96,6 +96,7 @@ export default async function MyAccount({ params, searchParams }: { params: Prom
 
       <footer className="usage-foot">{d.org.supportPhone || d.org.supportEmail ? <>Help: {d.org.supportPhone}{d.org.supportPhone && d.org.supportEmail ? " · " : ""}{d.org.supportEmail} · </> : null}<Link href="?tab=support">Ask for help</Link></footer>
     </section>
+    <p className="privacy-link"><a href={`/privacy/${orgId}`}>Privacy notice</a></p>
   </main>;
 }
 

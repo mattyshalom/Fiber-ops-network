@@ -69,6 +69,7 @@ export function JoinForm({ orgId, plans }: { orgId: string; plans: Plan[] }) {
       </label>)}
     </fieldset>}
     <label><span className="my-label">Anything we should know? (optional)</span><textarea id="join-message" className="text-input" rows={2} placeholder="Best time to call, building type, number of floors…" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></label>
+    <p className="my-sub join-privacy">We use these details to check coverage, contact you and set up your service, as explained in our <a href={`/privacy/${orgId}`} target="_blank" rel="noopener noreferrer">privacy notice</a>.</p>
     <label className="join-consent"><input id="join-whatsapp" type="checkbox" checked={form.whatsappOptIn} onChange={(e) => setForm({ ...form, whatsappOptIn: e.target.checked })} /> You may send me service messages on WhatsApp (bills, receipts, outages).</label>
     {/* A field people never see; bots fill it in. */}
     <label className="join-hp" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></label>

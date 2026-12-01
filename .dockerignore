@@ -16,3 +16,4 @@ backups
 .deploy
 *.dump
 *.backup
+dist

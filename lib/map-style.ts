@@ -1,4 +1,4 @@
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 
 /** The street basemap every map uses (OpenStreetMap raster, dimmed for dark mode), or NEXT_PUBLIC_BASEMAP_STYLE_URL. */
 const defaultStyle: maplibregl.StyleSpecification = {

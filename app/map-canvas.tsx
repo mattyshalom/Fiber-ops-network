@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { streetStyle } from "@/lib/map-style";
 import { LocateFixed, LocateOff, MapPin, Satellite, Search, X } from "lucide-react";
 import { useTheme } from "@/app/theme";

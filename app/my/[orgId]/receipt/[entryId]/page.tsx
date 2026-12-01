@@ -35,5 +35,6 @@ export default async function Receipt({ params }: { params: Promise<{ orgId: str
       </dl>
       <footer className="usage-foot my-print-hide"><PrintButton /> · <Link href={`/my/${orgId}`}>Back to your account</Link></footer>
     </section>
+    <p className="privacy-link"><a href={`/privacy/${orgId}`}>Privacy notice</a></p>
   </main>;
 }

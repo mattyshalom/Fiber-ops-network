@@ -1,5 +1,8 @@
 # ThinkNet FiberOps
 
+> Copyright (c) 2025–2026 ThinkNet. All rights reserved. Proprietary and confidential: no copying,
+> distribution, modification or reverse engineering without a signed agreement. See [LICENSE](LICENSE).
+
 ThinkNet FiberOps is a private, synthetic-data-first fiber network operations workspace. The current runnable slice provides organization-scoped sign-in, a persistent GIS asset map, asset editing and export, and an explicit strand-to-strand connectivity foundation.
 
 ## Current implementation

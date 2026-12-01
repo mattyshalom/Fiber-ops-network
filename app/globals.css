@@ -3697,3 +3697,11 @@ body { background:
 .jobs-map-popup strong { font-size: 13px; }
 .jobs-map-popup button { margin-top: 6px; justify-self: start; min-height: 32px; }
 .jobs-map-unplaced ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+
+/* ---- Privacy notice (2026-12-01) ---- */
+.privacy-notice h2 { margin: 16px 0 4px; font-size: 15px; }
+.privacy-notice ul { display: grid; gap: 6px; margin: 4px 0; padding-left: 18px; }
+.privacy-notice p, .privacy-notice li { line-height: 1.55; }
+.privacy-link { margin: 12px 0 0; text-align: center; font-size: 12px; }
+.privacy-link a { color: var(--brand-grey, #6e6e6e); }
+.join-privacy { margin: 4px 0; }

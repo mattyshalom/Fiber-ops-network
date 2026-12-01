@@ -1,0 +1,26 @@
+# Dependabot (2026-12-01): weekly pull requests to update packages and Docker base images.
+# Security fixes are proposed straight away when Dependabot security updates are on
+# (GitHub → Settings → Code security → Dependabot alerts and security updates).
+# Nothing is merged by itself: review, run the tests, then merge.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      # Small updates together in one pull request; major versions one at a time.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Prisma 7 is a major migration (planned separately).
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/client"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: docker
+    directory: /docker/freeradius
+    schedule: { interval: weekly, day: monday }

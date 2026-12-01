@@ -32,5 +32,6 @@ export default async function Paused({ params }: { params: Promise<{ orgId: stri
       {canPay && <p><a className="primary-button paused-pay" href={`/my/${orgId}`}>Sign in to pay</a></p>}
       <p className="paused-foot">Already paid? Wait a minute, then reload. If it is still paused after 10 minutes, contact us with your account number.</p>
     </section>
+    <p className="privacy-link"><a href={`/privacy/${orgId}`}>Privacy notice</a></p>
   </main>;
 }

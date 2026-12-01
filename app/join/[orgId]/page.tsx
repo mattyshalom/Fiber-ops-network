@@ -32,5 +32,6 @@ export default async function Join({ params }: { params: Promise<{ orgId: string
         <p className="my-sub">This page is not taking requests at the moment. Please contact us directly.</p>
       </>}
     </section>
+    <p className="privacy-link"><a href={`/privacy/${orgId}`}>Privacy notice</a></p>
   </main>;
 }

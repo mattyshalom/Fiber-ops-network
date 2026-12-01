@@ -728,6 +728,43 @@ It runs on your server; no data leaves it.
 
 ---
 
+## 11a. Security and privacy
+
+**Who:** the owner (ThinkNet) and whoever runs the server.
+
+### What FiberOps does
+- Sign-in: passwords stored as bcrypt hashes, a lock after 5 wrong tries, sessions that end after 8
+  hours or when the password changes, two-step sign-in (required for device changes; can be required
+  for admins and NOC under Staff management).
+- Each organization sees only its own data; each role only what it needs; sensitive actions are in
+  the audit log; saved device logins and payment keys are stored encrypted.
+- Browser protection on every page: no other site can show FiberOps in a frame, scripts and styles
+  only from FiberOps, map tiles only over HTTPS, and forced HTTPS (HSTS) on the server.
+- Customers see a **Privacy notice** on every customer page (`/privacy/<organization>`), filled in
+  from your company details (Billing cycle → Invoices and receipts). It is a template: have your
+  data protection officer or adviser review it.
+- The production image holds no source code: the web app and the workers are compiled and minified;
+  only packages, database migrations and the compiled files are in it.
+- GitHub proposes package and Docker updates weekly (Dependabot); review, test and merge them.
+
+### What only you can do
+1. **Set `WEBHOOK_SECRET_KEY`** in `.env` before going live (32 random bytes, base64:
+   `openssl rand -base64 32`), so stored secrets do not depend on `SESSION_SECRET`. Set it once and
+   keep it: changing it makes stored device logins and payment keys unreadable (enter them again).
+2. **Encrypt the disks** of every computer that holds the database or backups (BitLocker on Windows,
+   full-disk encryption on Ubuntu), keep backups off-site and encrypted, and delete old dumps.
+3. **Require two-step sign-in** for administrators and NOC (Staff management).
+4. **GitHub**: two-step sign-in on every account with access, only the people who need it as
+   collaborators, branch protection on `main`, and Dependabot alerts on (Settings → Code security).
+5. **Licence**: the code is proprietary (`LICENSE`). Give it to an ISP only under a signed agreement,
+   and prefer hosting it yourself (they use it in the browser) to installing it on their servers.
+6. **Before billing goes live**: a penetration test by an independent tester.
+7. **Data protection (NDPA 2023)**: the ISP is the data controller. It should register with the
+   NDPC if required, name a data protection contact, keep a record of processing, answer customers'
+   requests within a month, and report breaches to the NDPC within 72 hours.
+
+---
+
 ## 12. Billing: plans
 
 **Who:** administrators.

@@ -75,7 +75,10 @@ describe("usage figures", () => {
     expect(day.body.points.length).toBeGreaterThan(10);
     expect(day.body.stats.p95UtilPct).toBe(30);
     const month = await readJson<{ source: string; daily: unknown[] }>(await customerUsageRoute(request(`/api/nms/customers/${ids.hotel}/usage?period=${new Date(now).toISOString().slice(0, 7)}`), params({ customerId: ids.hotel })));
-    expect(month.body.source).toBe("HOUR");
+    // This month so far: hourly totals, except on the first two days of a month, when it is still
+    // short enough (48 hours) to be drawn from the raw 5-minute samples (lib/nms/buckets.ts).
+    const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
+    expect(month.body.source).toBe(now - monthStart <= 48 * 3_600_000 ? "RAW" : "HOUR");
     expect(month.body.daily!.length).toBeGreaterThanOrEqual(1);
   });
 
