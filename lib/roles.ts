@@ -130,3 +130,9 @@ export function canManageNms(role: string) {
 export function canOperateNms(role: string) {
   return NMS_OPERATOR_ROLES.has(role);
 }
+
+/** Who works with field jobs (T10): technicians and the people who send them. */
+const FIELD_JOB_ROLES = new Set([...ADMIN_ROLES, "NOC_ENGINEER", "FIELD_SUPERVISOR", "CUSTOMER_SUPPORT", "ENGINEER"]);
+export function canUseFieldJobs(role: string) {
+  return FIELD_JOB_ROLES.has(role);
+}

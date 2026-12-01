@@ -1000,10 +1000,27 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
    the new ONU's serial for a replacement, and the customer's signature.
 4. After an ONU replacement, register the new ONU on the OLT; FiberOps links it to the customer by
    its serial.
+5. **Working with no signal.** Technicians open **`/field`** on their phone (for example
+   `https://<your FiberOps address>/field`) and use the browser's **Add to Home screen**: it opens
+   straight to their jobs. While they have signal, their jobs and each job's page are saved on the
+   phone. With no signal they can still open their jobs, call, get directions, press **On my way** /
+   **On site**, take photos and **Finish the job**; these wait on the phone ("not sent yet") and are
+   sent in order as soon as there is signal while FiberOps is open, with the time each was actually
+   done. Sending the same thing twice on a weak signal is harmless (it is done once).
+   - If the office changed the job meanwhile (reassigned, cancelled, materials no longer in the
+     van), the change is **refused**: the job shows why, with **Try again** or **Discard**.
+   - Customers' details are kept only on the technician's own phone, for their own jobs, for 14
+     days at most, and are deleted when they sign out (they are warned if something is unsent) or
+     when someone else signs in on that phone.
+   - Opening `/field` with no signal at all works after it has been opened once with signal on the
+     server version (not on a development copy); the full app still needs signal.
 
 ### Check it worked
 - A test job moves through on the way → on site → done; its photos and signature show on the job.
 - Inventory shows the materials leaving the van, linked to the job.
+- On a phone: open `/field` with signal, open a job, then switch on flight mode. The job still
+  opens; press **On site** and add a photo (both show "not sent yet"). Switch flight mode off: within
+  half a minute they are sent and the job shows the time you pressed **On site**.
 
 ---
 

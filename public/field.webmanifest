@@ -1,0 +1,11 @@
+{
+  "name": "FiberOps field jobs",
+  "short_name": "Jobs",
+  "description": "Your field jobs, also with no signal.",
+  "start_url": "/field",
+  "scope": "/field",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#09aeee",
+  "icons": [{ "src": "/field-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

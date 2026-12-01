@@ -3,6 +3,7 @@ import { notifyMentions } from "@/lib/chat/notify-mentions";
 import { flags } from "@/lib/feature-flags";
 import { runAlarmIncidents } from "@/lib/nms/alarm-incidents";
 import { sendDueLowStockAlerts } from "@/lib/inventory-stock";
+import { forgetOldSyncs } from "@/lib/jobs/offline";
 import { configuredSenders, channelStatus, deliverNotifications, planNotifications } from "@/lib/nms/notify";
 import { telegramConfig } from "@/lib/nms/telegram";
 import { processTelegramUpdates } from "@/lib/nms/telegram-bot";
@@ -53,6 +54,7 @@ async function main() {
   const telegram = telegramConfig();
   let incidentsAt = 0;
   let stockAt = 0;
+  let syncTidyAt = 0;
   while (!stopRequested) {
     try {
       if (telegram) await processTelegramUpdates(telegram).catch((error) => console.error("[nms-notifier] Telegram updates:", error instanceof Error ? error.message : error));
@@ -74,6 +76,11 @@ async function main() {
         for (const r of await sendDueLowStockAlerts().catch((error) => { console.error("[nms-notifier] Low stock:", error instanceof Error ? error.message : error); return []; })) {
           if (r.low) console.info(`[nms-notifier] low stock: ${r.low} item(s), sent to ${r.sent} chat(s).`);
         }
+      }
+      // Offline job actions are remembered 30 days, so a phone's late repeat is still recognised.
+      if (Date.now() - syncTidyAt >= 3_600_000) {
+        syncTidyAt = Date.now();
+        await forgetOldSyncs().catch((error) => console.error("[nms-notifier] Job sync tidy-up:", error instanceof Error ? error.message : error));
       }
       if (flags.chat) {
         const mentions = await notifyMentions(senders);

@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { JobError, type Actor, canDispatch } from "@/lib/jobs/service";
+import { JobError, type Actor, canDispatch, sentLater } from "@/lib/jobs/service";
 import { normalizeSerial } from "@/lib/nms/olt-huawei";
 import { prisma } from "@/lib/prisma";
 
@@ -70,7 +70,8 @@ async function returnOld(tx: Prisma.TransactionClient, actor: Actor, vanId: stri
   return true;
 }
 
-export async function completeJob(actor: Actor, id: bigint, input: CompleteInput) {
+/** `at`: when the technician finished (sent later from a phone that was offline); default now. */
+export async function completeJob(actor: Actor, id: bigint, input: CompleteInput, at?: Date) {
   const job = await prisma.fieldJob.findFirst({ where: { id, organizationId: actor.organizationId } });
   if (!job) throw new JobError("Job not found.", 404);
   if (job.assignedToId !== actor.id && !canDispatch(actor.role)) throw new JobError("This job is not assigned to you.", 403);
@@ -88,7 +89,8 @@ export async function completeJob(actor: Actor, id: bigint, input: CompleteInput
   const technician = job.assignedToId ?? actor.id;
   const van = input.materials.length || replacement ? await vanOf(actor.organizationId, technician) : null;
   if (input.materials.length && !van) throw new JobError("No van or bag is set up for this technician in Inventory, so materials cannot be taken from it.", 409);
-  const now = new Date();
+  const now = at ?? new Date();
+  const late = at && sentLater(at) ? `; finished at ${at.toISOString()}, sent later from a phone that was offline` : "";
 
   const result = await prisma.$transaction(async (tx) => {
     const used: string[] = [];
@@ -112,7 +114,7 @@ export async function completeJob(actor: Actor, id: bigint, input: CompleteInput
       await tx.ontDiscovery.updateMany({ where: { organizationId: actor.organizationId, serial: { equals: newSerial!, mode: "insensitive" }, reviewedAt: null }, data: { intendedCustomerId: job.customerId } });
       // The old ONT row keeps the customer until the OLT shows the change (T2 records SERIAL_CHANGED and keeps the link).
     }
-    const label = `Job #${id} done${used.length ? `; used ${used.join(", ")}` : ""}${replacement ? `; ONU ${oldSerial ?? "?"} → ${newSerial}${returned ? " (old one back in the van as faulty)" : ""}` : ""}`;
+    const label = `Job #${id} done${used.length ? `; used ${used.join(", ")}` : ""}${replacement ? `; ONU ${oldSerial ?? "?"} → ${newSerial}${returned ? " (old one back in the van as faulty)" : ""}` : ""}${late}`;
     await tx.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: "FIELD_JOB_DONE", entityType: "FieldJob", entityId: id.toString(), details: { label } } });
     if (job.incidentId) await tx.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: "INCIDENT_FIELD_UPDATE", entityType: "Incident", entityId: job.incidentId, details: { label: `Technician finished job #${id}: ${input.outcome.slice(0, 300)}` } } });
     return { used, returned };

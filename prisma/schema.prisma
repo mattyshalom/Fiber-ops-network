@@ -2879,11 +2879,30 @@ model FieldJob {
   ont              NmsOnt?             @relation(fields: [ontId], references: [id], onDelete: SetNull)
   photos           FieldJobPhoto[]
   materials        InventoryMovement[]
+  syncs            FieldJobSync[]
 
   @@unique([serviceRequestId, kind])
   @@index([organizationId, status, scheduledAt])
   @@index([organizationId, assignedToId, status])
   @@index([incidentId])
+}
+
+/// An action a technician's phone queued while offline and sent later (on the way, on site, a photo,
+/// finishing). The id is made on the phone, so an action sent twice (the answer was lost on a weak
+/// signal) is done once: the second time gets the first answer back. Kept 30 days.
+model FieldJobSync {
+  id             String   @id @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String   @db.Uuid
+  jobId          BigInt
+  kind           String
+  /// The answer given the first time; null while it is being done.
+  result         Json?
+  createdAt      DateTime @default(now())
+  job            FieldJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([jobId])
 }
 
 /// A photo taken on a job (evidence: before / after, the fault, the installation).

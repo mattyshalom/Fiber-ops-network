@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
 import { attachmentType, cleanFileName, IMAGE_TYPES, imageSize, MAX_ATTACHMENT_BYTES } from "@/lib/chat/attachments";
-import { jobsSession, visibleJob } from "@/lib/jobs/access";
+import { jobError, jobsSession, visibleJob } from "@/lib/jobs/access";
+import { actionTime, offlineIdOf, once } from "@/lib/jobs/offline";
 import { prisma } from "@/lib/prisma";
 import { RATE_LIMITS, rateLimited } from "@/lib/rate-limit";
 
 type Context = { params: Promise<{ id: string }> };
 const MAX_PHOTOS = 30;
 
-/** POST /api/jobs/:id/photos (multipart "file", optional "caption") — a photo on the job: images only, 8 MB (T10). */
+/**
+ * POST /api/jobs/:id/photos (multipart "file", optional "caption", optional "at") — a photo on the job: images only, 8 MB (T10).
+ * From a phone that was offline: X-Offline-Id makes a repeat harmless; "at" is when it was taken.
+ */
 export async function POST(request: Request, { params }: Context) {
   const { session, response } = await jobsSession();
   if (!session) return response;
@@ -30,6 +34,13 @@ export async function POST(request: Request, { params }: Context) {
   if (!type || !IMAGE_TYPES.has(type)) return NextResponse.json({ error: "Only photos (JPEG, PNG, WebP, GIF) can be added to a job." }, { status: 415 });
   const size = imageSize(bytes, type);
   const caption = String(form?.get("caption") ?? "").trim().slice(0, 200) || null;
-  const photo = await prisma.fieldJobPhoto.create({ data: { organizationId: session.organizationId, jobId: job.id, uploaderId: session.id, name, type, size: bytes.length, width: size?.width ?? null, height: size?.height ?? null, caption, data: bytes } });
-  return NextResponse.json({ id: photo.id, url: `/api/jobs/photos/${photo.id}`, caption }, { status: 201 });
+  const at = form?.get("at");
+  const createdAt = typeof at === "string" && at ? actionTime(at, job.createdAt) : undefined;
+  try {
+    const r = await once(session, job.id, "PHOTO", offlineIdOf(request), async () => {
+      const photo = await prisma.fieldJobPhoto.create({ data: { organizationId: session.organizationId, jobId: job.id, uploaderId: session.id, name, type, size: bytes.length, width: size?.width ?? null, height: size?.height ?? null, caption, data: bytes, ...(createdAt ? { createdAt } : {}) } });
+      return { id: photo.id, url: `/api/jobs/photos/${photo.id}`, caption };
+    });
+    return NextResponse.json(r, { status: r.repeated ? 200 : 201 });
+  } catch (error) { return jobError(error); }
 }

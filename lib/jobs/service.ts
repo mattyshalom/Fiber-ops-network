@@ -126,16 +126,19 @@ export async function updateJob(actor: Actor, id: bigint, input: { assignedToId?
   ]);
 }
 
-/** The technician moves the job along: on the way, on site (or back). */
-export async function moveJob(actor: Actor, id: bigint, to: FieldJobStatus) {
+/** The technician moves the job along: on the way, on site (or back). `at`: when it happened (sent later from a phone that was offline). */
+export async function moveJob(actor: Actor, id: bigint, to: FieldJobStatus, at?: Date) {
   const job = await load(actor, id);
   if (!isMine(actor, job) && !canDispatch(actor.role)) throw new JobError("This job is not assigned to you.", 403);
   if (!NEXT[job.status]?.includes(to)) throw new JobError(`A job that is ${job.status.toLowerCase().replace("_", " ")} cannot go to ${to.toLowerCase().replace("_", " ")}.`, 409);
-  const now = new Date();
+  const now = at ?? new Date();
   await prisma.fieldJob.update({ where: { id }, data: { status: to, ...(to === "EN_ROUTE" && !job.startedAt ? { startedAt: now } : {}), ...(to === "ON_SITE" ? { arrivedAt: job.arrivedAt ?? now, startedAt: job.startedAt ?? now } : {}) } });
   // The incident's timeline shows the visit.
-  if (job.incidentId && (to === "EN_ROUTE" || to === "ON_SITE")) await incidentNote(actor, job.incidentId, `Technician ${to === "EN_ROUTE" ? "on the way" : "on site"} (job #${id}).`);
+  if (job.incidentId && (to === "EN_ROUTE" || to === "ON_SITE")) await incidentNote(actor, job.incidentId, `Technician ${to === "EN_ROUTE" ? "on the way" : "on site"} (job #${id})${at && sentLater(at) ? `, at ${at.toISOString()}; sent later from a phone that was offline` : ""}.`);
 }
+
+/** Sent more than 2 minutes after it happened. */
+export const sentLater = (at: Date, now = new Date()) => now.getTime() - at.getTime() > 120_000;
 
 async function incidentNote(actor: Actor, incidentId: string, text: string, db: Prisma.TransactionClient = prisma) {
   await db.auditEvent.create({ data: { organizationId: actor.organizationId, actorId: actor.id, action: "INCIDENT_FIELD_UPDATE", entityType: "Incident", entityId: incidentId, details: { label: text } } });

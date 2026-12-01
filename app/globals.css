@@ -3648,3 +3648,27 @@ body { background:
 .org-brand-swatch small { font-size: 10px; color: var(--text-body); }
 .org-brand-swatch.active { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
 .org-brand-swatch:disabled.active { opacity: 1; cursor: default; }
+
+/* ---- Offline job lists (2026-12-01): banner, unsent markers, refused changes, the /field page ---- */
+.jobs-offline { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #c99a3a55; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+.jobs-offline p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.jobs-offline svg { flex: none; }
+.jobs-offline a, .jobs-offline .text-action { color: inherit; font-weight: 600; text-decoration: underline; }
+.jobs-unsent { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text); font-size: 11px; }
+.jobs-unsent.bad, .jobs-refused { background: var(--bad-bg, #fde2e2); color: var(--bad-text, #9b1c1c); }
+.jobs-refused { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+.jobs-refused strong { display: flex; align-items: center; gap: 6px; }
+.jobs-refused ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.jobs-refused li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.jobs-refused li > span { flex: 1 1 220px; }
+.jobs-refused .nms-sub { color: inherit; opacity: .85; }
+.jobs-photo-pending { position: relative; display: block; }
+.jobs-photo-pending img { opacity: .7; }
+.jobs-photo-pending small { position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 1px 4px; border-radius: 6px; background: #000000a6; color: #fff; font-size: 10px; text-align: center; }
+.field-shell { min-height: 100vh; padding: 0 16px 32px; background: var(--canvas); }
+.field-shell .jobs { margin: 0 auto; }
+.field-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 860px; margin: 0 auto 12px; padding: 10px 0; border-bottom: 3px solid var(--brand); background: var(--canvas); }
+.field-top div { display: grid; line-height: 1.2; }
+.field-top small { color: var(--brand-grey); }
+.field-top nav { display: flex; align-items: center; gap: 12px; }
+[data-theme="dark"] .jobs-unsent.bad, [data-theme="dark"] .jobs-refused { background: #4a1d1d; color: #ffb4b4; }

@@ -376,8 +376,34 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `POST /api/jobs/:id/photos`, `GET/DELETE /api/jobs/photos/:id`, `GET /api/jobs/:id/signature`,
   `GET /api/jobs/options`. Migration `20261201180000_t10_field_jobs`.
   Tests: `tests/integration/field-jobs.test.ts`.
-- Not done: working offline (jobs need a connection), push notifications for new jobs, a map of all
-  jobs, time sheets.
+- Not done: push notifications for new jobs, a map of all jobs, time sheets. (Working offline: below.)
+
+### Offline job lists (2026-12-01). No device change
+Technicians keep working with no signal:
+- **On the phone** (`lib/jobs/field-store.ts`, IndexedDB): their own job lists and job pages (with
+  van stock) are saved whenever they load with signal (job pages at most every 5 minutes). Every
+  action (on my way, on site, photo, finishing) goes through one queue (`lib/jobs/field-queue.ts`,
+  pure and unit-tested) and is sent in order: now if possible, else every 30 s and when the phone
+  comes back online, while FiberOps is open. No signal / 408 / 429 / 5xx: kept and tried later; 401:
+  kept until the same person signs in again; other refusals: shown on the job (Try again / Discard).
+  The screens show the job as the technician left it ("not sent yet").
+- **Server** (`lib/jobs/offline.ts`): each queued action carries an id made on the phone
+  (`X-Offline-Id`); `FieldJobSync` (migration `20261201200000_field_job_offline_sync`) makes a repeat
+  return the first answer without doing it again (no second van-stock take, photo or incident note);
+  a refused action leaves no record, so a corrected one can be sent. Each carries `at`, the time it
+  was pressed, kept between the job's creation and now; startedAt / arrivedAt / doneAt and the photo
+  date use it, and notes say "sent later from a phone that was offline". Records are kept 30 days
+  (the notifier tidies up hourly).
+- **`/field`**: the job list on its own page for the phone, with a home-screen manifest and (in
+  production only) a service worker (`public/field-sw.js`) that keeps just this page and the app's
+  static files, so it opens with no signal. It never keeps `/api` answers or the sign-in page.
+- **Privacy**: only the signed-in person's own jobs; dropped after 14 days; wiped (with the service
+  worker's cache) on sign-out after a warning about unsent work, and when another person signs in.
+- Dispatching (new job, reassign, cancel) stays online-only. Photos already on the server do not show
+  with no signal (only their count).
+- Tests: `lib/jobs/field-queue.test.ts`; `tests/integration/field-jobs-offline.test.ts` (requests built
+  exactly as the phone builds them: times kept, repeats of moves / photos / finishing done once,
+  refusal leaves no trace, an id cannot be reused by someone else, 30-day tidy-up).
 
 ### T11. Inventory purchasing, exports and the management summary (2026-11-30). No device change
 - **Suppliers** (`InventorySupplier`; Inventory → Suppliers; inventory managers). Items get a unit

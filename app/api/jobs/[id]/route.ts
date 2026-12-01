@@ -3,6 +3,7 @@ import { z } from "zod";
 import { jobError, jobsSession, present, visibleJob } from "@/lib/jobs/access";
 import { vanOf, vanStock } from "@/lib/jobs/complete";
 import { jobSelect, moveJob, updateJob } from "@/lib/jobs/service";
+import { actionTime, offlineIdOf, once } from "@/lib/jobs/offline";
 import { prisma } from "@/lib/prisma";
 
 type Context = { params: Promise<{ id: string }> };
@@ -30,7 +31,8 @@ export async function GET(_request: Request, { params }: Context) {
 }
 
 const schema = z.union([
-  z.object({ status: z.enum(["ASSIGNED", "EN_ROUTE", "ON_SITE"]) }).strict(),
+  // at: when the technician pressed it (a phone that was offline sends it later, with X-Offline-Id).
+  z.object({ status: z.enum(["ASSIGNED", "EN_ROUTE", "ON_SITE"]), at: z.string().max(40).optional() }).strict(),
   z.object({ assignedToId: z.string().uuid().nullable().optional(), scheduledAt: z.string().datetime().nullable().optional(), details: z.string().trim().max(4000).nullable().optional(), cancel: z.boolean().optional(), reason: z.string().trim().max(300).nullable().optional() }).strict(),
 ]);
 
@@ -44,8 +46,11 @@ export async function PATCH(request: Request, { params }: Context) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid change." }, { status: 400 });
   try {
-    if ("status" in parsed.data) await moveJob(session, job.id, parsed.data.status);
-    else await updateJob(session, job.id, parsed.data);
+    if ("status" in parsed.data) {
+      const { status, at } = parsed.data;
+      return NextResponse.json(await once(session, job.id, `MOVE_${status}`, offlineIdOf(request), async () => { await moveJob(session, job.id, status, at ? actionTime(at, job.createdAt) : undefined); return { ok: true }; }));
+    }
+    await updateJob(session, job.id, parsed.data);
     return NextResponse.json({ ok: true });
   } catch (error) { return jobError(error); }
 }

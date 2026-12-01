@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { Camera, CheckCircle2, ChevronLeft, LoaderCircle, MapPin, Navigation, Phone, Plus, Trash2, Truck, Wrench, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import Link from "next/link";
+import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, CloudOff, LoaderCircle, MapPin, Navigation, Phone, Plus, RefreshCw, Trash2, Truck, Wrench, X } from "lucide-react";
+import { pendingView, type QueuedAction } from "@/lib/jobs/field-queue";
+import { claimFor, discard, onQueueChange, outbox, readSaved, retry, save, sendWaiting, submit as queueAction, syncState } from "@/lib/jobs/field-store";
 
 /**
  * Technician jobs (docs/p13-operations-platform-plan.md T10), made for a phone: the list of my
  * jobs (or all, for dispatchers), and a job page to call the customer, open the map, say "on my
  * way" / "on site", take photos, take materials from the van, record the ONU swap, get the
  * customer's signature, and finish.
+ *
+ * Works with no signal (2026-12-01): the technician's jobs and job pages are saved on the phone, and
+ * what they do (on my way, on site, photos, finishing) waits on the phone and is sent, in order,
+ * when the signal is back (lib/jobs/field-store.ts). Dispatching stays online-only.
  */
 
 type Kind = "INCIDENT" | "SURVEY" | "INSTALL" | "ONU_REPLACEMENT" | "MAINTENANCE";
@@ -32,8 +39,14 @@ const STATUS: Record<Status, { label: string; tone: string }> = {
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null);
 const mapLink = (j: Pick<Job, "latitude" | "longitude" | "address">) => (j.latitude !== null && j.longitude !== null ? `https://www.google.com/maps/dir/?api=1&destination=${j.latitude},${j.longitude}` : j.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.address)}` : null);
 
+/** No signal (or the server is out of reach): the screens fall back to what is saved on the phone. */
+class NoSignal extends Error {}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, { credentials: "include", ...init, headers: init?.body instanceof FormData ? init.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  let r: Response;
+  try { r = await fetch(path, { credentials: "include", ...init, headers: init?.body instanceof FormData ? init.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) } }); }
+  catch { throw new NoSignal("No signal. Try again when you are back online."); }
+  if (r.status === 502 || r.status === 503 || r.status === 504) throw new NoSignal("FiberOps cannot be reached right now. Try again in a moment.");
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((d as { error?: string }).error ?? "Request failed.");
   return d as T;
@@ -51,6 +64,48 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.85));
 }
 
+type Field = { queue: QueuedAction[]; signedOut: boolean; userId: string | null; sendNow: () => void };
+
+/** The phone's queue of unsent actions, sent every 30 seconds, when the phone says it is online again, and on demand. */
+function useField(userId: string | null): Field {
+  const [queue, setQueue] = useState<QueuedAction[]>([]);
+  const [signedOut, setSignedOut] = useState(false);
+  const refresh = useCallback(async () => { setQueue(await outbox()); setSignedOut(syncState.signedOut); }, []);
+  const sendNow = useCallback(() => { if (userId) void sendWaiting(userId).then(refresh); }, [userId, refresh]);
+  useEffect(() => {
+    void refresh();
+    const off = onQueueChange(() => void refresh());
+    window.addEventListener("online", sendNow);
+    const t = window.setInterval(sendNow, 30_000);
+    sendNow();
+    return () => { off(); window.removeEventListener("online", sendNow); window.clearInterval(t); };
+  }, [refresh, sendNow]);
+  return { queue, signedOut, userId, sendNow };
+}
+
+function FieldBanner({ field, savedAt }: { field: Field; savedAt: string | null }) {
+  const unsent = field.queue.filter((a) => a.state === "waiting").length;
+  const failed = field.queue.filter((a) => a.state === "failed").length;
+  if (!savedAt && !unsent && !failed && !field.signedOut) return null;
+  return <div className="jobs-offline" role="status">
+    {savedAt && <p><CloudOff size={14} aria-hidden /> <span><strong>No signal.</strong> Showing what was saved on this phone {when(savedAt)}.</span></p>}
+    {unsent > 0 && <p><RefreshCw size={14} aria-hidden /> <span>{unsent} change{unsent === 1 ? "" : "s"} waiting to be sent{field.signedOut ? "" : "; sent by themselves when there is signal while FiberOps is open"}.</span>
+      {!field.signedOut && <button type="button" className="text-action" onClick={field.sendNow}>Send now</button>}</p>}
+    {field.signedOut && <p><AlertTriangle size={14} aria-hidden /> <span>Your sign-in has ended. <Link href="/field">Sign in again</Link> as yourself to send them; signing in as someone else deletes them.</span></p>}
+    {failed > 0 && <p><AlertTriangle size={14} aria-hidden /> <span>{failed} change{failed === 1 ? " was" : "s were"} refused. Open the job to see why.</span></p>}
+  </div>;
+}
+
+let lastPrefetch = 0;
+/** Save every job of mine on the phone, so it opens with no signal (at most every 5 minutes). */
+async function prefetch(list: List) {
+  if (Date.now() - lastPrefetch < 5 * 60_000) return;
+  lastPrefetch = Date.now();
+  for (const j of list.jobs.filter((x) => x.assignedTo?.id === list.me.id)) {
+    try { await save(`job:${j.id}`, await call<Detail>(`/api/jobs/${j.id}`)); } catch (e) { if (e instanceof NoSignal) { lastPrefetch = 0; return; } }
+  }
+}
+
 export function JobsWorkspace() {
   const [scope, setScope] = useState<"mine" | "all">("mine");
   const [state, setState] = useState<"open" | "closed">("open");
@@ -58,12 +113,30 @@ export function JobsWorkspace() {
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const load = useCallback(async () => {
-    try { setData(await call<List>(`/api/jobs?scope=${scope}&state=${state}`)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Unable to load jobs."); }
+    // Only my own lists are kept on the phone (a dispatcher's "everyone's" list is not).
+    const key = scope === "mine" ? `list:${state}` : null;
+    try {
+      const list = await call<List>(`/api/jobs?scope=${scope}&state=${state}`);
+      await claimFor(list.me.id);
+      setData(list); setSavedAt(null); setError("");
+      if (key) await save(key, list);
+      if (state === "open") void prefetch(list);
+    } catch (e) {
+      const saved = e instanceof NoSignal && key ? await readSaved<List>(key) : null;
+      if (saved) { setData(saved.value); setSavedAt(saved.savedAt); setError(""); return; }
+      setError(e instanceof NoSignal ? `${e.message} ${key ? "This list has not been saved on this phone yet." : "Everyone's jobs are not kept on the phone; choose Mine."}` : e instanceof Error ? e.message : "Unable to load jobs.");
+    }
   }, [scope, state]);
   useEffect(() => { void load(); const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, [load]);
+  const field = useField(data?.me.id ?? null);
+  // Something just got sent: read the list again.
+  const sentAt = useRef(0);
+  useEffect(() => { if (syncState.lastSent > sentAt.current) { sentAt.current = syncState.lastSent; void load(); } }, [field.queue, load]);
+  const jobs = useMemo(() => (data?.jobs ?? []).map((j) => pendingView(j, field.queue)), [data, field.queue]);
 
-  if (openId) return <JobPage id={openId} me={data?.me ?? null} technicians={data?.technicians ?? []} onBack={() => { setOpenId(null); void load(); }} />;
+  if (openId) return <JobPage id={openId} me={data?.me ?? null} technicians={data?.technicians ?? []} field={field} onBack={() => { setOpenId(null); void load(); }} />;
   return <section className="jobs" aria-label="Field jobs">
     <div className="section-heading"><div><span className="eyebrow">FIELD WORK</span><h1>{scope === "mine" ? "My jobs" : "All jobs"}</h1>
       <p>{data?.me.van ? <><Truck size={13} aria-hidden /> Materials come from {data.me.van.name}.</> : "Faults, surveys, installations, ONU replacements and maintenance visits."}</p></div>
@@ -75,12 +148,14 @@ export function JobsWorkspace() {
       <button type="button" className={`nms-chip ${state === "open" ? "active" : ""}`} onClick={() => setState("open")}>To do</button>
       <button type="button" className={`nms-chip ${state === "closed" ? "active" : ""}`} onClick={() => setState("closed")}>Done (60 days)</button>
     </div>
+    <FieldBanner field={field} savedAt={savedAt} />
     {error && <div className="form-error">{error}</div>}
     {creating && data && <NewJob technicians={data.technicians} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpenId(id); }} />}
     {!data ? <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>
-      : !data.jobs.length ? <div className="ops-empty">{state === "open" ? "Nothing to do right now." : "No finished jobs in the last 60 days."}</div>
-      : <ul className="jobs-list">{data.jobs.map((j) => <li key={j.id}><button type="button" className="jobs-card" onClick={() => setOpenId(j.id)}>
-        <span className="jobs-card-top"><span className="nms-chip">{KIND[j.kind]}</span><span className={`bill-status ${STATUS[j.status].tone}`}>{STATUS[j.status].label}</span><small>#{j.id}</small></span>
+      : !jobs.length ? <div className="ops-empty">{state === "open" ? "Nothing to do right now." : "No finished jobs in the last 60 days."}</div>
+      : <ul className="jobs-list">{jobs.map((j) => <li key={j.id}><button type="button" className="jobs-card" onClick={() => setOpenId(j.id)}>
+        <span className="jobs-card-top"><span className="nms-chip">{KIND[j.kind]}</span><span className={`bill-status ${STATUS[j.status as Status].tone}`}>{STATUS[j.status as Status].label}</span><small>#{j.id}</small>
+          {j.unsent > 0 && <span className="jobs-unsent"><RefreshCw size={11} aria-hidden /> not sent yet</span>}{j.failed > 0 && <span className="jobs-unsent bad"><AlertTriangle size={11} aria-hidden /> refused</span>}</span>
         <strong>{j.title}</strong>
         <small className="nms-sub">{[when(j.scheduledAt), j.address, scope === "all" ? j.assignedTo?.displayName ?? "nobody" : null].filter(Boolean).join(" · ") || "No time or place set"}</small>
       </button></li>)}</ul>}
@@ -127,36 +202,63 @@ function NewJob({ technicians, onClose, onCreated }: { technicians: List["techni
   </form>;
 }
 
-function JobPage({ id, me, technicians, onBack }: { id: string; me: List["me"] | null; technicians: List["technicians"]; onBack: () => void }) {
+function JobPage({ id, me, technicians, field, onBack }: { id: string; me: List["me"] | null; technicians: List["technicians"]; field: Field; onBack: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const load = useCallback(async () => { try { setD(await call<Detail>(`/api/jobs/${id}`)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Unable to load the job."); } }, [id]);
+  const load = useCallback(async () => {
+    try { const job = await call<Detail>(`/api/jobs/${id}`); setD(job); setSavedAt(null); setError(""); if (job.assignedTo?.id === me?.id) await save(`job:${id}`, job); }
+    catch (e) {
+      const saved = e instanceof NoSignal ? await readSaved<Detail>(`job:${id}`) : null;
+      if (saved) { setD(saved.value); setSavedAt(saved.savedAt); setError(""); return; }
+      setError(e instanceof NoSignal ? `${e.message} This job has not been saved on this phone yet: open it once while you have signal.` : e instanceof Error ? e.message : "Unable to load the job.");
+    }
+  }, [id, me?.id]);
   useEffect(() => { void load(); }, [load]);
-  const move = async (status: Status) => { setBusy(status); setError(""); try { await call(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setBusy(""); } };
+  // Read the job again once something of it got sent.
+  const sentAt = useRef(syncState.lastSent);
+  useEffect(() => { if (syncState.lastSent > sentAt.current) { sentAt.current = syncState.lastSent; void load(); } }, [field.queue, load]);
+  const mineQueued = useMemo(() => field.queue.filter((a) => a.jobId === id), [field.queue, id]);
+  const pendingPhotos = useMemo(() => mineQueued.flatMap((a) => (a.kind === "PHOTO" ? [{ id: a.id, url: URL.createObjectURL(a.photo), failed: a.state === "failed" }] : [])), [mineQueued]);
+  useEffect(() => () => pendingPhotos.forEach((p) => URL.revokeObjectURL(p.url)), [pendingPhotos]);
+  /** Through the phone's queue: sent now when there is signal, else kept and sent later. */
+  const act = async (label: string, run: (userId: string) => Promise<{ state: "sent" | "waiting" }>) => {
+    if (!me) return;
+    setBusy(label); setError("");
+    try { const r = await run(me.id); if (r.state === "sent") await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setBusy(""); }
+  };
+  const move = (status: "EN_ROUTE" | "ON_SITE") => act(status, (userId) => queueAction({ kind: "MOVE", jobId: id, status }, userId));
   const dispatch = async (body: Record<string, unknown>) => { setBusy("dispatch"); setError(""); try { await call(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify(body) }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setBusy(""); } };
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
-    setBusy("photo"); setError("");
-    try {
-      for (const file of Array.from(files)) {
-        const form = new FormData(); form.append("file", await shrink(file), file.name.replace(/\.\w+$/, "") + ".jpg");
-        await call(`/api/jobs/${id}/photos`, { method: "POST", body: form });
+    const list = Array.from(files);
+    await act("photo", async (userId) => {
+      let sent = false;
+      for (const file of list) {
+        const r = await queueAction({ kind: "PHOTO", jobId: id, photo: await shrink(file), name: file.name.replace(/\.\w+$/, "") + ".jpg" }, userId);
+        sent ||= r.state === "sent";
       }
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to upload."); } finally { setBusy(""); if (fileRef.current) fileRef.current.value = ""; }
+      return { state: sent ? "sent" : "waiting" };
+    });
+    if (fileRef.current) fileRef.current.value = "";
   };
-  if (!d) return <section className="jobs">{error ? <div className="form-error">{error}</div> : <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>}</section>;
+  if (!d) return <section className="jobs"><FieldBanner field={field} savedAt={null} />{error ? <div className="form-error">{error}</div> : <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>}</section>;
+  const v = pendingView(d, field.queue);
   const mine = d.assignedTo?.id === me?.id;
-  const open = d.status !== "DONE" && d.status !== "CANCELLED";
+  const open = v.status !== "DONE" && v.status !== "CANCELLED";
+  const failed = mineQueued.filter((a) => a.state === "failed");
+  const finishedHere = d.status !== "DONE" && v.status === "DONE";
   const phone = d.customer?.phone ?? d.serviceRequest?.phone ?? null;
   const map = mapLink(d);
 
   return <section className="jobs jobs-page" aria-label={`Job ${d.id}`}>
     <p><button type="button" className="text-action" onClick={onBack}><ChevronLeft size={14} /> All jobs</button></p>
-    <div className="jobs-head"><span className="nms-chip">{KIND[d.kind]}</span><span className={`bill-status ${STATUS[d.status].tone}`}>{STATUS[d.status].label}</span><small>#{d.id}</small></div>
+    <FieldBanner field={field} savedAt={savedAt} />
+    <div className="jobs-head"><span className="nms-chip">{KIND[d.kind]}</span><span className={`bill-status ${STATUS[v.status as Status].tone}`}>{STATUS[v.status as Status].label}</span><small>#{d.id}</small>{v.unsent > 0 && <span className="jobs-unsent"><RefreshCw size={11} aria-hidden /> not sent yet</span>}</div>
     <h1 className="jobs-title">{d.title}</h1>
     <div className="jobs-quick">
       {phone && <a className="soft-button" href={`tel:${phone.replace(/\s+/g, "")}`}><Phone size={14} /> Call {d.customer?.name ?? d.serviceRequest?.name}</a>}
@@ -173,11 +275,16 @@ function JobPage({ id, me, technicians, onBack }: { id: string; me: List["me"] |
       {d.details && <div className="jobs-wide"><dt>Notes</dt><dd className="jobs-pre">{d.details}</dd></div>}
     </dl>
     {error && <div className="form-error" role="alert">{error}</div>}
+    {failed.length > 0 && <div className="jobs-refused" role="alert"><strong><AlertTriangle size={13} aria-hidden /> Not accepted by FiberOps</strong>
+      <ul>{failed.map((a) => <li key={a.id}><span>{a.kind === "MOVE" ? (a.status === "EN_ROUTE" ? "On my way" : "On site") : a.kind === "PHOTO" ? "A photo" : "Finishing the job"} ({when(a.at)}): {a.error}</span>
+        <button type="button" className="text-action" onClick={() => void retry(a.id).then(field.sendNow)}>Try again</button>
+        <button type="button" className="text-action danger-action" onClick={() => { if (window.confirm("Delete this change from the phone? It will not be sent.")) void discard(a.id).then(field.sendNow); }}>Discard</button></li>)}</ul>
+      <p className="nms-sub">Usually the job was changed in the office meanwhile (reassigned, cancelled, materials no longer in the van). Call your dispatcher if unsure.</p></div>}
 
     {open && (mine || me?.canDispatch) && <div className="jobs-actions">
-      {d.status === "ASSIGNED" && <button type="button" className="primary-button" disabled={!!busy} onClick={() => void move("EN_ROUTE")}>{busy === "EN_ROUTE" ? <LoaderCircle size={14} className="spin" /> : <Truck size={14} />} On my way</button>}
-      {(d.status === "ASSIGNED" || d.status === "EN_ROUTE") && <button type="button" className={d.status === "EN_ROUTE" ? "primary-button" : "soft-button"} disabled={!!busy} onClick={() => void move("ON_SITE")}><MapPin size={14} /> On site</button>}
-      {d.status !== "OPEN" && !finishing && <button type="button" className={d.status === "ON_SITE" ? "primary-button" : "soft-button"} onClick={() => setFinishing(true)}><CheckCircle2 size={14} /> Finish the job</button>}
+      {v.status === "ASSIGNED" && <button type="button" className="primary-button" disabled={!!busy} onClick={() => void move("EN_ROUTE")}>{busy === "EN_ROUTE" ? <LoaderCircle size={14} className="spin" /> : <Truck size={14} />} On my way</button>}
+      {(v.status === "ASSIGNED" || v.status === "EN_ROUTE") && <button type="button" className={v.status === "EN_ROUTE" ? "primary-button" : "soft-button"} disabled={!!busy} onClick={() => void move("ON_SITE")}><MapPin size={14} /> On site</button>}
+      {v.status !== "OPEN" && !finishing && <button type="button" className={v.status === "ON_SITE" ? "primary-button" : "soft-button"} onClick={() => setFinishing(true)}><CheckCircle2 size={14} /> Finish the job</button>}
     </div>}
 
     {me?.canDispatch && open && !d.serviceRequest && <div className="jobs-dispatch">
@@ -186,16 +293,18 @@ function JobPage({ id, me, technicians, onBack }: { id: string; me: List["me"] |
     </div>}
     {me?.canDispatch && open && d.serviceRequest && <p className="nms-sub">Survey and installation jobs follow the connection request: assign or close them on the request.</p>}
 
-    <h2 className="jobs-h2">Photos ({d.photos.length})</h2>
+    <h2 className="jobs-h2">Photos ({d.photos.length + pendingPhotos.length})</h2>
     <div className="jobs-photos">{d.photos.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer"><img src={p.url} alt={p.caption ?? "Job photo"} loading="lazy" /></a>)}
+      {pendingPhotos.map((p) => <span key={p.id} className="jobs-photo-pending"><img src={p.url} alt="Photo not sent yet" /><small>{p.failed ? "refused" : "not sent yet"}</small></span>)}
       {open && (mine || me?.canDispatch) && <button type="button" className="jobs-photo-add" disabled={busy === "photo"} onClick={() => fileRef.current?.click()}>{busy === "photo" ? <LoaderCircle size={18} className="spin" /> : <Camera size={18} />}<span>Add photo</span></button>}</div>
     <input ref={fileRef} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => void upload(e.target.files)} />
 
-    {finishing && open && <FinishForm job={d} onCancel={() => setFinishing(false)} onDone={async () => { setFinishing(false); await load(); }} />}
+    {finishing && open && me && <FinishForm job={d} userId={me.id} onCancel={() => setFinishing(false)} onDone={async () => { setFinishing(false); await load(); }} />}
 
     {!open && <>
       <h2 className="jobs-h2">Outcome</h2>
-      <p className="jobs-pre">{d.outcome ?? "—"}</p>
+      {finishedHere && <p className="bill-notice"><RefreshCw size={13} aria-hidden /> Finished on this phone; it will be sent when there is signal. Materials and the sign-off are recorded then.</p>}
+      <p className="jobs-pre">{v.outcome ?? "—"}</p>
       {d.kind === "ONU_REPLACEMENT" && d.newSerial && <p className="nms-sub">ONU {d.oldSerial ?? "?"} → <strong className="nms-mono">{d.newSerial}</strong>. Register the new ONU on the OLT (Network monitoring → ONU discovery); it is matched to the customer by its serial.</p>}
       {d.materials.length > 0 && <><h2 className="jobs-h2">Materials</h2><ul className="bill-list">{d.materials.map((m) => <li key={m.id}>{m.type === "RETURN" ? "Back to van: " : ""}{m.quantity} {m.item.unit} {m.item.name}{m.serialNumber ? ` · ${m.serialNumber}` : ""}</li>)}</ul></>}
       {d.hasSignature && <><h2 className="jobs-h2">Signed by {d.signedByName}</h2><img className="jobs-signature-img" src={`/api/jobs/${d.id}/signature`} alt={`Signature of ${d.signedByName}`} /></>}
@@ -206,7 +315,7 @@ function JobPage({ id, me, technicians, onBack }: { id: string; me: List["me"] |
 
 type Line = { key: number; itemId: string; quantity: string; serialNumber: string };
 
-function FinishForm({ job, onCancel, onDone }: { job: Detail; onCancel: () => void; onDone: () => Promise<void> }) {
+function FinishForm({ job, userId, onCancel, onDone }: { job: Detail; userId: string; onCancel: () => void; onDone: () => Promise<void> }) {
   const [outcome, setOutcome] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [newSerial, setNewSerial] = useState("");
@@ -221,12 +330,14 @@ function FinishForm({ job, onCancel, onDone }: { job: Detail; onCancel: () => vo
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setError("");
     try {
-      const r = await call<{ used: string[]; returned: boolean; next?: string }>(`/api/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({
+      const sent = await queueAction({ kind: "COMPLETE", jobId: job.id, body: {
         outcome, materials: lines.filter((l) => l.itemId).map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) || 1, serialNumber: l.serialNumber || null })),
         ...(job.kind === "ONU_REPLACEMENT" ? { newSerial, oldSerial: oldSerial || null } : {}),
         ...(signature ? { signature, signedByName: signer } : {}),
-      }) });
-      setResult([r.used.length ? `Taken from the van: ${r.used.join(", ")}.` : "", r.returned ? "The old ONU is back in the van as faulty." : "", r.next ?? ""].filter(Boolean).join(" "));
+      } }, userId);
+      if (sent.state === "waiting") { setResult("Saved on this phone with no signal. It is sent by itself when the signal is back while FiberOps is open; materials leave the van then."); await onDone(); return; }
+      const r = sent.answer as { used?: string[]; returned?: boolean; next?: string };
+      setResult([r.used?.length ? `Taken from the van: ${r.used.join(", ")}.` : "", r.returned ? "The old ONU is back in the van as faulty." : "", r.next ?? ""].filter(Boolean).join(" "));
       await onDone();
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to finish."); } finally { setBusy(false); }
   };
