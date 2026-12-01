@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, CloudOff, LoaderCircle, MapPin, Navigation, Phone, Plus, RefreshCw, Trash2, Truck, Wrench, X } from "lucide-react";
+import { TimeSheets } from "@/app/jobs-timesheets";
 import { pendingView, type QueuedAction } from "@/lib/jobs/field-queue";
 import { claimFor, discard, onQueueChange, outbox, readSaved, retry, save, sendWaiting, submit as queueAction, syncState } from "@/lib/jobs/field-store";
 
@@ -119,6 +120,7 @@ export function JobsWorkspace() {
   const [creating, setCreating] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [view, setView] = useState<"list" | "map">("list");
+  const [times, setTimes] = useState(false);
   const load = useCallback(async () => {
     // Only my own lists are kept on the phone (a dispatcher's "everyone's" list is not).
     const key = scope === "mine" ? `list:${state}` : null;
@@ -155,16 +157,18 @@ export function JobsWorkspace() {
     <div className="nms-tabs" role="tablist">
       {data?.me.canDispatch && <><button type="button" role="tab" aria-selected={scope === "mine"} className={`nms-chip ${scope === "mine" ? "active" : ""}`} onClick={() => setScope("mine")}>Mine</button>
         <button type="button" role="tab" aria-selected={scope === "all"} className={`nms-chip ${scope === "all" ? "active" : ""}`} onClick={() => setScope("all")}>Everyone&apos;s</button><span className="jobs-sep" /></>}
-      <button type="button" className={`nms-chip ${state === "open" ? "active" : ""}`} onClick={() => setState("open")}>To do</button>
-      <button type="button" className={`nms-chip ${state === "closed" ? "active" : ""}`} onClick={() => setState("closed")}>Done (60 days)</button>
-      {state === "open" && <><span className="jobs-sep" />
+      <button type="button" className={`nms-chip ${!times && state === "open" ? "active" : ""}`} onClick={() => { setTimes(false); setState("open"); }}>To do</button>
+      <button type="button" className={`nms-chip ${!times && state === "closed" ? "active" : ""}`} onClick={() => { setTimes(false); setState("closed"); }}>Done (60 days)</button>
+      <button type="button" className={`nms-chip ${times ? "active" : ""}`} aria-pressed={times} onClick={() => setTimes(true)}>Time sheets</button>
+      {!times && state === "open" && <><span className="jobs-sep" />
         <button type="button" className={`nms-chip ${view === "list" ? "active" : ""}`} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
         <button type="button" className={`nms-chip ${view === "map" ? "active" : ""}`} aria-pressed={view === "map"} onClick={() => setView("map")}><MapPin size={12} aria-hidden /> Map</button></>}
     </div>
     <FieldBanner field={field} savedAt={savedAt} />
     {error && <div className="form-error">{error}</div>}
     {creating && data && <NewJob technicians={data.technicians} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpenId(id); }} />}
-    {!data ? <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>
+    {times ? <TimeSheets technicians={data?.technicians ?? []} onOpen={setOpenId} />
+      : !data ? <div className="ops-loading"><LoaderCircle size={14} className="spin" /> Loading…</div>
       : state === "open" && view === "map" ? (savedAt ? <div className="ops-empty">The map needs signal. The list works without it.</div>
         : <JobsMap jobs={jobs} onOpen={setOpenId} showTechnician={scope === "all"} />)
       : !jobs.length ? <div className="ops-empty">{state === "open" ? "Nothing to do right now." : "No finished jobs in the last 60 days."}</div>

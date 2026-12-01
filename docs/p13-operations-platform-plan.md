@@ -376,7 +376,7 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `POST /api/jobs/:id/photos`, `GET/DELETE /api/jobs/photos/:id`, `GET /api/jobs/:id/signature`,
   `GET /api/jobs/options`. Migration `20261201180000_t10_field_jobs`.
   Tests: `tests/integration/field-jobs.test.ts`.
-- Not done: time sheets. (Working offline, Telegram job notices and the jobs map: below.)
+- (Working offline, Telegram job notices, the jobs map and time sheets: below.)
 
 ### E-mailing invoices and receipts (2026-12-01). Customer-facing: off until an administrator switches it on
 - **What**: the invoice or receipt PDF (T9) e-mailed to the customer, from the server's SMTP address
@@ -420,6 +420,19 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - **Dependabot** (`.github/dependabot.yml`): weekly npm and Docker update pull requests.
 - Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
   GitHub account security, penetration test before billing goes live, NDPA registration duties.
+
+### Technician time sheets (2026-12-01). Reads only
+- `lib/jobs/timesheets.ts`: from finished jobs' startedAt / arrivedAt / doneAt (offline-sent actions
+  carry the real time): travel = On my way → On site, on site = On site → finished; per technician
+  and local day (P5_TIME_ZONE, Lagos; `startOfLocalDay` handles any zone) with first start, last
+  finish and totals. A job counts on the day it was finished. Not pressed (finishing fills missing
+  times with the same moment, so 0 minutes) → no hours and flagged; a stretch over 12 hours → counted
+  and flagged. No schema change.
+- `GET /api/jobs/timesheets?from&to[&userId][&format=xlsx]`: dispatchers everyone or one person,
+  others only themselves; ≤ 93 days; Excel with Summary, Days and Jobs sheets.
+- Screen: Field jobs → **Time sheets** (`app/jobs-timesheets.tsx`): this / last week (Monday to
+  Sunday) or month, or dates; per person a day table with totals and the jobs to check (open them).
+- Tests: `lib/jobs/timesheets.test.ts`, `tests/integration/field-job-timesheets.test.ts`.
 
 ### Map of field jobs (2026-12-01). Screen only
 - Field jobs → To do → **Map** (`app/jobs-map.tsx`, loaded on demand with `next/dynamic`, so the

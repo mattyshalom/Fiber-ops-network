@@ -3705,3 +3705,14 @@ body { background:
 .privacy-link { margin: 12px 0 0; text-align: center; font-size: 12px; }
 .privacy-link a { color: var(--brand-grey, #6e6e6e); }
 .join-privacy { margin: 4px 0; }
+
+/* ---- Technician time sheets (2026-12-01) ---- */
+.jobs-times { display: grid; gap: 12px; }
+.jobs-times-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.jobs-times-bar label { display: grid; gap: 2px; }
+.jobs-times-bar .soft-button { min-height: 36px; }
+.jobs-times-person { display: grid; gap: 8px; padding: 12px 14px; }
+.jobs-times-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.jobs-times-head h2 { margin: 0; font-size: 16px; }
+.jobs-times-head span { color: var(--text-soft); font-size: 13px; }
+.jobs-times-check ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }

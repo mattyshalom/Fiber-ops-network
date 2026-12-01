@@ -1088,7 +1088,13 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
    **Everyone's** jobs and a filter by technician. Click a pin for the job, then **Open job**. Jobs
    with no location (no customer position, asset or request location) are listed under the map.
    Technicians see their own jobs the same way. The map needs signal; the list works without it.
-7. **Technicians are told about their jobs** on Telegram: a new job (with when, where and a link
+7. **Time sheets**: **Field jobs → Time sheets** shows each technician's hours from finished jobs:
+   travel (from **On my way** to **On site**) and on site (from **On site** to finishing), per day
+   with the first start and last finish, for this or last week or month, or any dates (up to 93
+   days). Dispatchers see everyone or one person; technicians see their own. **Excel** downloads a
+   summary, the days and every job. A job counts on the day it was finished. Jobs finished without
+   pressing those buttons have no hours and are listed **to check**, so remind technicians to press them.
+8. **Technicians are told about their jobs** on Telegram: a new job (with when, where and a link
    that opens it), a job taken off them, cancelled, or given a new time. Each technician connects
    Telegram once: **Network monitoring → Alerts → My alerts → Connect Telegram** (without it the
    message goes by e-mail). Messages go out a minute after the change, so a mistake put right at
