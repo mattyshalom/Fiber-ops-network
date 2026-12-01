@@ -3680,3 +3680,20 @@ body { background:
 .bill-email legend { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; }
 .bill-email .bill-check { display: flex !important; align-items: flex-start; }
 .bill-email .bill-check input { margin-top: 2px; }
+
+/* ---- Map of field jobs (2026-12-01) ---- */
+.jobs-map-wrap { display: grid; gap: 8px; }
+.jobs-map-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.jobs-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--text-soft); }
+.jobs-map-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.jobs-map-legend strong { color: var(--text-strong); }
+.jobs-map-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0003; }
+.jobs-map-filter { display: grid; gap: 2px; min-width: 180px; }
+.jobs-map { height: min(62vh, 560px); min-height: 320px; border: 1px solid var(--edge-soft); border-radius: 12px; overflow: hidden; }
+.jobs-pin { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 5px; border: 2px solid #fff; border-radius: 999px; background: var(--pin); color: #fff; font: 700 11px/1 var(--font-poppins, system-ui), sans-serif; box-shadow: 0 2px 6px #0006; cursor: pointer; }
+.jobs-pin:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.jobs-map-popup { display: grid; gap: 3px; font-size: 12px; color: #1b2733; }
+.jobs-map-popup small { color: #55606c; }
+.jobs-map-popup strong { font-size: 13px; }
+.jobs-map-popup button { margin-top: 6px; justify-self: start; min-height: 32px; }
+.jobs-map-unplaced ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }

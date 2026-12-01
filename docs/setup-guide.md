@@ -1046,7 +1046,12 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
    - Opening `/field` with no signal at all works after it has been opened once with signal on the
      server version (not on a development copy); the full app still needs signal.
 
-6. **Technicians are told about their jobs** on Telegram: a new job (with when, where and a link
+6. **Map**: in **Field jobs**, **To do → Map** shows the open jobs where they are, coloured by
+   status (not assigned, assigned, on the way, on site), with each technician's initials on
+   **Everyone's** jobs and a filter by technician. Click a pin for the job, then **Open job**. Jobs
+   with no location (no customer position, asset or request location) are listed under the map.
+   Technicians see their own jobs the same way. The map needs signal; the list works without it.
+7. **Technicians are told about their jobs** on Telegram: a new job (with when, where and a link
    that opens it), a job taken off them, cancelled, or given a new time. Each technician connects
    Telegram once: **Network monitoring → Alerts → My alerts → Connect Telegram** (without it the
    message goes by e-mail). Messages go out a minute after the change, so a mistake put right at

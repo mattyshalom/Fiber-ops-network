@@ -376,7 +376,7 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   `POST /api/jobs/:id/photos`, `GET/DELETE /api/jobs/photos/:id`, `GET /api/jobs/:id/signature`,
   `GET /api/jobs/options`. Migration `20261201180000_t10_field_jobs`.
   Tests: `tests/integration/field-jobs.test.ts`.
-- Not done: a map of all jobs, time sheets. (Working offline, and Telegram job notices: below.)
+- Not done: time sheets. (Working offline, Telegram job notices and the jobs map: below.)
 
 ### E-mailing invoices and receipts (2026-12-01). Customer-facing: off until an administrator switches it on
 - **What**: the invoice or receipt PDF (T9) e-mailed to the customer, from the server's SMTP address
@@ -398,6 +398,16 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   once per document; PDF, subject, reply-to; no address; retries then FAILED; no SMTP; off/on; staff
   sends to own or typed address, audit, wallet; route permissions and other organizations).
 - Not done: a per-customer "no e-mails" choice, HTML e-mails, e-mailing statements.
+
+### Map of field jobs (2026-12-01). Screen only
+- Field jobs → To do → **Map** (`app/jobs-map.tsx`, loaded on demand with `next/dynamic`, so the
+  offline phone page stays light): open jobs as pins from the job's latitude / longitude (already set
+  from the customer, the incident's asset or the connection request), coloured by status with the
+  status in words in the tooltip, legend and popup (colours checked ≥ 4.5:1 with white text);
+  technicians' initials on Everyone's jobs, job numbers on My jobs; filter by technician or "not
+  assigned"; fits to the pins when the set of jobs changes; jobs without a location listed below.
+  Popup text is built as text, never HTML. The basemap style moved to `lib/map-style.ts`, shared
+  with the network map. No API change.
 
 ### Telegram notices for jobs (2026-12-01). Staff messages only
 - `lib/jobs/notices.ts`: when a job's assignment, status or time changes (createJob, updateJob,
