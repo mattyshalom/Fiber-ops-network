@@ -3672,3 +3672,11 @@ body { background:
 .field-top small { color: var(--brand-grey); }
 .field-top nav { display: flex; align-items: center; gap: 12px; }
 [data-theme="dark"] .jobs-unsent.bad, [data-theme="dark"] .jobs-refused { background: #4a1d1d; color: #ffb4b4; }
+
+/* ---- E-mailing invoices and receipts (2026-12-01) ---- */
+.bill-doc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.bill-doc small { flex-basis: 100%; }
+.bill-email { display: grid; gap: 6px; margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--edge-soft); border-radius: 10px; }
+.bill-email legend { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; }
+.bill-email .bill-check { display: flex !important; align-items: flex-start; }
+.bill-email .bill-check input { margin-top: 2px; }

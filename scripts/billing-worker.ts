@@ -1,12 +1,13 @@
 /**
  * Billing worker (docs/p9-billing.md): carries out queued router actions —
  * disconnects, speed changes, static-IP suspension — with retries; runs the
- * billing cycle (B3) and sends customer notices; B4 adds Paystack checks. Plain script,
+ * billing cycle (B3) and sends customer notices and e-mailed invoices / receipts; B4 adds Paystack checks. Plain script,
  * no Redis, like nms-poller.
  *
  *   BILLING_ENABLED=true npm run billing-worker
  */
 import { sendDueDigests } from "@/lib/billing/digest";
+import { planDocumentEmails, sendDocumentEmails } from "@/lib/billing/document-email";
 import { runDue } from "@/lib/billing/enforce";
 import { deliverOutageNotices, planOutageNotices } from "@/lib/billing/outage";
 import { checkPaidRequests } from "@/lib/billing/requests";
@@ -64,11 +65,16 @@ async function main() {
         if (queued) console.log(`[billing] ${queued} outage notice(s) queued.`);
         const paid = await checkPaidRequests();
         if (paid) console.log(`[billing] ${paid} connection request(s) paid.`);
+        // Invoices and receipts to e-mail (organizations that switched it on; only newer documents).
+        const docs = await planDocumentEmails();
+        if (docs) console.log(`[billing] ${docs} invoice / receipt e-mail(s) queued.`);
       }
       const outage = await deliverOutageNotices();
       if (outage.pending) console.log(`[billing] ${outage.pending} outage notice(s), ${outage.sent} sent.`);
       const notices = await sendPendingNotices();
       if (notices.pending) console.log(`[billing] ${notices.pending} customer notice(s), ${notices.sent} e-mailed.`);
+      const documents = await sendDocumentEmails();
+      if (documents.pending) console.log(`[billing] ${documents.pending} invoice / receipt e-mail(s), ${documents.sent} sent.`);
     } catch (error) {
       console.error("[billing] cycle failed:", error instanceof Error ? error.message : error);
     }

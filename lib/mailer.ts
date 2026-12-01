@@ -44,6 +44,15 @@ export function mailTransport(config: SmtpConfig): Transporter {
   return transport;
 }
 
-export async function sendMail(config: SmtpConfig, message: { to: string; subject: string; text: string; html?: string }, transport: Transporter = mailTransport(config)) {
-  await transport.sendMail({ from: config.from, to: message.to, subject: message.subject, text: message.text, html: message.html });
+export type MailMessage = {
+  to: string; subject: string; text: string; html?: string;
+  /** Where the customer's reply goes (the organization's own address; the From stays the server's). */
+  replyTo?: string;
+  /** Files made in memory (e.g. an invoice PDF); never paths or URLs. */
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>;
+};
+
+export async function sendMail(config: SmtpConfig, message: MailMessage, transport: Transporter = mailTransport(config)) {
+  await transport.sendMail({ from: config.from, to: message.to, subject: message.subject, text: message.text, html: message.html,
+    ...(message.replyTo ? { replyTo: message.replyTo } : {}), ...(message.attachments?.length ? { attachments: message.attachments } : {}) });
 }

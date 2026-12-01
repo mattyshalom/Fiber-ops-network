@@ -378,6 +378,27 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
   Tests: `tests/integration/field-jobs.test.ts`.
 - Not done: push notifications for new jobs, a map of all jobs, time sheets. (Working offline: below.)
 
+### E-mailing invoices and receipts (2026-12-01). Customer-facing: off until an administrator switches it on
+- **What**: the invoice or receipt PDF (T9) e-mailed to the customer, from the server's SMTP address
+  (`lib/mailer.ts`, now with attachments and reply-to), replies to the organization's document e-mail.
+- **Automatic** (`lib/billing/document-email.ts`): Billing cycle → Invoices and receipts → tick
+  receipts and / or invoices. The moment it is switched on is stored (`billingDocuments.
+  emailReceiptsFrom` / `emailInvoicesFrom`, set by the server); only ledger entries made from then
+  are queued, once each (`BillingDocumentEmail.autoKey`), by the billing worker every minute, and sent
+  every cycle. Switching off and on again starts from the new moment: what was made while off is
+  never sent. Audited.
+- **By staff**: `POST /api/billing/documents/:entryId/email { to? }` (Customer Support, Accounts,
+  administrators): sends now to the customer's or a typed address; audited
+  (`BILLING_DOCUMENT_EMAILED`). The wallet shows each document's last e-mail.
+- **Outcomes**: SENT; NOT_SENT with the reason (no address, not an address, no SMTP on the server);
+  a mail-server error is tried 3 times, 10 minutes apart (rows are claimed first, so two workers or a
+  staff send never send one twice), then FAILED.
+- Migration `20261201210000_billing_document_emails`. Tests:
+  `tests/integration/billing-document-email.test.ts` (off by default; nothing older than the switch;
+  once per document; PDF, subject, reply-to; no address; retries then FAILED; no SMTP; off/on; staff
+  sends to own or typed address, audit, wallet; route permissions and other organizations).
+- Not done: a per-customer "no e-mails" choice, HTML e-mails, e-mailing statements.
+
 ### Offline job lists (2026-12-01). No device change
 Technicians keep working with no signal:
 - **On the phone** (`lib/jobs/field-store.ts`, IndexedDB): their own job lists and job pages (with

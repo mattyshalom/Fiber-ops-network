@@ -280,6 +280,7 @@ model Organization {
   ledgerEntries            LedgerEntry[]
   billingRuns              BillingRun[]
   billingNotices           BillingNotice[]
+  billingDocumentEmails    BillingDocumentEmail[]
   paystackCustomers        PaystackCustomer[]
   paystackTransactions     PaystackTransaction[]
   customerLoginCodes       CustomerLoginCode[]
@@ -699,6 +700,7 @@ model Customer {
   subscriptions    Subscription[]
   ledgerEntries    LedgerEntry[]
   billingNotices   BillingNotice[]
+  documentEmails   BillingDocumentEmail[]
   paystack         PaystackCustomer?
   paystackPayments PaystackTransaction[]
   loginCodes       CustomerLoginCode[]
@@ -2161,10 +2163,10 @@ enum LedgerKind {
 /// A customer's wallet (docs/p9-billing.md §4): append-only, in kobo. Credits are
 /// positive (payments), debits negative (renewals); the balance is the sum.
 model LedgerEntry {
-  id             BigInt        @id @default(autoincrement())
-  organizationId String        @db.Uuid
-  customerId     String        @db.Uuid
-  subscriptionId String?       @db.Uuid
+  id             BigInt                 @id @default(autoincrement())
+  organizationId String                 @db.Uuid
+  customerId     String                 @db.Uuid
+  subscriptionId String?                @db.Uuid
   kind           LedgerKind
   amountKobo     Int
   description    String
@@ -2179,11 +2181,12 @@ model LedgerEntry {
   docNumber      Int?
   /// VAT rate included in a charge, for the invoice's breakdown (null: not stated).
   vatPercent     Float?
-  actorId        String?       @db.Uuid
-  createdAt      DateTime      @default(now())
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  actorId        String?                @db.Uuid
+  createdAt      DateTime               @default(now())
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subscription   Subscription?          @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  documentEmails BillingDocumentEmail[]
 
   @@unique([organizationId, reference])
   @@index([customerId, id])
@@ -2220,6 +2223,35 @@ model BillingRun {
 }
 
 /// Customer messages about their service: due soon, grace, suspended, restored, renewed.
+/// An invoice or receipt e-mailed to the customer as PDF (2026-12-01): automatically once per document
+/// (only documents made after the organization switched it on) or by staff pressing "E-mail".
+model BillingDocumentEmail {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @db.Uuid
+  customerId     String       @db.Uuid
+  ledgerEntryId  BigInt
+  /// AUTO or MANUAL
+  trigger        String
+  /// "AUTO:<ledger entry id>": the automatic e-mail is made once per document. Null for staff sends.
+  autoKey        String?      @unique
+  /// The address it went to.
+  toAddress      String?
+  /// PENDING / SENT / FAILED (after 3 tries) / NOT_SENT (no address, or e-mail not set up)
+  status         String       @default("PENDING")
+  attempts       Int          @default(0)
+  lastError      String?
+  lastTriedAt    DateTime?
+  sentAt         DateTime?
+  requestedById  String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  ledgerEntry    LedgerEntry  @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([ledgerEntryId])
+}
+
 model BillingNotice {
   id             BigInt       @id @default(autoincrement())
   organizationId String       @db.Uuid

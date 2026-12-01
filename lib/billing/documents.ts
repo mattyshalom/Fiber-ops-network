@@ -23,6 +23,12 @@ export const documentSettingsSchema = z.object({
   footer: z.string().trim().max(300).default(""),
   invoicePrefix: z.string().trim().regex(/^[A-Z0-9-]{1,8}$/, "Use 1–8 capital letters, digits or -.").default("INV"),
   receiptPrefix: z.string().trim().regex(/^[A-Z0-9-]{1,8}$/, "Use 1–8 capital letters, digits or -.").default("RCT"),
+  /**
+   * E-mail receipts / invoices to customers automatically (2026-12-01): when it was switched on, or null
+   * when off. Only documents made from that moment are sent, never older ones. Set by the server.
+   */
+  emailReceiptsFrom: z.string().datetime().nullable().default(null),
+  emailInvoicesFrom: z.string().datetime().nullable().default(null),
 });
 export type DocumentSettings = z.infer<typeof documentSettingsSchema>;
 export function readDocumentSettings(settings: unknown): DocumentSettings {

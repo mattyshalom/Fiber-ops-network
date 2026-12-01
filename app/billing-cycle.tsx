@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, MessageCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Copy, CreditCard, Landmark, Link2, LoaderCircle, Mail, MessageCircle, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 /**
  * Billing cycle screens (docs/p9-billing.md §4, §6, slice B3): the mode (dry
@@ -15,7 +15,9 @@ type Item = { subscriptionId: string; customer: string; plan: string; step: stri
 type Wallet = {
   customer: { id: string; accountRef: string; name: string; email: string | null; phone: string | null; whatsappOptIn: boolean; telegramChatId?: string | null }; balanceKobo: number;
   paystackAccount: { bankName: string | null; accountNumber: string | null; accountName: string | null } | null;
-  entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string; docNumber: number | null }>;
+  entries: Array<{ id: string; kind: string; amountKobo: number; description: string; reference: string | null; method: string | null; createdAt: string; docNumber: number | null;
+    /** The latest e-mail of its invoice / receipt. */
+    email: { status: string; toAddress: string | null; sentAt: string | null; lastError: string | null; createdAt: string } | null }>;
   notices: Array<{ id: string; kind: string; status: string; channel: string | null; lastError: string | null; createdAt: string }>;
 };
 
@@ -129,6 +131,19 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
   const [notice, setNotice] = useState("");
   const [charge, setCharge] = useState<{ category: string; description: string; serial: string; amount: string; vat: string } | null>(null);
   const load = useCallback(() => api<Wallet>(`/api/billing/customers/${customerId}/wallet`).then(setW).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the wallet.")), [customerId]);
+  /** E-mail one invoice or receipt now (the address prompt is also the confirmation). */
+  const emailDoc = async (e: Wallet["entries"][number]) => {
+    const label = `${e.kind === "PAYMENT" ? "receipt" : "invoice"}${e.docNumber ? ` #${e.docNumber}` : ""}`;
+    const to = window.prompt(`E-mail this ${label} (PDF) to the customer at:`, w?.customer.email ?? "");
+    if (to === null) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await api<{ status: string; lastError: string | null; toAddress: string | null }>(`/api/billing/documents/${e.id}/email`, { method: "POST", body: JSON.stringify({ to: to.trim() || null }) });
+      if (r.status === "SENT") setNotice(`The ${label} was e-mailed to ${r.toAddress}.`);
+      else setError(`Not sent: ${r.lastError ?? "unknown"}${r.status === "PENDING" ? " It will be tried again in 10 minutes." : ""}`);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to e-mail it."); } finally { setBusy(false); }
+  };
   const addCharge = async (e: FormEvent) => {
     e.preventDefault(); if (!charge) return; setBusy(true); setError(""); setNotice("");
     try {
@@ -189,7 +204,12 @@ export function WalletPanel({ customerId, canOperate, canManage, onChanged }: { 
     {error && <div className="form-error" role="alert">{error}</div>}
     {w.entries.length > 0 && <div className="table-wrap"><table className="data-table compact"><thead><tr><th>When</th><th>What</th><th className="num">Amount</th><th></th></tr></thead>
       <tbody>{w.entries.slice(0, 12).map((e) => <tr key={e.id}><td>{when(e.createdAt)}</td><td>{e.description}{e.reference ? <small className="nms-sub">{e.reference}</small> : null}</td><td className={`num ${e.amountKobo < 0 ? "" : "tone-ok-ink"}`}>{e.amountKobo > 0 ? "+" : ""}{naira(e.amountKobo)}</td>
-        <td>{(e.kind === "PAYMENT" || e.kind === "RENEWAL" || e.kind === "FEE") && <a className="text-action" href={`/api/billing/documents/${e.id}`}>{e.kind === "PAYMENT" ? "Receipt" : "Invoice"}{e.docNumber ? ` #${e.docNumber}` : ""}</a>}</td></tr>)}</tbody></table></div>}
+        <td>{(e.kind === "PAYMENT" || e.kind === "RENEWAL" || e.kind === "FEE") && <span className="bill-doc">
+          <a className="text-action" href={`/api/billing/documents/${e.id}`}>{e.kind === "PAYMENT" ? "Receipt" : "Invoice"}{e.docNumber ? ` #${e.docNumber}` : ""}</a>
+          {canPay && <button type="button" className="text-action" disabled={busy} onClick={() => void emailDoc(e)} title="E-mail it to the customer (PDF)"><Mail size={11} aria-hidden /> E-mail</button>}
+          {e.email && <small className={e.email.status === "SENT" || e.email.status === "PENDING" ? "nms-sub" : "tone-bad-ink"} title={e.email.lastError ?? undefined}>
+            {e.email.status === "SENT" ? `e-mailed ${e.email.sentAt ? when(e.email.sentAt) : ""}${e.email.toAddress ? ` to ${e.email.toAddress}` : ""}` : e.email.status === "PENDING" ? "e-mail queued" : `not e-mailed: ${e.email.lastError ?? e.email.status.toLowerCase()}`}</small>}
+        </span>}</td></tr>)}</tbody></table></div>}
     {w.notices.length > 0 && <ul className="bill-list">{w.notices.slice(0, 8).map((n) => <li key={n.id}><time>{when(n.createdAt)}</time> {NOTICE[n.kind] ?? n.kind}: {n.status === "SENT" ? `e-mailed` : n.status === "NO_CHANNEL" ? <span className="nms-sub">not sent — {n.lastError}</span> : n.status === "FAILED" ? <span className="tone-bad-ink">failed — {n.lastError}</span> : "queued"}</li>)}</ul>}
   </section>;
 }
@@ -470,7 +490,10 @@ function ContactForCustomer({ wallet, canOperate, onChanged }: { wallet: Wallet;
   </form>;
 }
 
-type DocDetails = { organization: string; legalName: string; address: string; phone: string; email: string; taxId: string; rcNumber: string; bankDetails: string; footer: string; invoicePrefix: string; receiptPrefix: string };
+type DocDetails = { organization: string; legalName: string; address: string; phone: string; email: string; taxId: string; rcNumber: string; bankDetails: string; footer: string; invoicePrefix: string; receiptPrefix: string;
+  /** Automatic e-mailing: since when (null = off; "new" = just ticked, not saved yet). */
+  emailReceiptsFrom: string | null; emailInvoicesFrom: string | null; emailReady: boolean; emailFrom: string | null };
+type DocText = Exclude<keyof DocDetails, "emailReceiptsFrom" | "emailInvoicesFrom" | "emailReady" | "emailFrom">;
 
 /** What invoices, receipts and statements show about the organization (T9; administrators edit). */
 function DocumentDetailsPanel({ canManage }: { canManage: boolean }) {
@@ -479,17 +502,26 @@ function DocumentDetailsPanel({ canManage }: { canManage: boolean }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { void api<DocDetails>("/api/billing/documents").then(setD).catch(() => {}); }, []);
   if (!d) return null;
-  const field = (k: keyof DocDetails, label: string, o: { area?: boolean; max?: number; placeholder?: string } = {}) => <label className={o.area ? "bill-wide" : ""}><span className="field-label">{label}</span>
+  const field = (k: DocText, label: string, o: { area?: boolean; max?: number; placeholder?: string } = {}) => <label className={o.area ? "bill-wide" : ""}><span className="field-label">{label}</span>
     {o.area ? <textarea className="text-input" rows={2} maxLength={o.max ?? 300} value={d[k]} disabled={!canManage} placeholder={o.placeholder} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
       : <input className="text-input" maxLength={o.max ?? 120} value={d[k]} disabled={!canManage} placeholder={o.placeholder} onChange={(e) => setD({ ...d, [k]: e.target.value })} />}</label>;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setMsg(null);
-    try { const { organization: _o, ...body } = d; void _o; await api("/api/billing/documents", { method: "PUT", body: JSON.stringify(body) }); setMsg({ ok: true, text: "Saved. New and old documents show these details." }); }
+    const { organization: _o, emailReady: _r, emailFrom: _f, emailReceiptsFrom, emailInvoicesFrom, ...details } = d; void _o; void _r; void _f;
+    // Switching e-mailing on starts messages to real customers: say so first.
+    const turningOn = [emailReceiptsFrom === "new" && "receipts", emailInvoicesFrom === "new" && "invoices"].filter(Boolean);
+    if (turningOn.length && !window.confirm(`From now on, every new ${turningOn.join(" and ")} will be e-mailed to the customer (PDF attached), by the billing worker. Older documents are not sent. Turn it on?`)) return;
+    try {
+      const saved = await api<Partial<DocDetails>>("/api/billing/documents", { method: "PUT", body: JSON.stringify({ ...details, emailReceipts: !!emailReceiptsFrom, emailInvoices: !!emailInvoicesFrom }) });
+      setD({ ...d, ...saved });
+      setMsg({ ok: true, text: "Saved. New and old documents show these details." });
+    }
     catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : "Unable to save." }); }
   };
   return <section className="bill-detail">
     <div className="bill-form-head"><div><span className="eyebrow">INVOICES · RECEIPTS · STATEMENTS</span><h2>{d.legalName || d.taxId ? `Documents show ${d.legalName || d.organization}${d.taxId ? ` · TIN ${d.taxId}` : ""}` : "Company details not set on documents"}</h2></div>
       <button type="button" className="text-action" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Edit"}</button></div>
+    {!open && <p className="nms-sub">{d.emailReceiptsFrom || d.emailInvoicesFrom ? `E-mailed to customers automatically: ${[d.emailReceiptsFrom && "receipts", d.emailInvoicesFrom && "invoices"].filter(Boolean).join(" and ")}.` : "Not e-mailed automatically."}</p>}
     {open && <form className="bill-form" onSubmit={(e) => void save(e)}>
       <p className="nms-sub">Printed on every invoice (renewals, installation, equipment), receipt (payments) and statement, as PDF for staff and on the customer page.</p>
       <div className="bill-row">
@@ -498,6 +530,15 @@ function DocumentDetailsPanel({ canManage }: { canManage: boolean }) {
         {field("invoicePrefix", "Invoice prefix", { max: 8 })}{field("receiptPrefix", "Receipt prefix", { max: 8 })}
       </div>
       <div className="bill-row">{field("address", "Address", { area: true })}{field("bankDetails", "Bank details for transfers", { area: true, placeholder: "Bank, account name, account number" })}{field("footer", "Footer note", { area: true })}</div>
+      <fieldset className="bill-email">
+        <legend className="field-label"><Mail size={12} aria-hidden /> E-mail them to customers automatically (PDF attached)</legend>
+        {!d.emailReady && <p className="form-error">E-mail is not set up on this server (the SMTP settings), so nothing would be sent. Staff can still download documents.</p>}
+        <label className="bill-check"><input type="checkbox" checked={!!d.emailReceiptsFrom} disabled={!canManage} onChange={(e) => setD({ ...d, emailReceiptsFrom: e.target.checked ? d.emailReceiptsFrom ?? "new" : null })} />
+          <span>Receipts, when a payment comes in{d.emailReceiptsFrom && d.emailReceiptsFrom !== "new" ? ` (on since ${when(d.emailReceiptsFrom)})` : ""}</span></label>
+        <label className="bill-check"><input type="checkbox" checked={!!d.emailInvoicesFrom} disabled={!canManage} onChange={(e) => setD({ ...d, emailInvoicesFrom: e.target.checked ? d.emailInvoicesFrom ?? "new" : null })} />
+          <span>Invoices: renewals, installation, equipment and other charges{d.emailInvoicesFrom && d.emailInvoicesFrom !== "new" ? ` (on since ${when(d.emailInvoicesFrom)})` : ""}</span></label>
+        <p className="nms-sub">Only documents made after you switch this on are e-mailed, once each; older ones never are. Customers without an e-mail address are skipped (shown on their wallet). Sent by the billing worker from {d.emailFrom ?? "the server's address"}; replies go to the e-mail above. Any single document can also be e-mailed from the customer&apos;s wallet.</p>
+      </fieldset>
       {canManage && <button type="submit" className="soft-button">Save details</button>}
       {msg && <p className={msg.ok ? "bill-notice" : "form-error"} role="status">{msg.text}</p>}
     </form>}

@@ -978,9 +978,24 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 6. Customers see the same on their page (Payments tab), choose how often they pay (Overview), follow
    their installation, and can ask to **change their phone number** or **move house** (Support).
    A phone change waits in the support queue: confirm it is the customer, then press **apply**.
+7. **E-mailing invoices and receipts** (PDF attached). The server needs e-mail set up first: the
+   `SMTP_*` settings in its `.env` (section 2 lists them; any provider: Google Workspace, Microsoft
+   365, Zoho…). Then:
+   - **One document**: on the wallet, **E-mail** next to a receipt or invoice; the customer's
+     address is filled in (change it if they asked for another). Customer Support, Accounts and
+     administrators; each send is in the audit log, and the wallet shows "e-mailed … to …".
+   - **Automatically**: **Invoices and receipts → Edit**, tick **Receipts** and / or **Invoices**,
+     Save (you are asked to confirm). From that moment every new one is e-mailed once, by the
+     billing worker; **older documents are never sent**. Many ISPs start with receipts only:
+     prepaid renewals make an invoice every cycle. Customers without an e-mail address are skipped
+     (their wallet says so). Replies go to the e-mail in your company details.
+   - A mail server error is tried 3 times, 10 minutes apart; then the wallet shows "not e-mailed"
+     with the reason.
 
 ### Check it worked
 - Record a test payment: its receipt PDF shows RCT-000001 and your company details.
+- On a test customer with **your own** e-mail address, press **E-mail** on that receipt: it arrives
+  with the PDF attached, and replying goes to your company e-mail.
 - Set a test service to 3 months with enough in the wallet and run the cycle (dry run reports it;
   live renews 3 months at the discounted price, with an invoice).
 
