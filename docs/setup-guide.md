@@ -198,7 +198,11 @@ role cannot be changed there.
 1. Open **Staff management** → **Your organization**.
 2. **Upload logo**: PNG, JPEG or WebP up to 512 KB (a wide logo on a transparent background looks
    best). It appears in the top bar for everyone in your organization. SVG is not accepted.
-3. If your organization started with **sample data**, remove it here (**Remove sample data**) once
+3. **Brand colour**: pick your colour (ThinkNet blue by default; eight to choose from). The top bar,
+   buttons, links and highlights follow it for everyone in your organization, and so do your
+   customers' pages (account page, sign-up, service paused, usage). Each colour keeps text readable
+   in light and dark mode. The sign-in page stays ThinkNet's.
+4. If your organization started with **sample data**, remove it here (**Remove sample data**) once
    you start on your own network. Only the sample records are removed; if one of your own records
    uses a sample one, it tells you what to unlink first.
 

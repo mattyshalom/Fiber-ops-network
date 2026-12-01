@@ -271,6 +271,7 @@ function OrganizationPanel({ sampleData, logoUrl, onError }: { sampleData: boole
       {logoUrl && <button type="button" className="text-action" disabled={busy} onClick={() => { if (window.confirm("Remove the logo?")) void send("/api/organization/logo", { method: "DELETE" }); }}>Remove</button>}
       <span className="table-secondary">PNG, JPEG or WebP, up to 512 KB. A wide logo on a transparent background looks best.</span>
     </div>
+    <BrandColourPicker busy={busy} onPick={(key) => void send("/api/organization/brand", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brandColor: key }) })} />
     {sampleData && <div className="org-sample-row">
       <p><strong>Sample data is loaded.</strong> Your organization started with a small labelled sample (SAMPLE-POP-01, its FDT and FATs, a sample store and three stock items) to show how the app works. Remove it once you start entering your own network.</p>
       <button type="button" className="soft-button danger" disabled={busy} onClick={() => { if (window.confirm("Remove all sample data? Your own records are not touched.")) void send("/api/organization/sample-data", { method: "DELETE" }); }}><Trash2 size={14} /> Remove sample data</button>
@@ -344,4 +345,19 @@ function SecurityPanel() {
     {notice && <p className="incident-notice" role="status">{notice}</p>}
     {error && <div className="error-banner" role="alert">{error}</div>}
   </section>;
+}
+
+/** The organization's brand colour: staff screens and the customers' pages (portal, sign-up, paused) use it. */
+function BrandColourPicker({ busy, onPick }: { busy: boolean; onPick: (key: string) => void }) {
+  const [v, setV] = useState<{ current: string; presets: Array<{ key: string; label: string; brand: string; strong: string }> } | null>(null);
+  useEffect(() => { void fetch("/api/organization/brand", { credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then(setV).catch(() => setV(null)); }, []);
+  if (!v) return null;
+  return <div className="org-brand-row">
+    <span className="field-label">Brand colour</span>
+    <div className="org-brand-swatches" role="radiogroup" aria-label="Brand colour">
+      {v.presets.map((p) => <button key={p.key} type="button" role="radio" aria-checked={v.current === p.key} disabled={busy || v.current === p.key} className={`org-brand-swatch ${v.current === p.key ? "active" : ""}`}
+        title={p.label} onClick={() => onPick(p.key)}><span style={{ background: `linear-gradient(135deg, ${p.brand} 50%, ${p.strong} 50%)` }} aria-hidden /><small>{p.label}</small></button>)}
+    </div>
+    <span className="table-secondary">Used in the top bar, buttons, links and highlights for everyone in your organization, and on your customers&apos; pages. Every colour keeps text readable in light and dark mode.</span>
+  </div>;
 }

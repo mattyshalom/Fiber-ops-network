@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/app/brand-style";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConnectionCheck, LiveTraffic, PlanChanger, PortalActions, PortalSignIn, PreviewBanner, SpeedTest, SupportTickets, TermChooser } from "@/app/my-portal";
@@ -50,17 +51,17 @@ function PeriodBar({ start, end, now }: { start: string | null; end: string | nu
 export default async function MyAccount({ params, searchParams }: { params: Promise<{ orgId: string }>; searchParams: Promise<{ paid?: string; tab?: string; report?: string; new?: string }> }) {
   const { orgId } = await params;
   const { paid, tab: tabParam, report, new: startRequest } = await searchParams;
-  const org = UUID.test(orgId) && (await hasModule(orgId, "subscribers")) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }) : null;
+  const org = UUID.test(orgId) && (await hasModule(orgId, "subscribers")) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
   if (!org) return <main className="usage-page"><section className="usage-card usage-message"><h1>Page not found</h1><p>Check the address you were given.</p></section></main>;
   const session = await customerSession(orgId);
-  if (!session) return <main className="usage-page"><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;
+  if (!session) return <main className="usage-page"><BrandStyle settings={org.settings} /><section className="usage-card my-card"><span className="usage-eyebrow">{org.name}</span><h1>Your account</h1><PortalSignIn orgId={orgId} telegramLink={await customerBotLink()} /></section></main>;
 
   const [d, check] = await Promise.all([portalData(orgId, session.customerId), connectionCheck(orgId, session.customerId)]);
   const checkView = { ...check, since: check.since?.toISOString() ?? null, checkedAt: check.checkedAt?.toISOString() ?? null };
   const prefill = report ? { subject: check.title.slice(0, 120), body: [`${check.title}.`, ...check.advice, "", "What I have tried: "].join("\n") } : null;
   const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0]) ?? "overview";
   const now = Date.now();
-  return <main className="usage-page">
+  return <main className="usage-page"><BrandStyle settings={org.settings} />
     <section className="usage-card my-card">
       <header className="my-head">
         <div><span className="usage-eyebrow">{d.org.name}</span><h1>Hello, {d.customer.name.split(/\s+/)[0]}</h1><p>Account {d.customer.accountRef}</p></div>

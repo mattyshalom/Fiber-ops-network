@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/app/brand-style";
 import type { Metadata } from "next";
 import { hasModule } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
@@ -18,7 +19,7 @@ export default async function Paused({ params }: { params: Promise<{ orgId: stri
   const org = UUID.test(orgId) ? await prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, settings: true } }) : null;
   const canPay = !!org && (await hasModule(orgId, "subscribers"));
   const contact = (org?.settings as { supportPhone?: string; supportEmail?: string } | null) ?? {};
-  return <main className="usage-page">
+  return <main className="usage-page"><BrandStyle settings={org?.settings} />
     <section className="usage-card paused-card">
       <span className="usage-eyebrow">{org?.name ?? "Your internet provider"}</span>
       <h1>Your internet service is paused</h1>

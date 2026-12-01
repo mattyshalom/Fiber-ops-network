@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/app/brand-style";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   await prisma.customerUsageLink.update({ where: { id: link.id }, data: { views: { increment: 1 }, lastViewedAt: new Date() } }).catch(() => {});
   const timeZone = rollupTimeZone();
 
-  return <main className="usage-page">
+  return <main className="usage-page"><BrandStyle settings={link.organization.settings} />
     <section className="usage-card">
       <header className="usage-head">
         <div><span className="usage-eyebrow">{link.organization.name}</span><h1>Your internet usage</h1><p>{usage.customer.accountRef} · {usage.customer.name}</p></div>

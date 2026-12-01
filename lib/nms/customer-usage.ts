@@ -154,7 +154,7 @@ export const newToken = () => randomBytes(24).toString("base64url");
 /** The link behind a token, if it is valid now. */
 export async function findUsageLink(token: string, now = new Date()) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  const link = await prisma.customerUsageLink.findUnique({ where: { tokenHash: hashToken(token) }, include: { organization: { select: { name: true } } } });
+  const link = await prisma.customerUsageLink.findUnique({ where: { tokenHash: hashToken(token) }, include: { organization: { select: { name: true, settings: true } } } });
   if (!link || link.revokedAt || link.expiresAt <= now) return null;
   return link;
 }

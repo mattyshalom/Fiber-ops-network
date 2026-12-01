@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/app/brand-style";
 import { getSession } from "@/lib/session";
 import { flags } from "@/lib/feature-flags";
 import { orgModules } from "@/lib/modules";
@@ -24,7 +25,7 @@ export default async function Home() {
   const grafana = process.env.GRAFANA_URL?.trim() ?? "";
   const platformOperator = await isPlatformOperator(session);
   const grafanaUrl = platformOperator && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
-  return <MapWorkspace
+  return <><BrandStyle settings={org?.settings} /><MapWorkspace
     user={{ id: session.id, name: session.name, email: session.email, role: session.role }}
     passwordSetByAdmin={session.passwordSetByAdmin}
     twoFactorSetupRequired={twoFactorSetupRequired}
@@ -40,5 +41,5 @@ export default async function Home() {
     billingEnabled={on.has("subscribers")}
     modules={[...on]}
     grafanaUrl={grafanaUrl}
-  />;
+  /></>;
 }

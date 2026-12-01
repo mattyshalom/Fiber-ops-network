@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/app/brand-style";
 import type { Metadata } from "next";
 import { JoinForm } from "@/app/join-form";
 import { readRequestSettings } from "@/lib/billing/requests";
@@ -18,7 +19,7 @@ export default async function Join({ params }: { params: Promise<{ orgId: string
   const open = !!org && readRequestSettings(org.settings).enabled;
   const plans = open ? await prisma.billingPlan.findMany({ where: { organizationId: orgId, active: true }, select: { id: true, name: true, downloadKbps: true, uploadKbps: true, priceKobo: true }, orderBy: { priceKobo: "asc" } }) : [];
   const contact = (org?.settings as { supportPhone?: string; supportEmail?: string } | null) ?? {};
-  return <main className="usage-page">
+  return <main className="usage-page"><BrandStyle settings={org?.settings} />
     <section className="usage-card my-card join-card">
       <span className="usage-eyebrow">{org?.name ?? "Internet service"}</span>
       {open ? <>
