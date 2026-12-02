@@ -1,3 +1,4 @@
+import { pollerIsolatedSince } from "@/lib/nms/isolation";
 import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { AUDIT } from "@/lib/audit-events";
@@ -45,6 +46,8 @@ export async function GET() {
   let interfacesTotal = 0; let interfacesUp = 0;
   for (const c of counts.values()) { interfacesTotal += c.total; interfacesUp += c.up; }
   return NextResponse.json({
+    // The poller paused itself: the server running it cannot reach any device (lib/nms/isolation.ts).
+    pollerIsolatedSince: await pollerIsolatedSince(),
     summary,
     totals: { interfaces: interfacesTotal, interfacesUp, monitoredInterfaces },
     devices: devices.map((device) => ({ ...device, ...freshness(device), interfaces: counts.get(device.id) ?? { up: 0, total: 0 } })),

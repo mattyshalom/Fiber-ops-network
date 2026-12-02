@@ -116,6 +116,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
 }) {
   const [devices, setDevices] = useState<ListedDevice[]>([]);
   const [summary, setSummary] = useState<Record<DeviceState, number>>({ UP: 0, DEGRADED: 0, DOWN: 0, UNKNOWN: 0, PAUSED: 0 });
+  const [isolatedSince, setIsolatedSince] = useState<string | null>(null);
   const [allowedNetworks, setAllowedNetworks] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -164,7 +165,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
 
   const load = useCallback(async () => {
     const [list, settings, active, maintenance] = await Promise.all([
-      api<{ summary: Record<DeviceState, number>; devices: ListedDevice[]; busiest: BusyPort[]; totals?: { interfaces: number; interfacesUp: number; monitoredInterfaces: number } }>("/api/nms/devices"),
+      api<{ pollerIsolatedSince?: string | null; summary: Record<DeviceState, number>; devices: ListedDevice[]; busiest: BusyPort[]; totals?: { interfaces: number; interfacesUp: number; monitoredInterfaces: number } }>("/api/nms/devices"),
       api<{ allowedNetworks: string[]; thresholds: Thresholds }>("/api/nms/settings"),
       api<ActiveAlarms>("/api/nms/alarms"),
       api<MaintenanceWindow[]>("/api/nms/maintenance"),
@@ -179,6 +180,7 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     setThresholds(settings.thresholds);
     setDevices(list.devices);
     setSummary(list.summary);
+    setIsolatedSince(list.pollerIsolatedSince ?? null);
     setTotals(list.totals ?? null);
     setBusiest(list.busiest ?? []);
     setAllowedNetworks(settings.allowedNetworks);
@@ -274,6 +276,8 @@ export function NmsWorkspace({ canOperate, canManage, sites, focus, grafanaUrl =
     </div>
 
     {error && <div className="error-banner ops-message" role="alert"><AlertTriangle size={15} />{error}</div>}
+    {isolatedSince && <div className="nms-stale" role="status"><AlertTriangle size={14} aria-hidden />
+      <span>The monitoring server cannot reach any device since {new Date(isolatedSince).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}: it seems to be off the management network, so readings are paused and no device alarms are raised. They resume by themselves when a device answers. If the server is on the network, check the core router and the link to it.</span></div>}
     {allowedNetworks !== null && allowedNetworks.length === 0 && <div className="panel nms-banner" role="status">
       <AlertTriangle size={15} />
       <span>No management networks are allowed yet, so nothing can be polled. {canManage ? "List the networks your routers, switches and OLTs are managed on." : "An administrator must list them first."}</span>

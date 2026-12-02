@@ -403,6 +403,10 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - **Packages**: Next.js 15.5.29; MapLibre 6.20 (namespace imports; the critical sanitizer advisory);
   npm overrides pin postcss ^8.5.34, effect ^3.22.5 and deepmerge-ts ^8.0.2 (inside the Prisma CLI;
   Prisma 7 is a separate, planned major upgrade). `npm audit --omit=dev`: 0 vulnerabilities.
+- **MapLibre 6 worker** (fixed 2026-12-01): MapLibre 6 loads its worker file from next to its own
+  module, which is not there once Next.js bundles it ("Worker failed to load"). The worker is copied
+  from the installed package to `public/maplibre/` (`scripts/copy-map-worker.mjs`, on install, `dev`
+  and `build`; git-ignored) and both maps call `setWorkerUrl` with the package version.
 - **Headers** (`next.config.ts`): Content-Security-Policy (scripts and styles from the site only,
   https-only connections for map tiles, blob workers for the map, `frame-ancestors 'self'`,
   `object-src 'none'`), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS in
@@ -420,6 +424,20 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - **Dependabot** (`.github/dependabot.yml`): weekly npm and Docker update pull requests.
 - Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
   GitHub account security, penetration test before billing goes live, NDPA registration duties.
+
+### Poller off the management network (2026-12-02). No device change
+- `lib/nms/isolation.ts`: every 10 s the poller pings the enabled, ping-on devices of active
+  organizations (one echo each, stops at the first reply). No reply on 2 checks in a row: every
+  reading loop (device polls, ONTs, IP addresses, neighbours, configuration backups, ping watch)
+  pauses, so devices keep their last state and no DEVICE_DOWN alarms are opened for the server's
+  own loss of route; the first reply resumes them. No ping-on device: never pauses.
+- Recorded in `NmsWorkerState` (`nms.poller.isolatedSince`, rewritten at every check while paused,
+  so a stopped poller's record expires after a minute); `GET /api/nms/devices` returns
+  `pollerIsolatedSince`; Network monitoring shows a banner.
+- Windows PC: `scripts/windows/nms-poller-loop.ps1` (restarts the poller 30 s after it stops; log
+  in `%LOCALAPPDATA%\FiberOps`) and `install-nms-poller-task.ps1` (task at sign-in, on battery, no
+  time limit, no administrator rights).
+- Tests: `lib/nms/isolation.test.ts`, `tests/integration/nms-isolation.test.ts`.
 
 ### Database backups (2026-12-01). No device change; reads the database only
 - `scripts/db-backup.sh` (the `backup` service, postgis image so `pg_dump` matches the server):

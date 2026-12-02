@@ -444,6 +444,25 @@ OVPN customer sessions (`<pppoe-name>`) are not stored as ports either.
 - Each background worker (poller, alert sender, billing, SLA, webhooks) runs one copy only: a second copy stops with "Another copy is already running". Two alert senders would send every alert twice.
 - Only add your own organization's devices: another network's OLT shows its customers' alarms to your NOC.
 
+### When the monitoring computer leaves the network
+The poller pings the monitored devices every 10 seconds. If **none** answers on two checks in a
+row, the computer running it is taken to be off the management network (a laptop taken home, a
+dropped link): every reading pauses, no device is marked down and no alarm is raised, and Network
+monitoring shows a yellow banner saying since when. The moment any device answers, readings
+resume by themselves. Leave ping on (**Ping** on the device) for at least the core router so this
+check works. A real outage that takes down every device at once also shows as that banner, not as
+one alarm per device: if the banner appears while the computer is on the network, check the core
+router and the link to it.
+
+### Keeping the poller on (Windows PC)
+On a Windows PC, run once in PowerShell from the FiberOps folder:
+`powershell -ExecutionPolicy Bypass -File scripts\windows\install-nms-poller-task.ps1`.
+It adds the task **FiberOps NMS poller**: the poller starts when you sign in to Windows (also on
+battery), is started again 30 seconds after it stops, and pauses itself off the network as above.
+Its log is `%LOCALAPPDATA%\FiberOps\nms-poller.log`. Docker Desktop must be running (the
+database). To remove it: `Unregister-ScheduledTask -TaskName "FiberOps NMS poller" -Confirm:$false`.
+On a server, the `nms-poller` Docker service does the same job.
+
 ---
 
 ## 6. Customer ports, usage reports and fibre links
