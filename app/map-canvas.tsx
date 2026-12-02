@@ -2,10 +2,12 @@
 
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { streetStyle } from "@/lib/map-style";
+import { mapWorkerUrl, streetStyle } from "@/lib/map-style";
 import { LocateFixed, LocateOff, MapPin, Satellite, Search, X } from "lucide-react";
 import { useTheme } from "@/app/theme";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+
+maplibregl.setWorkerUrl(mapWorkerUrl(maplibregl.getVersion()));
 import { parseCoordinates } from "@/lib/coordinates";
 import { closureDegradation, closureHealthLevel, customerHealthLevel, type PredictiveHealthFlags } from "@/lib/p5/map-overlay";
 

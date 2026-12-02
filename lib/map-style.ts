@@ -1,5 +1,8 @@
 import type * as maplibregl from "maplibre-gl";
 
+/** MapLibre's worker, served by the app (scripts/copy-map-worker.mjs); the version keeps browsers from using an old one. */
+export const mapWorkerUrl = (version: string) => `/maplibre/maplibre-gl-worker.mjs?v=${encodeURIComponent(version)}`;
+
 /** The street basemap every map uses (OpenStreetMap raster, dimmed for dark mode), or NEXT_PUBLIC_BASEMAP_STYLE_URL. */
 const defaultStyle: maplibregl.StyleSpecification = {
   version: 8,

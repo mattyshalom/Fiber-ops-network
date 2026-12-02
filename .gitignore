@@ -4,6 +4,8 @@ node_modules
 .env.local
 coverage
 dist
+# Copied from node_modules on install/build (scripts/copy-map-worker.mjs)
+/public/maplibre/
 *.log
 
 # Deployment state and database dumps

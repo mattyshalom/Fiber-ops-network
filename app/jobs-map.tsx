@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import { streetStyle } from "@/lib/map-style";
+import { mapWorkerUrl, streetStyle } from "@/lib/map-style";
 
 /**
  * Field jobs on a map (2026-12-01): where every open job is, its status and who has it. Pins show the
@@ -10,6 +10,8 @@ import { streetStyle } from "@/lib/map-style";
  * words in the tooltip, legend and popup. Click: a summary with "Open job". Jobs without a location
  * are listed under the map. Loaded only when someone opens the map (not part of the offline phone page).
  */
+
+maplibregl.setWorkerUrl(mapWorkerUrl(maplibregl.getVersion()));
 
 export type MapJob = {
   id: string; kind: string; status: string; title: string; scheduledAt: string | null; address: string | null;
