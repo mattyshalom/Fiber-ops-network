@@ -109,9 +109,9 @@ export function BillingReports() {
 }
 
 /** Paired bars per month: billed (slot 1) and received (slot 2), one money axis. */
-function TrendChart({ trend }: { trend: Report["trend"] }) {
+export function TrendChart({ trend }: { trend: Report["trend"] }) {
   const [hover, setHover] = useState<number | null>(null);
-  if (trend.every((t) => !t.billedKobo && !t.receivedKobo)) return <p className="nms-sub">No renewals or payments in these six months yet. The bars appear once money is billed or received.</p>;
+  if (trend.every((t) => !t.billedKobo && !t.receivedKobo)) return <p className="nms-sub">No renewals or payments in these months yet. The bars appear once money is billed or received.</p>;
   const W = 560; const H = 200; const L = 52; const B = 26; const T = 10;
   const max = Math.max(1, ...trend.flatMap((t) => [t.billedKobo, t.receivedKobo]));
   const step = niceStep(max / 4);

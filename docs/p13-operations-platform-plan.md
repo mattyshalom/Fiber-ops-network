@@ -425,6 +425,20 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
   GitHub account security, penetration test before billing goes live, NDPA registration duties.
 
+### Accounts overview (2026-12-03). Reads only
+- `lib/billing/overview.ts` `accountsOverview(org, year, month)`: the month against the one before
+  from the ledger (received, renewals, fees, refunds, adjustments; VAT inside renewals and fees by
+  their `vatPercent`), monthly recurring revenue (each live service's `renewalCharge` ÷ its months),
+  wallets now (owed, prepaid credit), a 12-month billed / received trend, payments by method,
+  stock receipts with a cost; checks: days with payments up to yesterday not closed or changed
+  after the close (`closeProblems`), unmatched Paystack, the last billing run, the month's
+  refunds / adjustments / opening balances with who made them; customers (live, grace, suspended,
+  new, terminated, churn, renewals due in 7 days); operations by module (devices down, ONUs
+  offline, open incidents and their customers, open jobs, stock value and low items).
+- `GET /api/billing/accounts/overview?month=` (finance rights); **Accounts → Overview**
+  (`app/accounts-overview.tsx`, reuses the revenue report's `TrendChart`), **Daily desk** as before.
+- Tests: `lib/billing/overview.test.ts`, `tests/integration/accounts-overview.test.ts`.
+
 ### Poller off the management network (2026-12-02). No device change
 - `lib/nms/isolation.ts`: every 10 s the poller pings the enabled, ping-on devices of active
   organizations (one echo each, stops at the first reply). No reply on 2 checks in a row: every

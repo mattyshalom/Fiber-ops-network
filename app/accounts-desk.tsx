@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Calculator, CheckCircle2, Download, LoaderCircle, Lock, Search } from "lucide-react";
+import { AccountsOverview } from "@/app/accounts-overview";
 import { MoneyRights, naira, PaystackPanel, WalletPanel } from "@/app/billing-cycle";
 
 /**
- * Accounts desk (docs/p11-modules.md §8, §18): today's takings, refunds, Paystack, the daily close,
+ * Accounts (docs/p11-modules.md §8, §18). Overview (app/accounts-overview.tsx): the month's money,
+ * checks, customers at risk and operations. Daily desk: today's takings, refunds, Paystack, the daily close,
  * debtors by age, a ledger export for the accounting package, and a customer's wallet for refunds.
  */
 
@@ -27,6 +29,7 @@ const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en
 const firstOfMonth = (d: string) => `${d.slice(0, 7)}-01`;
 
 export function AccountsDesk({ canOperate, canManage }: { canOperate: boolean; canManage: boolean }) {
+  const [view, setView] = useState<"overview" | "desk">("overview");
   const [day, setDay] = useState("");
   const [d, setD] = useState<Day | null>(null);
   const [error, setError] = useState("");
@@ -66,7 +69,12 @@ export function AccountsDesk({ canOperate, canManage }: { canOperate: boolean; c
 
   return <MoneyRights.Provider value={{ pay: true, finance: true }}><div className="bill-workspace">
     <div className="workspace-title"><span className="eyebrow">ACCOUNTS DESK</span><h1>Accounts</h1>
-      <p className="bill-lead">The day&apos;s takings, Paystack, the daily close, who owes, and the export for your accounting package.</p></div>
+      <p className="bill-lead">The company&apos;s money at a glance, the day&apos;s takings and close, who owes, and the export for your accounting package.</p></div>
+    <div className="nms-tabs acc-tabs" role="group" aria-label="Accounts view">
+      <button type="button" className={`nms-chip ${view === "overview" ? "active" : ""}`} aria-pressed={view === "overview"} onClick={() => setView("overview")}>Overview</button>
+      <button type="button" className={`nms-chip ${view === "desk" ? "active" : ""}`} aria-pressed={view === "desk"} onClick={() => setView("desk")}>Daily desk</button>
+    </div>
+    {view === "overview" ? <AccountsOverview onOpenDay={(dd) => { setDay(dd); setView("desk"); }} /> : <>
     {error && <div className="form-error" role="alert">{error}</div>}
     {!d ? <div className="ops-loading"><LoaderCircle size={15} className="spin" /> Loading…</div> : <>
       <section className="panel ops-panel">
@@ -120,6 +128,7 @@ export function AccountsDesk({ canOperate, canManage }: { canOperate: boolean; c
         {found.length > 0 && <ul className="desk-list">{found.map((c) => <li key={c.id}><button type="button" className={customer?.id === c.id ? "active" : ""} onClick={() => { setCustomer(c); setQ(""); }}><strong>{c.name}</strong><small>{c.accountRef}</small></button></li>)}</ul>}
         {customer && <><h3 className="acc-h">{customer.accountRef} · {customer.name}</h3><WalletPanel key={customer.id} customerId={customer.id} canOperate={canOperate} canManage={canManage} onChanged={load} /></>}
       </section>
+    </>}
     </>}
   </div></MoneyRights.Provider>;
 }

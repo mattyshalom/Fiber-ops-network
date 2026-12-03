@@ -3725,3 +3725,30 @@ body { background:
 .backup-problems li svg, .backup-fine svg { flex: none; margin-top: 2px; }
 .backup-fine { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--status-success-text); font-size: 11px; }
 @media (max-width: 720px) { .platform-backups .backup-tiles { grid-template-columns: 1fr; } }
+
+/* Accounts overview (app/accounts-overview.tsx) */
+.acc-overview { display: grid; gap: 12px; }
+.acc-ov-head { display: grid; gap: 6px; }
+.acc-ov-head label { max-width: 200px; }
+.acc-ov-head .bill-lead { margin: 0; }
+.acc-ov-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 10px; }
+.acc-ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 0; }
+.acc-ov-tiles .bill-tile strong { font-size: 17px; }
+.acc-ov-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.acc-ov-grid .panel { margin: 0; }
+.acc-statement th { font-weight: 500; text-align: left; }
+.acc-statement th small { display: block; }
+.acc-statement tr.acc-total th, .acc-statement tr.acc-total td { font-weight: 700; color: var(--text-strong); border-top: 1px solid var(--edge); }
+.acc-methods { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
+.acc-methods li > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; }
+.acc-methods span { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.acc-meter { height: 6px; margin-top: 3px; border-radius: 3px; background: var(--rep-grid); overflow: hidden; }
+.acc-meter i { display: block; height: 100%; border-radius: 3px; background: var(--rep-received); }
+.acc-checks { display: grid; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 11px; }
+.acc-checks li { display: flex; align-items: flex-start; gap: 6px; }
+.acc-checks li svg { flex: none; margin-top: 2px; }
+.acc-checks li.ok svg { color: var(--status-success-text); }
+.acc-checks li.warn svg { color: var(--status-warning-text); }
+@media (max-width: 1100px) { .acc-ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .acc-ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .acc-ov-grid { grid-template-columns: 1fr; } }
+.acc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }

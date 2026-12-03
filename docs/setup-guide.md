@@ -1100,6 +1100,37 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 ---
 
+## 19b. Accounts: the overview and the daily desk
+
+**Who:** Accounts and administrators.
+
+**Accounts → Overview** shows one month (pick it at the top) against the month before:
+- **Headline figures:** cash received, billed, collection rate (received ÷ billed), monthly
+  recurring revenue (every live service's charge spread over the months it pays for), what
+  customers owe now, and the prepaid credit held for customers (money owed to them in service).
+- **Trend:** billed and received for the last 12 months, with a table under **Show as a table**.
+- **The month in figures:** renewals, fees, total billed, the VAT inside it (to remit), cash
+  received, refunds, staff adjustments, equipment bought into stock, and the net cash FiberOps can
+  see. It is not a full profit and loss: salaries, rent, bandwidth and other costs are kept in
+  your accounting package (use **Daily desk → Ledger for the accounting package** to export).
+- **Cash in** by method, and Paystack payments by status.
+- **Checks:** days with payments not closed (click one to open it on the daily desk), days whose
+  payments changed after the close, Paystack payments not matched to a customer, the last billing
+  run, and every refund and adjustment made by staff this month with who made it.
+- **Customers:** live, in grace, suspended, new, terminated (churn), and the renewals due in the
+  next 7 days.
+- **Operations:** network devices down, customer ONUs offline, open incidents and the customers
+  they affect, open field jobs, and stock value with items running low.
+
+**Accounts → Daily desk** is the screen from before: the day's takings, closing the day, Paystack,
+who owes, the ledger export, and a customer's wallet.
+
+### Check it worked
+- The overview's cash received for this month equals the sum of the daily desk's days.
+- A day with payments left unclosed shows under **Checks** the next day.
+
+---
+
 ## 20a. Field jobs (technicians on their phones)
 
 ### Steps
