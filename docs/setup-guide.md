@@ -175,7 +175,7 @@ that reaches their management addresses.
    | Customer support | Incidents, subscribers, office payments, the support queue |
    | Field engineer / Field supervisor | Fieldwork, surveys, incident work |
    | Network planner | Projects, plans and network records |
-   | Accounts | Payments, invoices and revenue reports only |
+   | Accounts | The finance side only: lands on the financial overview (section 19b) |
 
 4. Tick the **Regions covered** and **PoPs covered** so their queues show the right work.
 5. Send the person the address and the initial password by a private channel.
@@ -1104,7 +1104,23 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 
 **Who:** Accounts and administrators.
 
-**Accounts → Overview** shows one month (pick it at the top) against the month before:
+Staff with the **Accounts** role (for example the billing@ account) see only the finance side.
+They land on the **Financial overview**, and their menu is:
+
+| Menu | What it is |
+|---|---|
+| Financial overview | The month's money at a glance (below) |
+| Daily takings & close | The day's payments, closing the day, Paystack, who owes, the ledger export, a customer's wallet |
+| Revenue report | A month's billing against collections, by method, plan and router; CSV |
+| Customer accounts | Customers' services, wallets, invoices and receipts; the billing cycle; plans and prices (no RADIUS routers or support tickets) |
+| Management summary | The month across the company, as PDF and Excel |
+| Financial audit trail | Every change that touches money (payments, refunds, adjustments, charges, discounts, day closes, prices, billing settings) and who made it; nothing else |
+| Team chat, My performance | Under GENERAL |
+
+They do not see the network map, monitoring, incidents or the network overview. Administrators
+reach the same screens under **Accounts desk** and **Subscribers**.
+
+The **Financial overview** (administrators: **Accounts desk → Overview**) shows one month (pick it at the top) against the month before:
 - **Headline figures:** cash received, billed, collection rate (received ÷ billed), monthly
   recurring revenue (every live service's charge spread over the months it pays for), what
   customers owe now, and the prepaid credit held for customers (money owed to them in service).
@@ -1122,7 +1138,7 @@ The incident shows who was told, by WhatsApp or e-mail, and who could not be rea
 - **Operations:** network devices down, customer ONUs offline, open incidents and the customers
   they affect, open field jobs, and stock value with items running low.
 
-**Accounts → Daily desk** is the screen from before: the day's takings, closing the day, Paystack,
+**Daily takings & close** (administrators: **Accounts desk → Daily desk**) is the screen from before: the day's takings, closing the day, Paystack,
 who owes, the ledger export, and a customer's wallet.
 
 ### Check it worked

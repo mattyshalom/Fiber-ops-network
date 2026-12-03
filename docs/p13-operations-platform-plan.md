@@ -438,6 +438,14 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - `GET /api/billing/accounts/overview?month=` (finance rights); **Accounts → Overview**
   (`app/accounts-overview.tsx`, reuses the revenue report's `TrendChart`), **Daily desk** as before.
 - Tests: `lib/billing/overview.test.ts`, `tests/integration/accounts-overview.test.ts`.
+- **Accounts role = finance only** (same day): lands on the financial overview; its own FINANCE menu
+  in `app/map-workspace.tsx` (financial overview, daily takings & close, revenue report, customer
+  accounts, management summary, financial audit trail; GENERAL: team chat, my performance); no
+  network overview, map, monitoring or coming-soon items; falls back to its overview, not the
+  network one. Customer accounts = the subscribers screen with the money tabs only (`financeOnly`).
+  Audit: `lib/audit-finance.ts` lists the money actions; `GET /api/audit` returns only those for the
+  Accounts role whatever is asked (others with `scope=finance`). Test:
+  `tests/integration/audit-finance.test.ts`.
 
 ### Poller off the management network (2026-12-02). No device change
 - `lib/nms/isolation.ts`: every 10 s the poller pings the enabled, ping-on devices of active

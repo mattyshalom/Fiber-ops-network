@@ -1,5 +1,6 @@
 "use client";
 
+import { FINANCE_AUDIT_ACTIONS } from "@/lib/audit-finance";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { History, LoaderCircle, Search } from "lucide-react";
 
@@ -13,7 +14,7 @@ type AuditEvent = {
   actor: { displayName: string } | null;
 };
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
-type AuditFilters = { q: string; entityType: string; action: string };
+type AuditFilters = { q: string; entityType: string; action: string; scope?: "finance" };
 
 const entityTypes = [
   ["", "All record types"],
@@ -73,11 +74,11 @@ const actions = [
   ["INCIDENT_ROUTING_UPDATED", "Incident team routing updated"],
 ];
 
-export function AuditHistoryWorkspace() {
+export function AuditHistoryWorkspace({ finance = false }: { finance?: boolean }) {
   const [query, setQuery] = useState("");
   const [entityType, setEntityType] = useState("");
   const [action, setAction] = useState("");
-  const [filters, setFilters] = useState<AuditFilters>({ q: "", entityType: "", action: "" });
+  const [filters, setFilters] = useState<AuditFilters>({ q: "", entityType: "", action: "", ...(finance ? { scope: "finance" as const } : {}) });
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,14 +103,14 @@ export function AuditHistoryWorkspace() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFilters({ q: query.trim(), entityType, action });
+    setFilters({ q: query.trim(), entityType: finance ? "" : entityType, action, ...(finance ? { scope: "finance" as const } : {}) });
   }
 
   function clearFilters() {
     setQuery("");
     setEntityType("");
     setAction("");
-    setFilters({ q: "", entityType: "", action: "" });
+    setFilters({ q: "", entityType: "", action: "", ...(finance ? { scope: "finance" as const } : {}) });
   }
 
   const loadMore = useCallback(async () => {
@@ -129,15 +130,17 @@ export function AuditHistoryWorkspace() {
 
   return <div className="audit-page">
     <div className="section-heading">
-      <div><span className="eyebrow">ORGANIZATION RECORD</span><h1>Audit history</h1><p>Read-only history of changes across network assets, customers and fiber records.</p></div>
+      {finance
+        ? <div><span className="eyebrow">FINANCE RECORD</span><h1>Financial audit trail</h1><p>Read-only history of every change that touches money: payments, refunds, adjustments, charges, discounts, day closes, prices and billing settings, with who made it.</p></div>
+        : <div><span className="eyebrow">ORGANIZATION RECORD</span><h1>Audit history</h1><p>Read-only history of changes across network assets, customers and fiber records.</p></div>}
     </div>
     <form className="audit-filters" onSubmit={submitSearch}>
       <label className="audit-search"><Search size={15} /><input aria-label="Search audit history" placeholder="Search names, IDs, actions or users" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <select className="select-input compact" aria-label="Filter by record type" value={entityType} onChange={(event) => setEntityType(event.target.value)}>
+      {!finance && <select className="select-input compact" aria-label="Filter by record type" value={entityType} onChange={(event) => setEntityType(event.target.value)}>
         {entityTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
+      </select>}
       <select className="select-input compact" aria-label="Filter by action" value={action} onChange={(event) => setAction(event.target.value)}>
-        {actions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {(finance ? [["", "All money actions"] as const, ...FINANCE_AUDIT_ACTIONS] : actions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       <button className="primary-button" type="submit"><Search size={14} /> Search</button>
       <button className="soft-button" type="button" onClick={clearFilters}>Clear</button>
@@ -232,6 +235,7 @@ async function fetchAuditPage(filters: AuditFilters & { entityId?: string }, cur
   if (filters.q) params.set("q", filters.q);
   if (filters.entityType) params.set("entityType", filters.entityType);
   if (filters.action) params.set("action", filters.action);
+  if (filters.scope) params.set("scope", filters.scope);
   if (filters.entityId) params.set("entityId", filters.entityId);
   if (cursor) params.set("cursor", cursor);
   const response = await fetch(`/api/audit?${params.toString()}`);

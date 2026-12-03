@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { FINANCE_ACTION_SET } from "@/lib/audit-finance";
 import { prisma } from "@/lib/prisma";
 
 const auditQuerySchema = z.object({
@@ -11,6 +12,8 @@ const auditQuerySchema = z.object({
   entityId: z.uuid().optional(),
   cursor: z.uuid().optional(),
   take: z.coerce.number().int().min(1).max(100).default(30),
+  /** finance: only the actions that concern money (always so for the Accounts role). */
+  scope: z.enum(["finance"]).optional(),
 });
 
 export async function GET(request: Request) {
@@ -21,10 +24,13 @@ export async function GET(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Audit history filters are invalid.", issues: parsed.error.issues }, { status: 400 });
   }
-  const { q, entityType, action, entityId, cursor, take } = parsed.data;
+  const { q, entityType, action, entityId, cursor, take, scope } = parsed.data;
   const where: Prisma.AuditEventWhereInput = { organizationId: session.organizationId };
   if (entityType) where.entityType = entityType;
-  if (action) where.action = action;
+  // Accounts staff see the money side of the record only (lib/audit-finance.ts).
+  const financeOnly = scope === "finance" || session.role === "ACCOUNTS";
+  if (financeOnly) where.action = action && FINANCE_ACTION_SET.has(action) ? action : { in: [...FINANCE_ACTION_SET] };
+  else if (action) where.action = action;
   if (entityId) where.entityId = entityId;
   if (q) {
     where.OR = [

@@ -28,8 +28,10 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: 
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const firstOfMonth = (d: string) => `${d.slice(0, 7)}-01`;
 
-export function AccountsDesk({ canOperate, canManage }: { canOperate: boolean; canManage: boolean }) {
-  const [view, setView] = useState<"overview" | "desk">("overview");
+export function AccountsDesk({ canOperate, canManage, view: shownView, onView }: { canOperate: boolean; canManage: boolean; /** Chosen from outside (the Accounts role's menu); otherwise the tabs below. */ view?: "overview" | "desk"; onView?: (v: "overview" | "desk") => void }) {
+  const [ownView, setOwnView] = useState<"overview" | "desk">("overview");
+  const view = shownView ?? ownView;
+  const setView = (v: "overview" | "desk") => { if (onView) onView(v); else setOwnView(v); };
   const [day, setDay] = useState("");
   const [d, setD] = useState<Day | null>(null);
   const [error, setError] = useState("");
@@ -68,8 +70,11 @@ export function AccountsDesk({ canOperate, canManage }: { canOperate: boolean; c
   };
 
   return <MoneyRights.Provider value={{ pay: true, finance: true }}><div className="bill-workspace">
-    <div className="workspace-title"><span className="eyebrow">ACCOUNTS DESK</span><h1>Accounts</h1>
-      <p className="bill-lead">The company&apos;s money at a glance, the day&apos;s takings and close, who owes, and the export for your accounting package.</p></div>
+    {view === "overview"
+      ? <div className="workspace-title"><span className="eyebrow">FINANCE</span><h1>Financial overview</h1>
+        <p className="bill-lead">The company&apos;s money at a glance: income, collections, what is owed, the checks to make, and what puts revenue at risk.</p></div>
+      : <div className="workspace-title"><span className="eyebrow">FINANCE</span><h1>Daily takings and close</h1>
+        <p className="bill-lead">The day&apos;s takings and close, Paystack, who owes, the export for your accounting package, and a customer&apos;s wallet.</p></div>}
     <div className="nms-tabs acc-tabs" role="group" aria-label="Accounts view">
       <button type="button" className={`nms-chip ${view === "overview" ? "active" : ""}`} aria-pressed={view === "overview"} onClick={() => setView("overview")}>Overview</button>
       <button type="button" className={`nms-chip ${view === "desk" ? "active" : ""}`} aria-pressed={view === "desk"} onClick={() => setView("desk")}>Daily desk</button>
