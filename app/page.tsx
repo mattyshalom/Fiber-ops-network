@@ -26,7 +26,7 @@ export default async function Home() {
   const platformOperator = await isPlatformOperator(session);
   const grafanaUrl = platformOperator && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
   return <><BrandStyle settings={org?.settings} /><MapWorkspace
-    user={{ id: session.id, name: session.name, email: session.email, role: session.role }}
+    user={{ id: session.id, name: session.name, email: session.email, role: session.role, fieldMapper: session.fieldMapper }}
     passwordSetByAdmin={session.passwordSetByAdmin}
     twoFactorSetupRequired={twoFactorSetupRequired}
     platformOperator={platformOperator}

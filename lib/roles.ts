@@ -27,6 +27,22 @@ export function canEditTopology(role: string) {
   return TOPOLOGY_EDITOR_ROLES.has(role);
 }
 
+/**
+ * Field mapping (2026-12-06): Engineers an administrator picked (User.fieldMapper) work in the
+ * field with real coordinates, so they may add customers and boxes on the map and correct the
+ * position of boxes and customers. They cannot draw cables or PoPs, rename, change status or
+ * delete: that stays with topology editors.
+ */
+export const FIELD_MAP_BOX_TYPES = ["FDT", "FAT", "CLOSURE", "TERMINAL"] as const;
+
+export function canFieldMap(role: string, fieldMapper: boolean | undefined) {
+  return role === "ENGINEER" && fieldMapper === true;
+}
+
+export function isFieldMapBoxType(type: string) {
+  return (FIELD_MAP_BOX_TYPES as readonly string[]).includes(type);
+}
+
 export function canReviewSurveys(role: string) {
   return SURVEY_REVIEWER_ROLES.has(role);
 }

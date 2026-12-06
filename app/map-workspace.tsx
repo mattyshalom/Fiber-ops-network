@@ -53,9 +53,9 @@ import { ProjectProgressBar } from "@/app/project-progress-bar";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { statusTone } from "@/app/status";
 import { BOX_TYPE_COLORS, CABLE_COLORS, DEFAULT_CABLE_COLOR, MapCanvas, type CustomerMapPoint, type NetworkAsset, type OtdrFaultPoint } from "@/app/map-canvas";
-import { canAnalyzeOtdr, canEditTopology, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, canUseFieldJobs, isAdminRole } from "@/lib/roles";
+import { canAnalyzeOtdr, canEditTopology, canFieldMap, canManageBilling, canManageFinance, canManageNms, canTakePayments, canOperateBilling, canOperateNms, canViewBilling, canReportIncidents, canReservePorts, canViewIncidentQueue, canViewInventory, canUseFieldJobs, isAdminRole, isFieldMapBoxType } from "@/lib/roles";
 
-type User = { id: string; name: string; email: string; role: string };
+type User = { id: string; name: string; email: string; role: string; fieldMapper?: boolean };
 type RegionOption = { id: string; name: string };
 type ProjectSummary = {
   id: string;
@@ -300,6 +300,10 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const selectedAsset = assets.find((asset) => asset.id === selectedId) ?? null;
   const canManage = isAdminRole(user.role);
   const canChangeAsset = (asset: NetworkAsset) => canManage || (canEditTopology(user.role) && asset.status === "PLANNED");
+  // Field mapping engineers (lib/roles.ts canFieldMap): add customers and boxes, move boxes and customers.
+  const fieldMapping = !canEditTopology(user.role) && canFieldMap(user.role, user.fieldMapper);
+  const canMoveAsset = (asset: NetworkAsset) => canChangeAsset(asset) || (fieldMapping && isFieldMapBoxType(asset.type));
+  const addKinds = canEditTopology(user.role) ? assetKinds : fieldMapping ? assetKinds.filter(({ type }) => type === "CUSTOMER" || isFieldMapBoxType(type)) : [];
   const contextAsset = contextMenu ? assets.find((asset) => asset.id === contextMenu.id) ?? null : null;
   const legacyAssetCount = assets.filter((asset) => asset.properties.legacySource === "thinknet-tracker-backup-2026-10-21").length;
   const dataLabel = legacyAssetCount > 0 ? (legacyAssetCount === assets.length ? "LEGACY IMPORT" : "LEGACY + LIVE DATA") : organization.sampleData ? "INCLUDES SAMPLE DATA" : "LIVE DATA";
@@ -611,10 +615,6 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
     await signOutHere();
   }
 
-  return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="topbar-left">
   // Menu items for department menus (lib/departments.ts): label, icon, whether this person may use
   // it here (same checks as the full menu), and its badge. null = not available to them.
   const chatBadge = chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null;
@@ -655,6 +655,10 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
     }
   }
 
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="topbar-left">
           <button className="icon-button sidebar-toggle" aria-label="Toggle navigation" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={19} /></button>
           <a className="app-brand" href="#"><span className="app-brand-mark"><Cable size={18} /></span><strong>thinknet</strong><span>fiberops</span></a>
           <span className="topbar-divider" />
@@ -778,11 +782,11 @@ workspace === "closure" ? <ClosureWorkspace /> :
                     <div><strong>Lagos–Ogun axis</strong><span>Alagbole · Akute · Ajuwon · Lambe</span></div>
                     <span className="demo-chip">{dataLabel}</span>
                   </div>
-                  <div className="map-create-tools">
+                  {addKinds.length > 0 && <div className="map-create-tools">
                     <span className="tools-label">ADD TO MAP</span>
-                    {assetKinds.map(({ type, label, icon: Icon, color }) => <button key={type} className={`map-tool ${drawType === type ? "selected" : ""}`} onClick={() => drawType === type ? setDrawType(null) : startDrawing(type)} title={type === "CABLE" ? "Draw cable between two points" : `Add ${label} at a map location`}><span className={`tool-icon ${color}`}><Icon size={15} /></span><span>{label}</span><Plus size={13} /></button>)}
+                    {addKinds.map(({ type, label, icon: Icon, color }) => <button key={type} className={`map-tool ${drawType === type ? "selected" : ""}`} onClick={() => drawType === type ? setDrawType(null) : startDrawing(type)} title={type === "CABLE" ? "Draw cable between two points" : `Add ${label} at a map location`}><span className={`tool-icon ${color}`}><Icon size={15} /></span><span>{label}</span><Plus size={13} /></button>)}
                     {drawType === "CABLE" && <div className="cable-color-panel"><span className="tools-label">CABLE COLOUR</span><ColorSwatches value={cableColor} onChange={setCableColor} /></div>}
-                  </div>
+                  </div>}
                   <div className="map-side-panel">
                     <div className="map-panel-header"><span><SlidersHorizontal size={15} /> Layers & filters</span><button className="icon-button small" title="Reset filters and layers" aria-label="Reset filters and layers" onClick={resetFilters}><Filter size={14} /></button></div>
                     <label className="filter-label" htmlFor="status-filter">Deployment status</label>
@@ -831,20 +835,20 @@ workspace === "closure" ? <ClosureWorkspace /> :
                   </div>
                   <div className="map-bottom-card"><span><strong>{filteredAssets.length}</strong> assets visible</span><span className="bottom-card-divider" /><span><span className="health-dot" /> {filteredAssets.filter((asset) => asset.status === "COMMISSIONED").length} commissioned</span><span className="synthetic-caption">{dataLabel}</span></div>
                   {drawType && <div className="draw-instruction">{geometryEditId ? <>Editing asset geometry. {drawType === "CABLE" ? "Click to retrace the cable path and finish at its endpoint." : `Click to place the ${drawType.toLowerCase()} at its new location.`}</> : drawType === "CABLE" ? <><span className="draw-step">1</span> Click to trace the cable path. Click near a node or cable end to snap; finish at a connected asset where possible.</> : <>Click map to place {drawType.toLowerCase()}</>} <button onClick={() => { setDrawType(null); setGeometryEditId(null); setToast(""); }} aria-label={geometryEditId ? "Cancel geometry edit" : "Cancel placement"}><X size={14} /></button></div>}
-                  {contextMenu && contextAsset && <AssetContextMenu asset={contextAsset} x={contextMenu.x} y={contextMenu.y}                   canChange={canChangeAsset(contextAsset)}
+                  {contextMenu && contextAsset && <AssetContextMenu asset={contextAsset} x={contextMenu.x} y={contextMenu.y}                   canChange={canChangeAsset(contextAsset)} canMove={canMoveAsset(contextAsset)}
                     onClose={() => setContextMenu(null)}
                     onDetails={() => { setEditOnOpenId(""); setSelectedId(contextAsset.id); setContextMenu(null); }}
                     onEdit={() => { setEditOnOpenId(contextAsset.id); setSelectedId(contextAsset.id); setContextMenu(null); }}
                     onGeometry={() => { setContextMenu(null); startGeometryEdit(contextAsset); }}
                     onDelete={() => { setContextMenu(null); void deleteAsset(contextAsset); }} />}
                   {loading && <div className="map-loading">Loading network…</div>}
-                  {selectedCustomerId && customers.find((c) => c.id === selectedCustomerId) && <CustomerMapPanel key={selectedCustomerId} customer={customers.find((c) => c.id === selectedCustomerId)!} canEdit={canManage}
+                  {selectedCustomerId && customers.find((c) => c.id === selectedCustomerId) && <CustomerMapPanel key={selectedCustomerId} customer={customers.find((c) => c.id === selectedCustomerId)!} canEdit={canManage} canMove={canManage || fieldMapping}
                     onClose={() => setSelectedCustomerId("")}
                     onMove={() => { setMovingCustomerId(selectedCustomerId); setDrawType("CUSTOMER"); setToast("Click the customer's new location on the map."); }}
                     onSaved={async (message) => { setToast(message); await reload(); }}
                     onError={setError} />}
-                  {selectedAsset && <AssetDrawer key={`${selectedAsset.id}-${editOnOpenId === selectedAsset.id}`} asset={selectedAsset} projects={projects} canManage={canManage} canChange={canChangeAsset(selectedAsset)} startEditing={editOnOpenId === selectedAsset.id} canCreateSurvey={canEditTopology(user.role)} canReportIncident={canReportIncidents(user.role)} onClose={() => setSelectedId("")} onStatus={updateStatus} onUpdate={updateAsset} onDelete={deleteAsset} onEditGeometry={startGeometryEdit} onOpenBoxRecords={(asset) => openAssetWorkspace("records", asset)} onOpenConnections={(asset) => openAssetWorkspace("connections", asset)} onCreateSurvey={(asset) => openSurveyWorkspace(asset.id)} onReportIncident={(asset) => openIncidentWorkspace(asset.id)} onOpenPopDetail={(asset) => openPopWorkspace(asset.id)} />}
-                  {showCreate && pendingAsset && <CreateAssetModal type={pendingAsset.type} projects={projects} cableColor={cableColor} onCableColor={setCableColor} onCancel={() => { setShowCreate(false); setPendingAsset(null); }} onSubmit={createAsset} />}
+                  {selectedAsset && <AssetDrawer key={`${selectedAsset.id}-${editOnOpenId === selectedAsset.id}`} asset={selectedAsset} projects={projects} canManage={canManage} canChange={canChangeAsset(selectedAsset)} canMove={canMoveAsset(selectedAsset)} startEditing={editOnOpenId === selectedAsset.id} canCreateSurvey={canEditTopology(user.role)} canReportIncident={canReportIncidents(user.role)} onClose={() => setSelectedId("")} onStatus={updateStatus} onUpdate={updateAsset} onDelete={deleteAsset} onEditGeometry={startGeometryEdit} onOpenBoxRecords={(asset) => openAssetWorkspace("records", asset)} onOpenConnections={(asset) => openAssetWorkspace("connections", asset)} onCreateSurvey={(asset) => openSurveyWorkspace(asset.id)} onReportIncident={(asset) => openIncidentWorkspace(asset.id)} onOpenPopDetail={(asset) => openPopWorkspace(asset.id)} />}
+                  {showCreate && pendingAsset && <CreateAssetModal type={pendingAsset.type} fieldMapping={fieldMapping} projects={projects} cableColor={cableColor} onCableColor={setCableColor} onCancel={() => { setShowCreate(false); setPendingAsset(null); }} onSubmit={createAsset} />}
                   {showCreateCustomer && pendingCustomerLocation && <CreateCustomerModal location={pendingCustomerLocation} onCancel={() => { setShowCreateCustomer(false); setPendingCustomerLocation(null); }} onSubmit={createCustomer}
                     onPlaceExisting={async (id, name) => {
                       const r = await fetch(`/api/customers/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pendingCustomerLocation) });
@@ -941,8 +945,8 @@ function CreateCustomerModal({ location, onCancel, onSubmit, onPlaceExisting }: 
   </div>;
 }
 
-function AssetContextMenu({ asset, x, y, canChange, onClose, onDetails, onEdit, onGeometry, onDelete }: {
-  asset: NetworkAsset; x: number; y: number; canChange: boolean;
+function AssetContextMenu({ asset, x, y, canChange, canMove, onClose, onDetails, onEdit, onGeometry, onDelete }: {
+  asset: NetworkAsset; x: number; y: number; canChange: boolean; canMove: boolean;
   onClose: () => void; onDetails: () => void; onEdit: () => void; onGeometry: () => void; onDelete: () => void;
 }) {
   useEffect(() => {
@@ -956,9 +960,9 @@ function AssetContextMenu({ asset, x, y, canChange, onClose, onDetails, onEdit, 
     <div className="context-menu-title"><strong>{asset.name || asset.code}</strong><span>{asset.type} · {asset.status}</span></div>
     <button type="button" role="menuitem" onClick={onDetails}><MapPin size={13} /> View details</button>
     <button type="button" role="menuitem" disabled={!canChange} onClick={onEdit}><Settings2 size={13} /> Edit details</button>
-    <button type="button" role="menuitem" disabled={!canChange} onClick={onGeometry}><Compass size={13} /> {asset.type === "CABLE" ? "Re-route cable" : "Move on map"}</button>
+    <button type="button" role="menuitem" disabled={!canMove} onClick={onGeometry}><Compass size={13} /> {asset.type === "CABLE" ? "Re-route cable" : "Move on map"}</button>
     <button type="button" role="menuitem" className="danger-action" disabled={!canChange} onClick={onDelete}><Trash2 size={13} /> Delete from design</button>
-    {!canChange && <p>Only planned assets can be changed by planners; operational assets need an administrator.</p>}
+    {!canChange && <p>{canMove ? "Field mapping: you can move this box to its real position." : "Only planned assets can be changed by planners; operational assets need an administrator."}</p>}
   </div>;
 }
 
@@ -968,7 +972,7 @@ function ColorSwatches({ value, onChange }: { value: string; onChange: (color: s
   </div>;
 }
 
-function CreateAssetModal({ type, projects, cableColor, onCableColor, onCancel, onSubmit }: { type: string; projects: Project[]; cableColor: string; onCableColor: (color: string) => void; onCancel: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function CreateAssetModal({ type, fieldMapping = false, projects, cableColor, onCableColor, onCancel, onSubmit }: { type: string; fieldMapping?: boolean; projects: Project[]; cableColor: string; onCableColor: (color: string) => void; onCancel: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
   const prefix = { POP: "POP", CABLE: "CAB", CLOSURE: "CLS", TERMINAL: "FAT" }[type] ?? type;
   const code = `${prefix}-${Date.now().toString().slice(-5)}`;
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
@@ -978,7 +982,7 @@ function CreateAssetModal({ type, projects, cableColor, onCableColor, onCancel, 
         <label className="field-label" htmlFor="asset-name">Asset name</label><input className="text-input" id="asset-name" name="name" placeholder={type === "POP" ? "e.g. Lambe PoP" : type === "CABLE" ? "e.g. Lambe distribution · 48F" : `e.g. Akute ${type.toLowerCase()} 02`} required autoFocus />
         <label className="field-label" htmlFor="asset-code">Asset identifier</label><input className="text-input" id="asset-code" name="code" defaultValue={code} required />
         {type === "CABLE" && <><label className="field-label" htmlFor="strand-count">Strand count</label><select className="select-input" id="strand-count" name="strandCount" defaultValue="24">{[4, 6, 8, 12, 24, 48, 72, 96, 144].map((count) => <option key={count} value={count}>{count} strands</option>)}</select><span className="field-label">Cable colour</span><ColorSwatches value={cableColor} onChange={onCableColor} /></>}
-        <div className="form-row"><div><label className="field-label" htmlFor="asset-status">Status</label><select className="select-input" id="asset-status" name="status" defaultValue="PLANNED"><option value="PLANNED">Planned</option><option value="INSTALLED">Installed</option><option value="COMMISSIONED">Commissioned</option></select></div><div><label className="field-label" htmlFor="asset-ownership">Ownership</label><select className="select-input" id="asset-ownership" name="ownership" defaultValue="UNKNOWN"><option value="UNKNOWN">Unverified</option><option value="OWNED">Owned</option><option value="LEASED">Leased</option><option value="PARTNER">Partner</option></select></div></div>
+        <div className="form-row"><div><label className="field-label" htmlFor="asset-status">Status</label><select className="select-input" id="asset-status" name="status" defaultValue="PLANNED"><option value="PLANNED">Planned</option><option value="INSTALLED">Installed</option>{!fieldMapping && <option value="COMMISSIONED">Commissioned</option>}</select></div><div><label className="field-label" htmlFor="asset-ownership">Ownership</label><select className="select-input" id="asset-ownership" name="ownership" defaultValue="UNKNOWN"><option value="UNKNOWN">Unverified</option><option value="OWNED">Owned</option><option value="LEASED">Leased</option><option value="PARTNER">Partner</option></select></div></div>
         <label className="field-label" htmlFor="asset-project">Project</label><select className="select-input" id="asset-project" name="projectId" defaultValue=""><option value="">No project assigned</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
         <div className="geometry-note"><MapPin size={14} /> Geometry captured from your map selection. WGS84 coordinates.</div>
       </div>
@@ -987,11 +991,12 @@ function CreateAssetModal({ type, projects, cableColor, onCableColor, onCancel, 
   </div>;
 }
 
-function AssetDrawer({ asset, projects, canManage, canChange, startEditing, canCreateSurvey, canReportIncident, onClose, onStatus, onUpdate, onDelete, onEditGeometry, onOpenBoxRecords, onOpenConnections, onCreateSurvey, onReportIncident, onOpenPopDetail }: {
+function AssetDrawer({ asset, projects, canManage, canChange, canMove, startEditing, canCreateSurvey, canReportIncident, onClose, onStatus, onUpdate, onDelete, onEditGeometry, onOpenBoxRecords, onOpenConnections, onCreateSurvey, onReportIncident, onOpenPopDetail }: {
   asset: NetworkAsset;
   projects: Project[];
   canManage: boolean;
   canChange: boolean;
+  canMove: boolean;
   startEditing: boolean;
   canCreateSurvey: boolean;
   canReportIncident: boolean;
@@ -1049,7 +1054,7 @@ function AssetDrawer({ asset, projects, canManage, canChange, startEditing, canC
       {canCreateSurvey && <button type="button" className="soft-button" onClick={() => onCreateSurvey(asset)}><ClipboardList size={14} /> Create asset survey</button>}
       {canReportIncident && <button type="button" className="soft-button" onClick={() => onReportIncident(asset)}><AlertTriangle size={14} /> Report incident</button>}
       {canChange && <button type="button" className="soft-button" onClick={() => setEditing((value) => !value)}>{editing ? "Cancel editing" : "Edit asset"}</button>}
-      {canChange && <button type="button" className="soft-button" onClick={() => onEditGeometry(asset)}><MapPin size={14} /> Edit geometry</button>}
+      {canMove && <button type="button" className="soft-button" onClick={() => onEditGeometry(asset)}><MapPin size={14} /> {canChange ? "Edit geometry" : "Move on map"}</button>}
       {canChange && <button type="button" className="soft-button danger-action" onClick={() => onDelete(asset)}><Trash2 size={14} /> Delete asset</button>}
     </div>
     {editing && canChange && <form className="asset-edit-form" onSubmit={async (event) => {
@@ -1540,8 +1545,8 @@ function AssetHoverCard({ asset, top, right }: { asset: NetworkAsset; top: numbe
 }
 
 /** A customer clicked on the map: details, where they are served from, edit and move the pin. */
-function CustomerMapPanel({ customer, canEdit, onClose, onMove, onSaved, onError }: {
-  customer: CustomerMapPoint; canEdit: boolean; onClose: () => void; onMove: () => void; onSaved: (message: string) => Promise<void>; onError: (message: string) => void;
+function CustomerMapPanel({ customer, canEdit, canMove, onClose, onMove, onSaved, onError }: {
+  customer: CustomerMapPoint; canEdit: boolean; canMove: boolean; onClose: () => void; onMove: () => void; onSaved: (message: string) => Promise<void>; onError: (message: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1573,11 +1578,11 @@ function CustomerMapPanel({ customer, canEdit, onClose, onMove, onSaved, onError
       <div><dt>Path</dt><dd>{path[customer.status] ?? customer.status}{customer.chain.length > 1 ? ` (${customer.chain.map((b) => b.code).join(" → ")})` : ""}</dd></div>
       <div><dt>Account status</dt><dd>{customer.customerStatus.toLowerCase()}</dd></div>
     </dl>}
-    {canEdit && !editing && <div className="customer-map-actions">
-      <button type="button" className="soft-button" onClick={() => setEditing(true)}>Edit details</button>
-      <button type="button" className="soft-button" onClick={onMove}><Compass size={13} /> Move on map</button>
+    {(canEdit || canMove) && !editing && <div className="customer-map-actions">
+      {canEdit && <button type="button" className="soft-button" onClick={() => setEditing(true)}>Edit details</button>}
+      {canMove && <button type="button" className="soft-button" onClick={onMove}><Compass size={13} /> Move on map</button>}
     </div>}
-    {!canEdit && <p className="subtle-note">Administrators can edit customers and move them on the map.</p>}
+    {!canEdit && <p className="subtle-note">{canMove ? "Field mapping: you can move this customer to their real location. Administrators edit their details." : "Administrators can edit customers and move them on the map."}</p>}
     <p className="subtle-note">Phone, e-mail and billing details are edited under Subscribers.</p>
   </aside>;
 }

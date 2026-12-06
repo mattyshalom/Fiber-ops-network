@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { forbiddenAdmin, isAdminRole, requireSession } from "@/lib/api";
+import { canFieldMap, forbiddenAdmin, isAdminRole, requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
 const updateSchema = z.object({
@@ -17,10 +17,15 @@ const updateSchema = z.object({
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const { session, response } = await requireSession();
   if (response || !session) return response;
-  if (!isAdminRole(session.role)) return forbiddenAdmin();
   const { id } = await context.params;
   if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+  if (!isAdminRole(session.role)) {
+    // Field mapping engineers may set or correct where a customer is (both coordinates), nothing else.
+    const onlyLocation = parsed.success && parsed.data.latitude != null && parsed.data.longitude != null
+      && Object.entries(parsed.data).every(([key, value]) => key === "latitude" || key === "longitude" || value === undefined);
+    if (!canFieldMap(session.role, session.fieldMapper) || !onlyLocation) return forbiddenAdmin();
+  }
   if (!parsed.success) return NextResponse.json({ error: "Customer details are invalid.", issues: parsed.error.issues }, { status: 400 });
 
   try {

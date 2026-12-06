@@ -28,6 +28,8 @@ const updateSchema = z.object({
   phoneNumber: z.union([z.literal(""), z.string().regex(e164Pattern, "Enter an E.164 phone number, for example +2348012345678.")]).optional(),
   whatsappOptIn: z.boolean().optional(),
   isActive: z.boolean().optional(),
+  /** Field mapping privilege (Engineers only): add customers and boxes on the map, correct positions. */
+  fieldMapper: z.boolean().optional(),
 }).refine((value) => (!value.regionIds || new Set(value.regionIds).size === value.regionIds.length)
   && (!value.popIds || new Set(value.popIds).size === value.popIds.length), "Coverage selections must be unique.");
 
@@ -47,6 +49,7 @@ export async function GET() {
         phoneNumber: true,
         whatsappOptIn: true,
         isActive: true,
+        fieldMapper: true,
         incidentRegionCoverage: { select: { regionId: true } },
         incidentPopCoverage: { select: { popAssetId: true } },
       },
@@ -73,6 +76,7 @@ export async function GET() {
       phoneNumber: user.phoneNumber,
       whatsappOptIn: user.whatsappOptIn,
       isActive: user.isActive,
+      fieldMapper: user.fieldMapper,
       regionIds: user.incidentRegionCoverage.map(({ regionId }) => regionId),
       popIds: user.incidentPopCoverage.map(({ popAssetId }) => popAssetId),
     })),
@@ -177,6 +181,7 @@ export async function PATCH(request: Request) {
         isActive: true,
         phoneNumber: true,
         whatsappOptIn: true,
+        fieldMapper: true,
         incidentRegionCoverage: { select: { regionId: true } },
         incidentPopCoverage: { select: { popAssetId: true } },
       },
@@ -218,6 +223,10 @@ export async function PATCH(request: Request) {
     ]);
     if (regions !== regionIds.length || pops !== popIds.length) return { kind: "INVALID_COVERAGE" as const };
     if (role !== "ENGINEER" && (regionIds.length || popIds.length)) return { kind: "NON_ENGINEER_COVERAGE" as const };
+    if (role !== "ENGINEER" && parsed.data.fieldMapper === true) return { kind: "NON_ENGINEER_FIELD_MAPPING" as const };
+    // Only Engineers hold the privilege: a role change away from Engineer drops it.
+    const nextFieldMapper = role === "ENGINEER" ? parsed.data.fieldMapper ?? user.fieldMapper : false;
+    const fieldMapperChanged = nextFieldMapper !== user.fieldMapper;
 
     const nextPhoneNumber = phoneNumber === undefined ? user.phoneNumber : phoneNumber || null;
     const phoneChanged = nextPhoneNumber !== user.phoneNumber;
@@ -235,7 +244,7 @@ export async function PATCH(request: Request) {
     const whatsappOptInChanged = nextWhatsappOptIn !== user.whatsappOptIn;
     const regionsChanged = JSON.stringify(oldRegionIds) !== JSON.stringify(nextRegionIds);
     const popsChanged = JSON.stringify(oldPopIds) !== JSON.stringify(nextPopIds);
-    if (roleChanged || phoneChanged || whatsappOptInChanged || activeChanged) {
+    if (roleChanged || phoneChanged || whatsappOptInChanged || activeChanged || fieldMapperChanged) {
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -243,6 +252,7 @@ export async function PATCH(request: Request) {
           ...(phoneChanged ? { phoneNumber: nextPhoneNumber } : {}),
           ...(whatsappOptInChanged ? { whatsappOptIn: nextWhatsappOptIn } : {}),
           ...(activeChanged ? { isActive: nextActive } : {}),
+          ...(fieldMapperChanged ? { fieldMapper: nextFieldMapper } : {}),
           ...(activeChanged ? { sessionVersion: { increment: 1 } } : {}),
         },
       });
@@ -260,7 +270,7 @@ export async function PATCH(request: Request) {
         await tx.userIncidentPopCoverage.createMany({ data: popIds.map((popAssetId) => ({ userId, popAssetId })) });
       }
     }
-    if (roleChanged || regionsChanged || popsChanged || phoneChanged || whatsappOptInChanged || activeChanged) {
+    if (roleChanged || regionsChanged || popsChanged || phoneChanged || whatsappOptInChanged || activeChanged || fieldMapperChanged) {
       const changes: Record<string, Prisma.InputJsonValue> = {};
       if (roleChanged) changes.role = { from: user.role, to: role };
       if (activeChanged) changes.accountStatus = { from: user.isActive ? "ACTIVE" : "INACTIVE", to: nextActive ? "ACTIVE" : "INACTIVE" };
@@ -268,6 +278,7 @@ export async function PATCH(request: Request) {
       if (popsChanged) changes.pops = { from: oldPopIds, to: role === "ENGINEER" ? nextPopIds : [] };
       if (phoneChanged) changes.whatsappPhone = { from: user.phoneNumber ? "configured" : "not configured", to: nextPhoneNumber ? "configured" : "not configured" };
       if (whatsappOptInChanged) changes.whatsappOptIn = { from: user.whatsappOptIn, to: nextWhatsappOptIn };
+      if (fieldMapperChanged) changes.fieldMapping = { from: user.fieldMapper, to: nextFieldMapper };
       await tx.auditEvent.create({
         data: {
           organizationId: session.organizationId,
@@ -277,7 +288,7 @@ export async function PATCH(request: Request) {
           entityId: userId,
           details: {
             label: user.displayName,
-            searchText: `${user.displayName} ${user.role} ${role} ${activeChanged ? (nextActive ? "account reactivated" : "account deactivated") : ""} ${phoneChanged || whatsappOptInChanged ? "WhatsApp notification contact updated" : ""}`,
+            searchText: `${user.displayName} ${user.role} ${role} ${activeChanged ? (nextActive ? "account reactivated" : "account deactivated") : ""} ${phoneChanged || whatsappOptInChanged ? "WhatsApp notification contact updated" : ""} ${fieldMapperChanged ? (nextFieldMapper ? "field mapping granted" : "field mapping removed") : ""}`,
             changes,
           },
         },
@@ -299,6 +310,7 @@ export async function PATCH(request: Request) {
   }
   if (result.kind === "ACTIVE_SURVEYS") return NextResponse.json({ error: "This user has unfinished assigned surveys. Reassign or complete them before deactivation." }, { status: 409 });
   if (result.kind === "INVALID_COVERAGE") return NextResponse.json({ error: "Coverage must use regions and PoPs in your organization." }, { status: 400 });
+  if (result.kind === "NON_ENGINEER_FIELD_MAPPING") return NextResponse.json({ error: "Only Engineers can be given field mapping." }, { status: 400 });
   if (result.kind === "NON_ENGINEER_COVERAGE") return NextResponse.json({ error: "Only Engineers can have region or PoP coverage." }, { status: 400 });
   return NextResponse.json({ updated: true });
 }

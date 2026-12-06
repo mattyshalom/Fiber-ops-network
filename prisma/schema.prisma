@@ -330,6 +330,9 @@ model User {
   passwordChangedAt         DateTime?
   passwordSetByAdmin        Boolean                      @default(false)
   isActive                  Boolean                      @default(true)
+  /// Field mapping (2026-12-06): an Engineer an administrator picked (e.g. the team lead) may add
+  /// customers and boxes on the map and correct their positions (lib/roles.ts canFieldMap).
+  fieldMapper               Boolean                      @default(false)
   sessionVersion            Int                          @default(0)
   /// Two-step sign-in (docs/p13-operations-platform-plan.md T1): authenticator secret, encrypted
   /// like device credentials; the pending one is kept only while it is being set up.

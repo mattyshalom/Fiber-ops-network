@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { canEditTopology, forbidden, requireSession } from "@/lib/api";
+import { canEditTopology, canFieldMap, forbidden, requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
 const customerSchema = z.object({
@@ -28,7 +28,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const { session, response } = await requireSession();
   if (response || !session) return response;
-  if (!canEditTopology(session.role)) return forbidden();
+  if (!canEditTopology(session.role) && !canFieldMap(session.role, session.fieldMapper)) return forbidden();
   const parsed = customerSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Account reference and name are required." }, { status: 400 });
   try {

@@ -7,9 +7,11 @@
   "description": "ThinkNet FiberOps. Proprietary and confidential; see LICENSE.",
   "scripts": {
     "dev": "node scripts/copy-map-worker.mjs && next dev",
+    "dev:all": "node scripts/launch-all.mjs",
     "build": "node scripts/copy-map-worker.mjs && prisma generate && next build",
     "postinstall": "node -e \"require('fs').existsSync('scripts/copy-map-worker.mjs') && require('child_process').execFileSync(process.execPath, ['scripts/copy-map-worker.mjs'], { stdio: 'inherit' })\"",
     "start": "next start",
+    "start:all": "node scripts/launch-all.mjs --prod",
     "lint": "eslint .",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

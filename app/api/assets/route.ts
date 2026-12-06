@@ -2,7 +2,7 @@ import { AssetStatus, Prisma } from "@prisma/client";
 import { recordCableEnds } from "@/lib/cable-ends";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { canEditTopology, forbidden, requireSession } from "@/lib/api";
+import { canEditTopology, canFieldMap, forbidden, isFieldMapBoxType, requireSession } from "@/lib/api";
 import { tubeNumberForStrand } from "@/lib/cable";
 import { assetRegionFilter } from "@/lib/pop";
 import { prisma } from "@/lib/prisma";
@@ -80,10 +80,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { session, response } = await requireSession();
   if (response || !session) return response;
-  if (!canEditTopology(session.role)) return forbidden();
+  const fieldMapping = !canEditTopology(session.role) && canFieldMap(session.role, session.fieldMapper);
+  if (!canEditTopology(session.role) && !fieldMapping) return forbidden();
   const parsed = assetSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Asset details are invalid.", issues: parsed.error.issues }, { status: 400 });
   const input = parsed.data;
+  // Field mapping engineers add boxes they find or set in the field (planned or installed), as points.
+  if (fieldMapping && (!isFieldMapBoxType(input.type) || input.geometry.type !== "Point" || (input.status !== "PLANNED" && input.status !== "INSTALLED"))) {
+    return NextResponse.json({ error: "Field mapping adds FDTs, FATs, closures and terminals as planned or installed. Cables, PoPs and commissioning stay with planners and administrators." }, { status: 403 });
+  }
 
   if (input.projectId) {
     const project = await prisma.project.findFirst({ where: { id: input.projectId, organizationId: session.organizationId } });

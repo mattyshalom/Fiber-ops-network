@@ -4,6 +4,8 @@ import { hasModule, MODULE_OFF_MESSAGE, moduleForApiPath } from "@/lib/modules";
 import { getSession } from "@/lib/session";
 export {
   canEditTopology,
+  canFieldMap,
+  isFieldMapBoxType,
   canHandleEngineeringIncidents,
   canHandleNocIncidents,
   canManageIncidents,

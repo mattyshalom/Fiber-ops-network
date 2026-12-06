@@ -15,11 +15,12 @@ type StaffUser = {
   popIds: string[];
   phoneNumber: string | null;
   whatsappOptIn: boolean;
+  fieldMapper: boolean;
 };
 type Region = { id: string; name: string };
 type Pop = { id: string; code: string; name: string };
 type RoutingData = { users: StaffUser[]; regions: Region[]; pops: Pop[] };
-type Draft = { role: string; regionIds: string[]; popIds: string[]; phoneNumber: string; whatsappOptIn: boolean };
+type Draft = { role: string; regionIds: string[]; popIds: string[]; phoneNumber: string; whatsappOptIn: boolean; fieldMapper: boolean };
 
 const roles = [
   ["NETWORK_PLANNER", "Network Planner"],
@@ -65,6 +66,7 @@ export function StaffManagementWorkspace({ modules = MODULES, sampleData = false
       popIds: user.popIds,
       phoneNumber: user.phoneNumber ?? "",
       whatsappOptIn: user.whatsappOptIn,
+      fieldMapper: user.fieldMapper,
     }])));
   }, []);
 
@@ -175,7 +177,7 @@ export function StaffManagementWorkspace({ modules = MODULES, sampleData = false
         ...current[userId],
         ...update,
         ...(update.phoneNumber !== undefined ? { whatsappOptIn: false } : {}),
-        ...(update.role && update.role !== "ENGINEER" ? { regionIds: [], popIds: [] } : {}),
+        ...(update.role && update.role !== "ENGINEER" ? { regionIds: [], popIds: [], fieldMapper: false } : {}),
       },
     }));
   }
@@ -215,6 +217,7 @@ export function StaffManagementWorkspace({ modules = MODULES, sampleData = false
           popIds: user.popIds,
           phoneNumber: user.phoneNumber ?? "",
           whatsappOptIn: user.whatsappOptIn,
+          fieldMapper: user.fieldMapper,
         };
         const adminUser = user.role === "ORG_ADMIN" || user.role === "PLATFORM_ADMIN";
         return <form className="incident-routing-user" key={user.id} onSubmit={(event) => saveStaff(event, user)}>
@@ -225,6 +228,7 @@ export function StaffManagementWorkspace({ modules = MODULES, sampleData = false
             <label><span className="field-label">Regions covered</span><select className="select-input incident-multi-select" multiple value={draft.regionIds} onChange={(event) => updateDraft(user.id, { regionIds: Array.from(event.currentTarget.selectedOptions, (option) => option.value) })} disabled={savingId === user.id}>{data.regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</select></label>
             <label><span className="field-label">PoPs covered</span><select className="select-input incident-multi-select" multiple value={draft.popIds} onChange={(event) => updateDraft(user.id, { popIds: Array.from(event.currentTarget.selectedOptions, (option) => option.value) })} disabled={savingId === user.id}>{data.pops.map((pop) => <option key={pop.id} value={pop.id}>{pop.code} · {pop.name}</option>)}</select></label>
           </>}
+          {draft.role === "ENGINEER" && <label className="incident-whatsapp-consent" title="Add customers and boxes (FDT, FAT, closure, terminal) on the map and correct their positions from the field. Cables, PoPs, renaming, status and deleting stay with planners and administrators."><input type="checkbox" checked={draft.fieldMapper} onChange={(event) => updateDraft(user.id, { fieldMapper: event.target.checked })} disabled={savingId === user.id} /><span>Field mapping: may add customers and boxes on the map and fix their positions (e.g. team lead)</span></label>}
           <label><span className="field-label">WhatsApp number (E.164)</span><input className="text-input" type="tel" inputMode="tel" autoComplete="tel" maxLength={16} pattern="[+][1-9][0-9]{7,14}" title="Use international format, for example +2348012345678." value={draft.phoneNumber} onChange={(event) => updateDraft(user.id, { phoneNumber: event.target.value })} placeholder="+2348012345678" disabled={savingId === user.id} /></label>
           <label className="incident-whatsapp-consent"><input type="checkbox" checked={draft.whatsappOptIn} onChange={(event) => updateDraft(user.id, { whatsappOptIn: event.target.checked })} disabled={savingId === user.id || !draft.phoneNumber} /><span>WhatsApp opt-in confirmed</span></label>
           <button type="submit" className="soft-button" disabled={savingId === user.id}>{savingId === user.id ? "Saving…" : "Save team & alert contacts"}</button>

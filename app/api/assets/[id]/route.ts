@@ -2,7 +2,7 @@ import { AssetStatus, Ownership, Prisma } from "@prisma/client";
 import { recordCableEnds } from "@/lib/cable-ends";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { canEditTopology, forbidden, forbiddenAdmin, isAdminRole, requireSession } from "@/lib/api";
+import { canEditTopology, canFieldMap, forbidden, forbiddenAdmin, isAdminRole, isFieldMapBoxType, requireSession } from "@/lib/api";
 import { mergeTopLevelProperties } from "@/lib/properties-merge";
 import { prisma } from "@/lib/prisma";
 
@@ -55,8 +55,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (response || !session) return response;
   const { id } = await context.params;
   if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Asset not found." }, { status: 404 });
-  if (!(await canChangeAsset(session, id))) return denyAssetChange(session.role);
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+  // Field mapping engineers may only move a box (FDT, FAT, closure, terminal) to where it really is.
+  if (!canEditTopology(session.role) && canFieldMap(session.role, session.fieldMapper)) {
+    const box = await prisma.asset.findFirst({ where: { id, organizationId: session.organizationId }, select: { type: true } });
+    if (!box) return NextResponse.json({ error: "Asset not found." }, { status: 404 });
+    const onlyPosition = parsed.success && parsed.data.geometry?.type === "Point" && Object.keys(parsed.data).every((key) => key === "geometry" || key === "version");
+    if (!isFieldMapBoxType(box.type) || !onlyPosition) {
+      return NextResponse.json({ error: "Field mapping can move FDTs, FATs, closures and terminals to their real position. Other changes need a planner or an administrator." }, { status: 403 });
+    }
+  } else if (!(await canChangeAsset(session, id))) return denyAssetChange(session.role);
   if (!parsed.success) return NextResponse.json({ error: "Update details are invalid.", issues: parsed.error.issues }, { status: 400 });
   if (!isAdminRole(session.role) && parsed.data.status !== undefined) return forbiddenAdmin();
 
