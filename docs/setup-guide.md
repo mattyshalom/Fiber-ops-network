@@ -173,7 +173,7 @@ that reaches their management addresses.
    | Administrator | Everything, including settings, billing set-up and imports |
    | NOC engineer | Network monitoring, alarms, fibre links, disconnecting subscribers |
    | Customer support | Incidents, subscribers, office payments, the support queue |
-   | Field engineer / Field supervisor | Fieldwork, surveys, incident work |
+   | Field engineer / Field supervisor | Fieldwork, surveys, incident work (field supervisors also assign jobs) |
    | Network planner | Projects, plans and network records |
    | Accounts | The finance side only: lands on the financial overview (section 19b) |
 
@@ -181,11 +181,31 @@ that reaches their management addresses.
 5. Send the person the address and the initial password by a private channel.
 
 ### Check it worked
-- The person signs in, is asked to change the password, and sees only the menus their role allows.
+- The person signs in, is asked to change the password, and lands on their department's dashboard
+  with only their department's menu (below).
 - The new account appears in **Audit history**.
 
 Staff management cannot give anyone the platform-operator role, and an administrator's own
 role cannot be changed there.
+
+### What each department sees
+Everyone except administrators belongs to a department. They land on their department's
+**Dashboard** and their menu lists only their department's screens; other screens cannot be
+opened. Each figure on a dashboard opens the screen where that work is done, and the dashboard
+refreshes every minute. Items still follow the organization's modules (a screen whose module is
+off does not appear).
+
+| Department (role) | Dashboard shows | Menu |
+|---|---|---|
+| Network operations (NOC engineer) | Devices down, ONUs offline, critical and major alarms with the latest open alarms; incidents with the NOC and not yet acknowledged; field jobs open; low stock. A banner when monitoring readings are paused | Dashboard, NOC wall, Network monitoring, Incidents, Team queue, Incident reports · Network map, Connections, Field jobs, Inventory · Subscribers |
+| Engineering (field engineer) | My open jobs, overdue, done this week with my hours, what is next; incidents with engineering and assigned to me; low stock | Dashboard, Field jobs, Team queue, Incidents · Network map, Closure tracking, Inventory |
+| Customer support | Open tickets (waiting for us, not assigned) with the latest; new connection requests; customers in grace and suspended; open incidents and the customers affected, and those back with support | Dashboard, Support desk, Subscribers, Connection requests · Incidents, Incident reports, Field jobs, Network map |
+| Network planning (network planner) | Active projects, surveys to review with the list; PoPs, FDTs / FATs, cables, customer ports in use; requests at survey; low stock | Dashboard, Network map, Projects, Connections, Box records, Surveys · POP management, Closure tracking · Network health, Fault localization, Sales forecast · Inventory |
+| Field operations (field supervisor) | Jobs not assigned, with technicians, overdue, done this week with team hours; surveys in the field and sent back; low stock | Dashboard, Field jobs, Surveys, Network map, Projects · Connections, Box records, POP management, Closure tracking · Inventory |
+| Accounts | The financial overview (section 19b) | Finance screens only (section 19b) |
+
+All departments also have **Team chat** and **My performance** under GENERAL. Administrators keep
+the full menu and land on the operations overview.
 
 ---
 

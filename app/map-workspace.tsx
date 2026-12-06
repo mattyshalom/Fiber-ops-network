@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { Award, Building2, Calculator, Hammer, Headset, PieChart, MessagesSquare, MonitorPlay, ReceiptText, UserPlus, Wallet } from "lucide-react";
 import { BillingReports } from "@/app/billing-reports";
+import { DepartmentHome } from "@/app/department-home";
+import { departmentOf, departmentWorkspaces } from "@/lib/departments";
 import { BillingWorkspace } from "@/app/billing-workspace";
 import { RequestsWorkspace } from "@/app/requests-workspace";
 import { JobsWorkspace } from "@/app/jobs-workspace";
@@ -133,24 +135,17 @@ const WORKSPACE_MODULE: Partial<Record<Workspace, string>> = {
   health: "insights", faults: "insights", roi: "insights", webhooks: "integrations",
 };
 /**
- * Accounts staff see the money side only (docs/p11-modules.md §11; 2026-12-03): their own FINANCE
- * menu (financial overview, daily takings, revenue report, customer accounts, management summary,
- * financial audit trail), plus team chat and their own appraisals. Not the network overview.
+ * Where each role lands after sign-in: its department's dashboard (lib/departments.ts; 2026-12-03).
+ * Administrators land on the operations overview. Accounts lands on the financial overview, or the
+ * management summary when the organization has no billing.
  */
-const ACCOUNTS_WORKSPACES = new Set<string>(["accounts", "revenue", "billing", "summary", "audit", "chat", "kpi"]);
-
-/** Where each role lands after sign-in (docs/p11-modules.md §8), falling back to the overview. */
 function roleHome(role: string, modules: readonly string[]): Workspace {
-  const on = (m: string) => modules.includes(m);
-  if (role === "NOC_ENGINEER" && on("monitoring")) return "wall";
-  if (role === "CUSTOMER_SUPPORT" && on("subscribers")) return "desk";
-  if (role === "ACCOUNTS" && on("subscribers")) return "accounts";
-  if (role === "CUSTOMER_SUPPORT" && on("incidents")) return "incidents";
-  if (role === "ENGINEER" && on("incidents")) return "portal";
-  if ((role === "NETWORK_PLANNER" || role === "FIELD_SUPERVISOR" || role === "ENGINEER") && on("network")) return "map";
-  return "overview";
+  const dept = departmentOf(role);
+  if (!dept) return "overview";
+  if (dept.home === "accounts") return modules.includes("subscribers") ? "accounts" : "summary";
+  return dept.home as Workspace;
 }
-type Workspace = "revenue" | "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs" | "summary";
+type Workspace = "home" | "revenue" | "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs" | "summary";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -189,17 +184,20 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
   const [workspace, setWorkspace] = useState<Workspace>(() => roleHome(user.role, modules));
   // Modules switched on for this organization (docs/p11-modules.md): menus and screens follow them.
   const networkOn = modules.includes("network");
+  // Each department sees only its own screens (lib/departments.ts); administrators see everything.
+  const department = useMemo(() => departmentOf(user.role), [user.role]);
+  const departmentSet = useMemo(() => (department ? departmentWorkspaces(department) : null), [department]);
   const allowed = useCallback((w: Workspace) => {
     const key = WORKSPACE_MODULE[w];
-    // Accounts sees the money side only.
-    if (user.role === "ACCOUNTS" && !ACCOUNTS_WORKSPACES.has(w)) return false;
+    if (departmentSet && !departmentSet.has(w)) return false;
+    if (!departmentSet && w === "home") return false;
     // Forecasting works on network records, so it also needs the network module (docs/p11-modules.md §3).
     if (key === "insights" && !modules.includes("network")) return false;
     return !key || modules.includes(key);
-  }, [modules, user.role]);
+  }, [modules, departmentSet]);
   const accountsUser = user.role === "ACCOUNTS";
-  // Accounts staff fall back to their financial overview (or the summary without billing), not the network overview.
-  const home: Workspace = accountsUser ? (allowed("accounts") ? "accounts" : "summary") : "overview";
+  // A screen that is not theirs (or switched off) sends people back to their own home.
+  const home: Workspace = roleHome(user.role, modules);
   useEffect(() => { if (!allowed(workspace)) setWorkspace(home); }, [allowed, workspace, home]);
   const [accountsView, setAccountsView] = useState<"overview" | "desk">("overview");
   const [assets, setAssets] = useState<NetworkAsset[]>([]);
@@ -617,6 +615,46 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
     <main className="app-shell">
       <header className="topbar">
         <div className="topbar-left">
+  // Menu items for department menus (lib/departments.ts): label, icon, whether this person may use
+  // it here (same checks as the full menu), and its badge. null = not available to them.
+  const chatBadge = chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null;
+  const kpiBadge = kpiPending > 0 ? <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span> : null;
+  function navFor(key: string): { label: string; icon: React.ReactNode; active: boolean; open: () => void; badge?: React.ReactNode } | null {
+    const go = (w: Workspace, label: string, icon: React.ReactNode, show = true, badge?: React.ReactNode) =>
+      show ? { label, icon, active: workspace === w, open: () => navigateWorkspace(w), badge } : null;
+    switch (key) {
+      case "home": return go("home", "Dashboard", <LayoutDashboard size={17} />);
+      case "accounts:overview": return billingVisible && canManageFinance(user.role) ? { label: "Financial overview", icon: <LayoutDashboard size={17} />, active: workspace === "accounts" && accountsView === "overview", open: () => { setAccountsView("overview"); navigateWorkspace("accounts"); } } : null;
+      case "accounts:desk": return billingVisible && canManageFinance(user.role) ? { label: "Daily takings & close", icon: <Calculator size={17} />, active: workspace === "accounts" && accountsView === "desk", open: () => { setAccountsView("desk"); navigateWorkspace("accounts"); } } : null;
+      case "revenue": return go("revenue", "Revenue report", <TrendingUp size={17} />, billingVisible && canManageFinance(user.role));
+      case "summary": return go("summary", "Management summary", <PieChart size={17} />, isAdminRole(user.role) || user.role === "ACCOUNTS");
+      case "audit": return go("audit", accountsUser ? "Financial audit trail" : "Audit history", accountsUser ? <ReceiptText size={17} /> : <History size={17} />);
+      case "billing": return go("billing", accountsUser ? "Customer accounts" : "Subscribers", <Wallet size={17} />, billingVisible);
+      case "desk": return go("desk", "Support desk", <Headset size={17} />, billingVisible && canOperateBilling(user.role));
+      case "requests": return go("requests", "Connection requests", <UserPlus size={17} />, requestsVisible);
+      case "wall": return go("wall", "NOC wall", <MonitorPlay size={17} />, nmsEnabled);
+      case "nms": return go("nms", "Network monitoring", <Activity size={17} />, nmsEnabled);
+      case "incidents": return go("incidents", "Incidents & maintenance", <AlertTriangle size={17} />, canViewIncidentQueue(user.role));
+      case "portal": return go("portal", "Team queue", <HandHelping size={17} />, canViewIncidentQueue(user.role));
+      case "reports": return go("reports", "Incident reports", <Gauge size={17} />, canViewIncidentQueue(user.role));
+      case "jobs": return go("jobs", "Field jobs", <Hammer size={17} />, canUseFieldJobs(user.role));
+      case "inventory": return go("inventory", "Inventory", <Layers3 size={17} />, canViewInventory(user.role));
+      case "map": return go("map", "Network map", <Map size={17} />);
+      case "projects": return go("projects", "Projects & plans", <FolderKanban size={17} />);
+      case "connections": return go("connections", "Connections", <GitBranch size={17} />);
+      case "records": return go("records", "Box records", <Users size={17} />);
+      case "surveys": return go("surveys", "Surveys & fieldwork", <ClipboardList size={17} />);
+      case "pop": return go("pop", "POP management", <RadioTower size={17} />);
+      case "closure": return go("closure", "Closure tracking", <MapPin size={17} />);
+      case "health": return go("health", "Network health", <HeartPulse size={17} />);
+      case "faults": return go("faults", "Fault localization", <Zap size={17} />, otdrEnabled);
+      case "roi": return go("roi", "Sales forecast", <TrendingUp size={17} />, roiEnabled && canEditTopology(user.role));
+      case "chat": return go("chat", "Team chat", <MessagesSquare size={17} />, chatEnabled, chatBadge);
+      case "kpi": return go("kpi", "My performance", <Award size={17} />, kpiVisible, kpiBadge);
+      default: return null;
+    }
+  }
+
           <button className="icon-button sidebar-toggle" aria-label="Toggle navigation" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={19} /></button>
           <a className="app-brand" href="#"><span className="app-brand-mark"><Cable size={18} /></span><strong>thinknet</strong><span>fiberops</span></a>
           <span className="topbar-divider" />
@@ -640,21 +678,15 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
       <AccountSecurityDialog open={securityOpen} required={twoFactorSetupRequired} onClose={() => { setSecurityOpen(false); if (twoFactorSetupRequired) window.location.reload(); }} />
       <div className="workspace-layout">
         {sidebarOpen && <aside className="sidebar">
-          {accountsUser && <>
-            <div className="sidebar-section-label">FINANCE</div>
-            {allowed("accounts") && billingVisible && <>
-              <button className={`nav-item ${workspace === "accounts" && accountsView === "overview" ? "active" : ""}`} onClick={() => { setAccountsView("overview"); navigateWorkspace("accounts"); }}><LayoutDashboard size={17} /><span>Financial overview</span></button>
-              <button className={`nav-item ${workspace === "accounts" && accountsView === "desk" ? "active" : ""}`} onClick={() => { setAccountsView("desk"); navigateWorkspace("accounts"); }}><Calculator size={17} /><span>Daily takings &amp; close</span></button>
-            </>}
-            {allowed("revenue") && billingVisible && <button className={`nav-item ${workspace === "revenue" ? "active" : ""}`} onClick={() => navigateWorkspace("revenue")}><TrendingUp size={17} /><span>Revenue report</span></button>}
-            {allowed("billing") && billingVisible && <button className={`nav-item ${workspace === "billing" ? "active" : ""}`} onClick={() => navigateWorkspace("billing")}><Wallet size={17} /><span>Customer accounts</span></button>}
-            {allowed("summary") && <button className={`nav-item ${workspace === "summary" ? "active" : ""}`} onClick={() => navigateWorkspace("summary")}><PieChart size={17} /><span>Management summary</span></button>}
-            {allowed("audit") && <button className={`nav-item ${workspace === "audit" ? "active" : ""}`} onClick={() => navigateWorkspace("audit")}><ReceiptText size={17} /><span>Financial audit trail</span></button>}
-            {((allowed("chat") && chatEnabled) || (allowed("kpi") && kpiVisible)) && <div className="sidebar-section-label sidebar-section-spaced">GENERAL</div>}
-            {allowed("chat") && chatEnabled && <button className={`nav-item ${workspace === "chat" ? "active" : ""}`} onClick={() => navigateWorkspace("chat")}><MessagesSquare size={17} /><span>Team chat</span>{chatCounts.mentions > 0 ? <span className="nav-badge mention" aria-label={`${chatCounts.mentions} mentions`}>@{chatCounts.mentions}</span> : chatCounts.unread > 0 ? <span className="nav-badge" aria-label={`${chatCounts.unread} unread`}>{chatCounts.unread > 99 ? "99+" : chatCounts.unread}</span> : null}</button>}
-            {allowed("kpi") && kpiVisible && <button className={`nav-item ${workspace === "kpi" ? "active" : ""}`} onClick={() => navigateWorkspace("kpi")}><Award size={17} /><span>My performance</span>{kpiPending > 0 && <span className="nav-badge mention" aria-label={`${kpiPending} appraisal${kpiPending === 1 ? "" : "s"} to acknowledge`}>{kpiPending}</span>}</button>}
-          </>}
-          {!accountsUser && <>
+          {department && department.sections.map((section, si) => {
+            const items = section.items.map((key) => ({ key, nav: navFor(key) })).filter((i) => i.nav && allowed(i.key.split(":")[0] as Workspace));
+            if (!items.length) return null;
+            return <div key={section.label} className="nav-group">
+              <div className={`sidebar-section-label ${si ? "sidebar-section-spaced" : ""}`}>{section.label}</div>
+              {items.map(({ key, nav }) => <button key={key} className={`nav-item ${nav!.active ? "active" : ""}`} onClick={nav!.open}>{nav!.icon}<span>{nav!.label}</span>{nav!.badge}</button>)}
+            </div>;
+          })}
+          {!department && <>
           <div className="sidebar-section-label">WORKSPACE</div>
           {allowed("overview") && <button className={`nav-item ${workspace === "overview" ? "active" : ""}`} onClick={() => navigateWorkspace("overview")}><LayoutDashboard size={17} /><span>Operations overview</span><span className="nav-shortcut">01</span></button>}
           {allowed("map") && <button className={`nav-item ${workspace === "map" ? "active" : ""}`} onClick={() => navigateWorkspace("map")}><Map size={17} /><span>Network map</span><span className="nav-shortcut">02</span></button>}
@@ -698,7 +730,8 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           </div>
         </aside>}
         <section className="main-panel">
-          {workspace === "overview" ? <OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /> :
+          {workspace === "home" && department ? <DepartmentHome userName={user.name} onOpen={(w) => navigateWorkspace(w as Workspace)} /> :
+          workspace === "overview" ? <OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /> :
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
           workspace === "platform" && platformOperator ? <PlatformConsole /> :

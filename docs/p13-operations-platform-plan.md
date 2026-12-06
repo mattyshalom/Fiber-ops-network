@@ -425,6 +425,21 @@ sales; in the portal e-mail changes directly and a phone change is a request sta
 - Open (owner actions, setup guide §11a): `WEBHOOK_SECRET_KEY`, disk encryption, 2FA for admins,
   GitHub account security, penetration test before billing goes live, NDPA registration duties.
 
+### Department dashboards and menus (2026-12-03). Reads only
+- `lib/departments.ts`: each non-admin role's department (NOC, engineering, support, planning,
+  field operations, accounts) with its home and menu sections; `departmentWorkspaces` is what its
+  staff may open (`allowed()` in `app/map-workspace.tsx`; anything else sends them home).
+  Administrators: full menu, operations overview. Menu items keep the old checks (module, feature
+  switch, role right) through `navFor`.
+- `lib/department-home.ts` `departmentHome`: one shape (sections of figures that open a screen, and
+  short lists) per department, by module: NOC (devices, ONUs, alarms, NOC incidents, jobs, stock,
+  paused-poller notice), engineering (my jobs, overdue, done and hours this week, incidents),
+  support (tickets, requests, grace / suspended, incidents and customers affected), planning
+  (projects, surveys to review, records, port use, requests at survey, stock), field operations
+  (jobs by state, overdue, team hours, surveys, stock). `GET /api/department/home`;
+  `app/department-home.tsx` (refreshes every minute). Accounts keeps the financial overview.
+- Tests: `lib/departments.test.ts`, `tests/integration/department-home.test.ts`.
+
 ### Accounts overview (2026-12-03). Reads only
 - `lib/billing/overview.ts` `accountsOverview(org, year, month)`: the month against the one before
   from the ledger (received, renewals, fees, refunds, adjustments; VAT inside renewals and fees by
