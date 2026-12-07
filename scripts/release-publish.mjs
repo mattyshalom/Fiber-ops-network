@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
-const IMAGE = /^[a-z0-9.-]+(\/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$/;
+const IMAGE = /^[a-z0-9.-]+(:[0-9]{1,5})?(\/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$/;
 const TYPES = ["feature", "improvement", "fix", "security"];
 const fail = (m) => { console.error(`release-publish: ${m}`); process.exit(1); };
 const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };

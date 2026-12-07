@@ -89,7 +89,7 @@ SELECT r->>'version', (r->>'publishedAt')::timestamptz,
        r->>'image', NULLIF(r->>'minFrom', '')
 FROM m, jsonb_array_elements(CASE WHEN m.j->>'product' = 'fiberops' AND jsonb_typeof(m.j->'releases') = 'array' THEN m.j->'releases' ELSE '[]'::jsonb END) r
 WHERE (r->>'version') ~ '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'
-  AND (r->>'image') ~ '^[a-z0-9.-]+(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$'
+  AND (r->>'image') ~ '^[a-z0-9.-]+(:[0-9]{1,5})?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$'
   AND (r->>'publishedAt') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
 ON CONFLICT ("version") DO UPDATE SET "publishedAt" = EXCLUDED."publishedAt", "severity" = EXCLUDED."severity",
   "notes" = EXCLUDED."notes", "image" = EXCLUDED."image", "minFrom" = EXCLUDED."minFrom";
@@ -100,7 +100,7 @@ SQL
 image_in() {
   db -v manifest="$(cat "$1")" -v ver="$2" <<'SQL'
 SELECT r->>'image' FROM jsonb_array_elements((:'manifest'::jsonb)->'releases') r
-WHERE r->>'version' = :'ver' AND (r->>'image') ~ '^[a-z0-9.-]+(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' LIMIT 1;
+WHERE r->>'version' = :'ver' AND (r->>'image') ~ '^[a-z0-9.-]+(:[0-9]{1,5})?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' LIMIT 1;
 SQL
 }
 
@@ -141,11 +141,12 @@ UPDATE "AppUpdate" SET "status" = :'s', "error" = NULLIF(:'e', ''), "step" = NUL
 SQL
 }
 
-wait_healthy() {
-  local url="http://127.0.0.1:$(app_port)/api/health" waited=0
-  while [ "$waited" -lt "$HEALTH_WAIT_S" ]; do
-    curl -fsS --max-time 5 "$url" >/dev/null 2>&1 && return 0
-    sleep 5; waited=$((waited + 5))
+wait_healthy() { # by the clock; each failed try is logged with curl's reason
+  local url="http://127.0.0.1:$(app_port)/api/health" until=$((SECONDS + HEALTH_WAIT_S)) out
+  while [ "$SECONDS" -lt "$until" ]; do
+    out=$(curl -fsS --max-time 5 "$url" 2>&1 >/dev/null) && return 0
+    log "Not healthy yet: ${out:-no answer}"
+    sleep 5
   done
   return 1
 }

@@ -29,7 +29,11 @@ async function main() {
   if (!lease) { process.exitCode = 1; await prisma.$disconnect(); return; }
   if (!flags.nms) {
     console.info("[nms-traps] NMS_ENABLED is off. Idle until stopped.");
+    // Node exits when only a pending promise remains; keep the process alive, as the other
+    // workers do, or Compose restarts it in a loop against its own unreleased lease.
+    const keepAlive = setInterval(() => {}, 1 << 30);
     await new Promise<void>((resolve) => { wake = resolve; });
+    clearInterval(keepAlive);
     await lease.release(); await prisma.$disconnect(); return;
   }
   const stats: TrapStats = { port, startedAt: new Date().toISOString(), lastAt: null, accepted: 0, rejected: 0, recentRejected: [] };
