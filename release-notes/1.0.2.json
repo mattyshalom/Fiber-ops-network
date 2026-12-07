@@ -1,0 +1,6 @@
+{
+  "severity": "NORMAL",
+  "notes": [
+    { "type": "improvement", "text": "Maintenance: ThinkNet's release tooling brought up to date. Nothing changes in how FiberOps works." }
+  ]
+}
