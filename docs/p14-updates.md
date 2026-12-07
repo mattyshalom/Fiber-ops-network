@@ -24,7 +24,7 @@ ThinkNet cannot push one to a site.
 |---|---|---|
 | U1: Updates screen, banner, requests | `lib/updates.ts`, `app/api/updates/*`, `app/updates-workspace.tsx`, models `AppRelease`, `AppUpdate` | built |
 | U2: the updater on the server | `scripts/updater.sh` (systemd `fiberops-updater`) | built |
-| U3: release pipeline | GitHub Actions on tag, signing key, public release repository | next |
+| U3: release pipeline | `.github/workflows/release.yml`, `scripts/release-publish.mjs`, `release-notes/`, public list in `mattyshalom/fiberops-releases` | built |
 | U4: install bundle for sites without the source | compose file, scripts, key | later |
 
 ## How the app and the updater talk
@@ -38,6 +38,33 @@ Only through the database; the app never runs Docker or touches the server.
 - The app creates an `AppUpdate` (SCHEDULED). A unique partial index allows only one SCHEDULED
   or RUNNING update. The updater claims it (`RUNNING`), writes `step` and appends to `log`, and
   ends it `DONE`, `FAILED` or `ROLLED_BACK`.
+
+## Releasing a version
+
+1. Set `"version"` in `package.json` (for example `1.2.0`) and write `release-notes/1.2.0.json`
+   (format in `release-notes/README.md`). Check it: `node scripts/release-publish.mjs --check 1.2.0`.
+2. Commit, then `git tag v1.2.0 && git push origin main v1.2.0`.
+3. The **Release** workflow (GitHub → Actions) checks the tag matches `package.json`, builds the
+   image with `FIBEROPS_VERSION`, pushes `ghcr.io/mattyshalom/fiberops:1.2.0` (private), adds the
+   version with its digest to `releases.json` in `mattyshalom/fiberops-releases`, signs it,
+   checks the signature against the committed public key, and pushes.
+4. Servers with the updater see it within a day, or at once with **Check now**. Nothing is
+   installed until a site's administrator chooses to.
+
+A published version cannot be given another image: use a new version number. Re-running the
+workflow for the same build changes nothing.
+
+### Keys
+
+- **Signing key** (Ed25519): GitHub secret `RELEASE_SIGNING_KEY` in the app repository; public
+  half in `scripts/release-signing.pub.pem`. The private key exists only in that secret and
+  in ThinkNet's offline copy (USB). If it leaks, make a new pair, update the secret and ship the
+  new public key in a release signed with the old one; then old servers move over with it.
+- **Release-list deploy key** (SSH): write access to `fiberops-releases` only; GitHub secret
+  `RELEASES_DEPLOY_KEY`.
+- **Site download keys** (U4): each on-site server needs a token that can pull the private
+  image. GitHub has no per-package pull-only token, so plan a separate machine account with
+  `read:packages`, or a registry with per-site tokens; decided with the install bundle.
 
 ## Release list
 

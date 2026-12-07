@@ -1,0 +1,98 @@
+# Release a FiberOps version (docs/p14-updates.md, U3).
+#
+# To release 1.2.0:
+#   1. set "version": "1.2.0" in package.json and write release-notes/1.2.0.json
+#      (check it: node scripts/release-publish.mjs --check 1.2.0);
+#   2. commit, then: git tag v1.2.0 && git push origin main v1.2.0
+#
+# This workflow builds the image, pushes it to ghcr.io (private), adds the version to the signed
+# release list in mattyshalom/fiberops-releases, and on-site servers offer it on their Updates
+# screen within a day (or at once with "Check now"). Nothing is installed anywhere by this.
+#
+# Secrets: RELEASE_SIGNING_KEY (Ed25519 private key, PEM), RELEASES_DEPLOY_KEY (SSH key with
+# write access to fiberops-releases). The public key is scripts/release-signing.pub.pem.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/fiberops
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version and release notes
+        id: v
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          [ "$version" = "$pkg" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $pkg."; exit 1; }
+          node scripts/release-publish.mjs --check "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: FIBEROPS_VERSION=${{ steps.v.outputs.version }}
+          tags: ${{ env.IMAGE }}:${{ steps.v.outputs.version }}
+          provenance: false
+
+      - name: Check out the release list
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/fiberops-releases
+          ssh-key: ${{ secrets.RELEASES_DEPLOY_KEY }}
+          path: releases-repo
+
+      - name: Add the version, sign the list, and check the signature
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          version=${{ steps.v.outputs.version }}
+          image="$IMAGE@${{ steps.build.outputs.digest }}"
+          node scripts/release-publish.mjs releases-repo/releases.json "$version" "$image"
+          umask 077; key=$(mktemp); printf '%s\n' "$SIGNING_KEY" > "$key"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in releases-repo/releases.json -out sig.bin
+          rm -f "$key"
+          # The servers check against the committed public key; so does this.
+          openssl pkeyutl -verify -pubin -inkey scripts/release-signing.pub.pem -rawin -in releases-repo/releases.json -sigfile sig.bin
+          base64 -w0 sig.bin > releases-repo/releases.json.sig; rm sig.bin
+
+      - name: Publish the release list
+        working-directory: releases-repo
+        run: |
+          git config user.name "FiberOps release"
+          git config user.email "actions@users.noreply.github.com"
+          git add releases.json releases.json.sig
+          # A re-run of the same version with the same image changes nothing.
+          git diff --cached --quiet && { echo "Already published."; exit 0; }
+          git commit -m "FiberOps ${{ steps.v.outputs.version }}"
+          git push
+
+      - name: Summary
+        run: |
+          echo "FiberOps ${{ steps.v.outputs.version }} published: $IMAGE@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
