@@ -63,7 +63,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.1.16",
-    "@types/bcryptjs": "^2.4.6",
+    "@types/bcryptjs": "^3.0.0",
     "@types/net-snmp": "^3.23.0",
     "@types/node": "^22.18.12",
     "@types/nodemailer": "^8.0.2",
