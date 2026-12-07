@@ -1,0 +1,8 @@
+{
+  "severity": "NORMAL",
+  "notes": [
+    { "type": "fix", "text": "Updates check that the new version is working within a fixed time limit, and record why each check failed." },
+    { "type": "fix", "text": "The SNMP trap listener no longer restarts over and over when network monitoring is switched off." },
+    { "type": "improvement", "text": "Updates can be downloaded from a private image registry that uses its own port." }
+  ]
+}
