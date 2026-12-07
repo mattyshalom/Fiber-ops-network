@@ -179,8 +179,7 @@ verify() {
 # epoch SECONDS of an ISO time stored in a marker file (0 when missing or unreadable).
 marker_time() {
   [ -f "$1" ] || { echo 0; return; }
-  date -u -d "$(tr -d '
-' < "$1")" +%s 2>/dev/null || echo 0
+  date -u -d "$(tr -d '\r\n' < "$1")" +%s 2>/dev/null || echo 0
 }
 
 # The most recent scheduled time: today's BACKUP_AT, or yesterday's when that has not come yet.
