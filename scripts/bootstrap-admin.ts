@@ -13,6 +13,11 @@ import { prisma } from "@/lib/prisma";
  * reports whether any user exists. The new admin is shown the
  * "password set by an administrator" prompt to choose their own password.
  *
+ * BOOTSTRAP_SERVER_OWNER="true" (set by scripts/install.sh on a customer's own server): the new
+ * organization owns the server (Organization.isPlatform), so its administrators see one-click
+ * updates (docs/p14-updates.md). Only when no organization owns it yet. It does not make anyone a
+ * platform operator: that needs the PLATFORM_ADMIN role, which this never gives.
+ *
  *   npm run bootstrap
  */
 async function main() {
@@ -38,7 +43,10 @@ async function main() {
 
   const passwordHash = await bcrypt.hash(password, 12);
   const result = await prisma.$transaction(async (tx) => {
-    const organization = (await tx.organization.findFirst({ where: { name: orgName } })) ?? (await tx.organization.create({ data: { name: orgName } }));
+    let organization = (await tx.organization.findFirst({ where: { name: orgName } })) ?? (await tx.organization.create({ data: { name: orgName } }));
+    if (process.env.BOOTSTRAP_SERVER_OWNER?.trim() === "true" && !(await tx.organization.findFirst({ where: { isPlatform: true } }))) {
+      organization = await tx.organization.update({ where: { id: organization.id }, data: { isPlatform: true } });
+    }
     const admin = await tx.user.create({
       data: { organizationId: organization.id, email, displayName: "Administrator", role: "ORG_ADMIN", passwordHash, passwordSetByAdmin: true, passwordChangedAt: new Date() },
     });

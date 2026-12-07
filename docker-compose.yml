@@ -62,6 +62,7 @@ services:
       BOOTSTRAP_ORG_NAME: ${BOOTSTRAP_ORG_NAME:-}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_SERVER_OWNER: ${BOOTSTRAP_SERVER_OWNER:-false}
       # Demo organization and accounts — for demos and staging only, never production.
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       DEMO_EMAIL: ${DEMO_EMAIL:-demo@thinknet.local}

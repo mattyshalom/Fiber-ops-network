@@ -25,7 +25,31 @@ ThinkNet cannot push one to a site.
 | U1: Updates screen, banner, requests | `lib/updates.ts`, `app/api/updates/*`, `app/updates-workspace.tsx`, models `AppRelease`, `AppUpdate` | built |
 | U2: the updater on the server | `scripts/updater.sh` (systemd `fiberops-updater`) | built |
 | U3: release pipeline | `.github/workflows/release.yml`, `scripts/release-publish.mjs`, `release-notes/`, public list in `mattyshalom/fiberops-releases` | built |
-| U4: install bundle for sites without the source | compose file, scripts, key | later |
+| U4: install bundle for sites without the source | `scripts/install.sh`, `scripts/make-bundle.sh` (files carried in the image at `/opt/fiberops-bundle`), bundle handling in `scripts/updater.sh` | built |
+
+## Sites without the source (U4)
+
+Every release image carries the files a server needs besides the image: the compose file (without
+`build: .`), `.env.example`, the updater and backup scripts, the RADIUS and Grafana configuration,
+the setup guide and the public key. `scripts/make-bundle.sh` collects them during the image build
+into `/opt/fiberops-bundle`. So the files always match the version, are private like the image,
+and are covered by the signed digest.
+
+- **First install:** `scripts/install.sh`, the one file a customer gets (with its download key). It
+  carries ThinkNet's public key inside (the bundle build checks it matches), checks the release
+  list, pulls the newest version by digest, copies the bundle out of the image, writes `.env` with
+  fresh secrets and `BOOTSTRAP_SERVER_OWNER="true"` (the first organization owns the server, so its
+  admins see Updates; it never makes anyone a platform operator), starts the stack, waits until
+  healthy, removes the first password from `.env` and installs the updater.
+- **Updates:** a folder with `.fiberops-bundle` is a bundle site. Before stopping anything the
+  updater takes the new version's files out of its image and checks the compose file against
+  this server's `.env` (`docker compose config`); it keeps the current files. After the backup it
+  puts the new files in place (each by rename, so the running updater keeps its copy), then starts
+  every regular service of the new version plus those running before. On rollback the old files
+  go back and services only the new version has are removed (`--remove-orphans`). If the update
+  brought a new `updater.sh`, the service exits afterwards and systemd starts the new one.
+- `.env`, `backups/` and `.deploy/` are never part of the bundle and are never replaced.
+- Images before 1.0.3 have no bundle; `install.sh` refuses them.
 
 ## How the app and the updater talk
 
@@ -109,5 +133,11 @@ minutes. RADIUS is not restarted. That is why **Tonight** exists.
   (malformed versions and non-digest images skipped, quotes and SQL in fields harmless), claiming
   an update (not before its time, only once), progress and outcome writes: in a Linux container
   against the test database.
-- Not yet run end to end: pull, stop, backup, start, rollback. That needs a real release (U3)
-  and is to be tried on a test install before any customer site.
+- End to end on throwaway installs (local registry, test-signed list), 2026-12-07: source site
+  1.0.0 → 1.0.1 and → 1.0.3 DONE, broken 1.0.2 ROLLED_BACK with its migration undone; bundle site
+  installed unattended by `install.sh` (1.0.3; organization owns the server, first password removed
+  from `.env`), 1.0.3 → 1.0.4 DONE with a new compose service and a new updater (restart flagged),
+  broken 1.0.5 ROLLED_BACK with the 1.0.4 files restored byte for byte and the extra service
+  removed. First real update: IFB's laptop 1.0.1 → 1.0.2 from the Updates screen.
+- Not tested on a real server: `sudo scripts/updater.sh install` from `install.sh` (tested
+  separately on the laptop) and `install.sh` itself on Ubuntu.

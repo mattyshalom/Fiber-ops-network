@@ -13,7 +13,7 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 (or 1a on a laptop) → 1b → 2 → 2a → 2b → 3, then the network records (6a to 6e) and monitoring (5, 6),
+**Suggested order:** 1 (or 1a on a laptop, or 1c on a customer's own server) → 1b → 2 → 2a → 2b → 3, then the network records (6a to 6e) and monitoring (5, 6),
 then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
 
 Nothing in sections 2a and 6a to 6f touches your routers or OLTs: they are records in the app.
@@ -200,6 +200,47 @@ billing is on) the billing worker stop for 1 to 3 minutes. RADIUS keeps running.
   named backup with `APP_VERSION=<previous version> bash scripts/move-restore.sh <backup> --replace`
   (the previous version is in `.deploy/current`), then `APP_VERSION=<previous version> docker compose up -d`.
 - To stop updates altogether: `sudo scripts/updater.sh uninstall`.
+
+---
+
+## 1c. Installing on a customer's own server (no source code)
+
+**Who:** ThinkNet's engineer, or the customer's server administrator with ThinkNet's help.
+
+For an ISP that wants FiberOps on its own premises. The server gets the released image only,
+never the source code. Updates then come from the app's **Updates** screen (section 1b).
+
+### Before you start
+- From ThinkNet: a **download key** (user name and key) for this customer. Keep it private: it
+  can download FiberOps.
+- A server or stationed laptop with Ubuntu 24.04 (or 22.04), prepared as in section 1a "prepare
+  the laptop" (fixed address, no sleep, firewall, Docker installed, user in the `docker` group).
+- `sudo apt install -y curl openssl python3` (usually already there).
+- The company name, the first administrator's e-mail, and the HTTPS address staff will use.
+
+### Steps
+1. On the server, as the user who will run FiberOps, download the installer and run it:
+   `curl -fsSLO https://raw.githubusercontent.com/mattyshalom/fiberops-releases/main/install.sh && bash install.sh`
+   (FiberOps goes into `~/fiberops`; another folder: `bash install.sh --dir /opt/fiberops`).
+2. Answer its questions: download key user name and key, company name, administrator e-mail,
+   address. It checks ThinkNet's signature, downloads the newest version, writes `.env` with
+   fresh secrets, starts FiberOps, and asks for your password once to install the updater.
+3. Write down the temporary password it prints: it is shown only once. The administrator
+   chooses their own at the first sign-in.
+4. Give it its HTTPS address: section 1a "Cloudflare Tunnel", or a reverse proxy to the port it
+   prints. Sign-in only works over HTTPS.
+5. Copy `~/fiberops/.env` to a USB stick and keep it safe. Without it, a restored backup cannot
+   read stored passwords and keys.
+6. Continue with section 2. The organization created here owns the server, so its administrators
+   see **Updates**.
+
+If a port is already taken on that server, run for example
+`APP_PORT=3100 DB_PORT=55500 bash install.sh`.
+
+### Check it worked
+- The install ends with "FiberOps <version> is running", and `~/fiberops/scripts/updater.sh status`
+  shows the service active.
+- You can sign in at the HTTPS address, and **Updates** says it is up to date.
 
 ---
 

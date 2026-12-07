@@ -6,7 +6,7 @@
 #   2. commit, then: git tag v1.2.0 && git push origin main v1.2.0
 #
 # This workflow builds the image, pushes it to ghcr.io (private), adds the version to the signed
-# release list in mattyshalom/fiberops-releases, and on-site servers offer it on their Updates
+# release list in mattyshalom/fiberops-releases (with the current scripts/install.sh), and on-site servers offer it on their Updates
 # screen within a day (or at once with "Check now"). Nothing is installed anywhere by this.
 #
 # Secrets: RELEASE_SIGNING_KEY (Ed25519 private key, PEM), RELEASES_DEPLOY_KEY (SSH key with
@@ -60,6 +60,10 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ steps.v.outputs.version }}
           provenance: false
 
+      - name: Check the image carries its install files
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE@${{ steps.build.outputs.digest }}" -c             'test -f /opt/fiberops-bundle/docker-compose.yml && test -f /opt/fiberops-bundle/scripts/updater.sh && test -f /opt/fiberops-bundle/.fiberops-bundle'
+
       - name: Check out the release list
         uses: actions/checkout@v7
         with:
@@ -81,13 +85,15 @@ jobs:
           # The servers check against the committed public key; so does this.
           openssl pkeyutl -verify -pubin -inkey scripts/release-signing.pub.pem -rawin -in releases-repo/releases.json -sigfile sig.bin
           base64 -w0 sig.bin > releases-repo/releases.json.sig; rm sig.bin
+          # The installer customers download (docs/setup-guide.md 1c), always the newest one.
+          cp scripts/install.sh releases-repo/install.sh
 
       - name: Publish the release list
         working-directory: releases-repo
         run: |
           git config user.name "FiberOps release"
           git config user.email "actions@users.noreply.github.com"
-          git add releases.json releases.json.sig
+          git add releases.json releases.json.sig install.sh
           # A re-run of the same version with the same image changes nothing.
           git diff --cached --quiet && { echo "Already published."; exit 0; }
           git commit -m "FiberOps ${{ steps.v.outputs.version }}"

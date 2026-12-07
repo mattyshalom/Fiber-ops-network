@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # FreeRADIUS config and its Dockerfile are read inside a Linux container: keep LF.
 docker/** text eol=lf
+# Keys are read by openssl inside Linux containers and on servers: keep LF.
+*.pem text eol=lf

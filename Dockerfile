@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 \
 COPY --chown=node:node . .
 RUN npm run build \
  && node scripts/build-workers.mjs --rewrite-package-json \
- && npm prune --omit=dev
+ && npm prune --omit=dev  && sh scripts/make-bundle.sh /app/bundle
 
 FROM node:22-alpine
 WORKDIR /app
@@ -44,6 +44,9 @@ COPY --from=build --chown=node:node /app/prisma/migrations ./prisma/migrations
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/LICENSE ./LICENSE
+# The files a customer's server runs with (compose file, scripts, settings template): taken out by
+# scripts/install.sh and scripts/updater.sh (docs/p14-updates.md). Not used inside the container.
+COPY --from=build --chown=node:node /app/bundle /opt/fiberops-bundle
 EXPOSE 3000
 # Migrations, first-run bootstrap and optional demo data run in the separate
 # "migrate" service (docker-compose.yml), once per deployment, not here.
