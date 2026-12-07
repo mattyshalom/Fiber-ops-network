@@ -29,6 +29,10 @@ WORKDIR /app
 RUN chown node:node /app
 USER node
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+# Release images carry their version (docs/p14-updates.md); the release workflow passes it with
+# --build-arg. Empty for builds from a checkout: the app then reports package.json's version.
+ARG FIBEROPS_VERSION=""
+ENV FIBEROPS_VERSION=${FIBEROPS_VERSION}
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

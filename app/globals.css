@@ -3775,3 +3775,29 @@ button.dept-tile:hover, button.dept-tile:focus-visible { border-color: var(--acc
 .dept-list li strong { color: var(--text-strong); font-weight: 600; }
 .dept-list li small { color: var(--text-soft); }
 .dept-notice { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--status-warning-bg); color: var(--status-warning-text); font-size: 10.5px; }
+
+/* One-click updates (app/updates-workspace.tsx, docs/p14-updates.md) */
+.update-banner { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--brand-border); border-radius: 10px; color: var(--text-body); background: var(--brand-tint); font-size: 9.5px; }
+.update-banner > svg { flex: none; color: var(--brand-strong); }
+.update-banner > span { flex: 1; min-width: 0; }
+.update-banner strong { color: var(--text-strong); }
+.update-banner.recommended { border-color: color-mix(in srgb, var(--status-warning-text) 45%, var(--edge)); background: var(--status-warning-bg); }
+.update-banner.recommended > svg { color: var(--status-warning-text); }
+.update-card { display: grid; gap: 10px; margin-bottom: 12px; }
+.update-card.recommended { border-color: color-mix(in srgb, var(--status-warning-text) 45%, var(--edge)); }
+.update-card h2 { display: flex; align-items: center; gap: 6px; }
+.update-notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 10px; color: var(--text-body); }
+.update-notes li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.update-note-type { justify-self: start; padding: 2px 7px; border-radius: 20px; font-size: 7.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--status-neutral-text); background: var(--status-neutral-bg); }
+.update-note-type.feature { color: var(--accent-text); background: var(--accent-bg); }
+.update-note-type.improvement { color: var(--status-info-text); background: var(--status-info-bg); }
+.update-note-type.fix { color: var(--status-success-text); background: var(--status-success-bg); }
+.update-note-type.security { color: var(--status-danger-text); background: var(--status-danger-bg); }
+.update-progress { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: start; margin-bottom: 12px; font-size: 10px; }
+.update-log { margin: 8px 0 0; padding-left: 18px; color: var(--text-body); font-size: 9px; line-height: 1.6; }
+.update-log time { margin-right: 6px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.update-more { font-size: 9.5px; }
+.update-more summary { cursor: pointer; color: var(--brand-strong); }
+.update-more > div { margin-top: 10px; }
+.tone-good { color: var(--status-success-text); }
+.primary-button.small { padding: 5px 10px; font-size: 9px; white-space: nowrap; }

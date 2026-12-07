@@ -376,6 +376,7 @@ model User {
   billingDayCloses          BillingDayClose[]            @relation("BillingDayCloser")
   nmsHandoverResolved       NmsHandoverNote[]            @relation("NmsHandoverResolver")
   nmsPingTargets            NmsPingTarget[]              @relation("NmsPingTargetCreator")
+  appUpdatesRequested       AppUpdate[]                  @relation("AppUpdateRequester")
 
   @@unique([email])
   @@unique([organizationId, email])
@@ -3207,4 +3208,48 @@ model BackupAlert {
   kind   String
   sentAt DateTime @default(now())
   detail String?
+}
+
+// ---------------------------------------------------------------------------
+// App updates (docs/p14-updates.md): releases the server's updater found in ThinkNet's signed
+// release list, and the updates an administrator asked for. The updater (scripts/updater.sh,
+// outside the app) writes AppRelease and carries out AppUpdate; the app only reads releases and
+// records requests.
+// ---------------------------------------------------------------------------
+
+model AppRelease {
+  /// Semantic version, e.g. "1.4.0".
+  version     String   @id
+  publishedAt DateTime @db.Timestamptz(3)
+  /// NORMAL, or RECOMMENDED for security fixes (shown more strongly; never forced).
+  severity    String   @default("NORMAL")
+  /// What's new: [{ "type": "feature" | "improvement" | "fix" | "security", "text": "..." }]
+  notes       Json
+  /// Image to install, pinned by digest: ghcr.io/<owner>/<name>@sha256:...
+  image       String
+  /// Oldest version that can update straight to this one (older ones go through it first).
+  minFrom     String?
+  foundAt     DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model AppUpdate {
+  id            BigInt    @id @default(autoincrement())
+  version       String
+  fromVersion   String
+  /// When to start: now, or a night-time slot the administrator chose.
+  runAt         DateTime  @db.Timestamptz(3)
+  /// SCHEDULED, RUNNING, DONE, FAILED (nothing changed), ROLLED_BACK, CANCELLED
+  status        String    @default("SCHEDULED")
+  /// The updater's current step, in plain words, while RUNNING.
+  step          String?
+  /// Progress lines the updater writes: [{ "at": ISO time, "text": "..." }]
+  log           Json      @default("[]")
+  error         String?
+  requestedById String?   @db.Uuid
+  requestedBy   User?     @relation("AppUpdateRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt     DateTime? @db.Timestamptz(3)
+  finishedAt    DateTime? @db.Timestamptz(3)
+
+  @@index([status, runAt])
 }

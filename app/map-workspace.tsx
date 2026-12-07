@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Activity, AlertTriangle, ArrowDownToLine, ArrowUpRight, Cable, Check, ChevronDown,
+  Activity, AlertTriangle, ArrowDownToLine, ArrowUpCircle, ArrowUpRight, Cable, Check, ChevronDown,
   CircleHelp, ClipboardList, Cloud, Compass, Copy, Download, Filter, FolderKanban, Gauge, GitBranch, Gavel, HandHelping, HeartPulse, History, KeyRound,
   Layers3, LayoutDashboard, LogOut, Map, MapPin, Menu, Navigation, Plus, RadioTower, Search, Settings2, ShieldCheck,
   Signal, SlidersHorizontal, Trash2, TrendingUp, Users, Webhook, X, Zap,
@@ -10,6 +10,7 @@ import {
 import { Award, Building2, Calculator, Hammer, Headset, PieChart, MessagesSquare, MonitorPlay, ReceiptText, UserPlus, Wallet } from "lucide-react";
 import { BillingReports } from "@/app/billing-reports";
 import { DepartmentHome } from "@/app/department-home";
+import { UpdateBanner, UpdatesWorkspace } from "@/app/updates-workspace";
 import { departmentOf, departmentWorkspaces } from "@/lib/departments";
 import { BillingWorkspace } from "@/app/billing-workspace";
 import { RequestsWorkspace } from "@/app/requests-workspace";
@@ -145,7 +146,7 @@ function roleHome(role: string, modules: readonly string[]): Workspace {
   if (dept.home === "accounts") return modules.includes("subscribers") ? "accounts" : "summary";
   return dept.home as Workspace;
 }
-type Workspace = "home" | "revenue" | "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs" | "summary";
+type Workspace = "home" | "updates" | "revenue" | "overview" | "map" | "projects" | "connections" | "records" | "audit" | "surveys" | "incidents" | "sla" | "reports" | "portal" | "staff" | "inventory" | "pop" | "closure" | "health" | "faults" | "roi" | "webhooks" | "nms" | "chat" | "kpi" | "billing" | "requests" | "platform" | "wall" | "desk" | "accounts" | "jobs" | "summary";
 const EDIT_ROLES = ["PLATFORM_ADMIN", "ORG_ADMIN", "NETWORK_PLANNER", "NOC_ENGINEER", "FIELD_SUPERVISOR"];
 type CreateAsset = { type: string; geometry: GeoJSON.Geometry } | null;
 
@@ -168,7 +169,7 @@ const futureResources = [
 
 const NO_PREDICTIVE_HEALTH: PredictiveHealthFlags = { closures: false, customers: false };
 
-export function MapWorkspace({ user, organization = { name: "", sampleData: false }, platformOperator = false, passwordSetByAdmin = false, twoFactorSetupRequired = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null }: { user: User; organization?: { name: string; sampleData: boolean; logoUrl?: string | null }; platformOperator?: boolean; passwordSetByAdmin?: boolean; twoFactorSetupRequired?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null }) {
+export function MapWorkspace({ user, organization = { name: "", sampleData: false }, platformOperator = false, passwordSetByAdmin = false, twoFactorSetupRequired = false, predictiveHealth = NO_PREDICTIVE_HEALTH, otdrEnabled = false, roiEnabled = false, webhooksEnabled = false, nmsEnabled = false, chatEnabled = false, kpiEnabled = false, billingEnabled = false, modules = ALL_MODULES, grafanaUrl = null, appVersion = "", canUpdate = false }: { user: User; organization?: { name: string; sampleData: boolean; logoUrl?: string | null }; platformOperator?: boolean; passwordSetByAdmin?: boolean; twoFactorSetupRequired?: boolean; predictiveHealth?: PredictiveHealthFlags; otdrEnabled?: boolean; roiEnabled?: boolean; webhooksEnabled?: boolean; nmsEnabled?: boolean; chatEnabled?: boolean; kpiEnabled?: boolean; billingEnabled?: boolean; modules?: readonly string[]; grafanaUrl?: string | null; appVersion?: string; canUpdate?: boolean }) {
   const [showHealthOverlay, setShowHealthOverlay] = useState(false);
   const healthOverlayAvailable = predictiveHealth.closures || predictiveHealth.customers;
   const [otdrFaults, setOtdrFaults] = useState<OtdrFaultPoint[]>([]);
@@ -717,6 +718,7 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           {allowed("portal") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "portal" ? "active" : ""}`} onClick={() => navigateWorkspace("portal")}><HandHelping size={17} /><span>Department portal</span><span className="nav-shortcut">11</span></button>}
           {allowed("incidents") && canViewIncidentQueue(user.role) && <button className={`nav-item ${workspace === "incidents" ? "active" : ""}`} onClick={() => navigateWorkspace("incidents")}><AlertTriangle size={17} /><span>Incidents & maintenance</span><span className="nav-shortcut">07</span></button>}
           {platformOperator && <button className={`nav-item ${workspace === "platform" ? "active" : ""}`} onClick={() => navigateWorkspace("platform")}><Building2 size={17} /><span>Platform console</span></button>}
+          {canUpdate && <button className={`nav-item ${workspace === "updates" ? "active" : ""}`} onClick={() => navigateWorkspace("updates")}><ArrowUpCircle size={17} /><span>Updates</span></button>}
           {allowed("staff") && isAdminRole(user.role) && <button className={`nav-item ${workspace === "staff" ? "active" : ""}`} onClick={() => navigateWorkspace("staff")}><Users size={17} /><span>Staff management</span></button>}
           {allowed("webhooks") && webhooksEnabled && isAdminRole(user.role) && <button className={`nav-item ${workspace === "webhooks" ? "active" : ""}`} onClick={() => navigateWorkspace("webhooks")}><Webhook size={17} /><span>Webhooks</span></button>}
           {allowed("sla") && canManage && <button className={`nav-item ${workspace === "sla" ? "active" : ""}`} onClick={() => navigateWorkspace("sla")}><Gauge size={17} /><span>Incident SLA targets</span><span className="nav-shortcut">09</span></button>}
@@ -730,12 +732,13 @@ export function MapWorkspace({ user, organization = { name: "", sampleData: fals
           <div className="sidebar-bottom">
             <div className="sidebar-health"><span className="health-dot" /><span><strong>Workspace ready</strong><small>Local database connection</small></span><ChevronDown size={14} /></div>
             <button className="nav-item nav-disabled" disabled title="Administration features are planned for a later phase."><Settings2 size={17} /><span>Administration</span></button>
-            <div className="sidebar-version">FIBEROPS <span>0.1.0 · PHASE 1</span></div>
+            <div className="sidebar-version">FIBEROPS <span>{appVersion ? `VERSION ${appVersion}` : ""}</span></div>
           </div>
         </aside>}
         <section className="main-panel">
           {workspace === "home" && department ? <DepartmentHome userName={user.name} onOpen={(w) => navigateWorkspace(w as Workspace)} /> :
-          workspace === "overview" ? <OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /> :
+          workspace === "updates" && canUpdate ? <UpdatesWorkspace /> :
+          workspace === "overview" ? <>{canUpdate && <UpdateBanner onOpen={() => navigateWorkspace("updates")} />}<OperationsOverview role={user.role} onOpenIncidents={() => navigateWorkspace("incidents")} onOpenSurveys={() => navigateWorkspace("surveys")} onOpenAudit={() => navigateWorkspace("audit")} onOpenMap={() => navigateWorkspace("map")} /></> :
           workspace === "portal" && canViewIncidentQueue(user.role) ? <DepartmentPortalWorkspace onOpenIncident={openPortalIncident} /> :
           workspace === "incidents" ? <IncidentsWorkspace assets={assets} currentUserId={user.id} role={user.role} initialAssetId={workspaceAssetId} initialIncidentId={workspaceIncidentId} /> :
           workspace === "platform" && platformOperator ? <PlatformConsole /> :

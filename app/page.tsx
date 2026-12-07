@@ -5,6 +5,8 @@ import { orgModules } from "@/lib/modules";
 import { prisma } from "@/lib/prisma";
 import { sampleDataOf } from "@/lib/sample-data";
 import { isPlatformOperator } from "@/lib/platform";
+import { currentVersion } from "@/lib/app-version";
+import { canManageUpdates } from "@/lib/updates";
 import { twoFactorRequiredFor } from "@/lib/two-factor";
 import { MapWorkspace } from "@/app/map-workspace";
 import { Login } from "@/app/login";
@@ -24,6 +26,8 @@ export default async function Home() {
   // Optional Grafana add-on (docs/p12-noc.md N5): a link for the platform operator only.
   const grafana = process.env.GRAFANA_URL?.trim() ?? "";
   const platformOperator = await isPlatformOperator(session);
+  // One-click updates (docs/p14-updates.md): the server owner's administrators only.
+  const canUpdate = await canManageUpdates(session);
   const grafanaUrl = platformOperator && /^https?:\/\/[^\s"<>]+$/.test(grafana) ? grafana : null;
   return <><BrandStyle settings={org?.settings} /><MapWorkspace
     user={{ id: session.id, name: session.name, email: session.email, role: session.role, fieldMapper: session.fieldMapper }}
@@ -41,5 +45,7 @@ export default async function Home() {
     billingEnabled={on.has("subscribers")}
     modules={[...on]}
     grafanaUrl={grafanaUrl}
+    appVersion={currentVersion()}
+    canUpdate={canUpdate}
   /></>;
 }
