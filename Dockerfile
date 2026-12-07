@@ -10,7 +10,7 @@
 # Runs as the unprivileged "node" user. Configuration and secrets come from the environment at run
 # time; none are baked into the image.
 
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 RUN chown node:node /app
 USER node
@@ -24,7 +24,7 @@ RUN npm run build \
  && node scripts/build-workers.mjs --rewrite-package-json \
  && npm prune --omit=dev  && sh scripts/make-bundle.sh /app/bundle
 
-FROM node:22-alpine
+FROM node:25-alpine
 WORKDIR /app
 RUN chown node:node /app
 USER node
