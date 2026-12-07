@@ -13,7 +13,7 @@ Two places hold settings:
 
 Never put a real password, token or key in `.env.example`. That file is shared with the code.
 
-**Suggested order:** 1 (or 1a on a laptop) → 2 → 2a → 2b → 3, then the network records (6a to 6e) and monitoring (5, 6),
+**Suggested order:** 1 (or 1a on a laptop) → 1b → 2 → 2a → 2b → 3, then the network records (6a to 6e) and monitoring (5, 6),
 then the parts you use. For billing, follow 12 to 20 in order, then 21 for new customers.
 
 Nothing in sections 2a and 6a to 6f touches your routers or OLTs: they are records in the app.
@@ -153,6 +153,53 @@ that reaches their management addresses.
   ONT list fills in after a **Refresh now**.
 - A test alarm reaches Telegram once, not twice.
 - After a restart of the laptop (unplug and replug the power), the app comes back on its own.
+
+---
+
+## 1b. One-click updates (the updater)
+
+**Who:** whoever runs the server, once. After that, the server owner's administrators update
+from the app.
+
+The **Updates** screen (and a banner on the overview) shows new versions with their list of
+new features and fixes. An administrator chooses **Update now** or **Tonight** (01:00); nothing
+is ever installed without that. The work is done by the updater, a small service on the server:
+it backs up the database, installs the new version, checks it works, and puts the old version
+and data back by itself if it does not. See `docs/p14-updates.md`.
+
+**(live network)** During an update the app, the monitoring poller, the alert notifier and (if
+billing is on) the billing worker stop for 1 to 3 minutes. RADIUS keeps running. Prefer
+**Tonight**.
+
+### Before you start
+- The server is set up (section 1 or 1a) and was started with `scripts/deploy.sh`.
+- `openssl version` shows 3.0 or newer (Ubuntu 22.04 and 24.04 do).
+- From ThinkNet: the file `scripts/release-signing.pub.pem` (comes with the code) and, for
+  sites that do not build from source, a download key.
+
+### Steps
+1. If ThinkNet gave you a download key, add it to `.env`:
+   `FIBEROPS_REGISTRY_USER="<user>"` and `FIBEROPS_REGISTRY_TOKEN="<key>"`. It can only download
+   FiberOps; keep it private.
+2. Install the service, from the FiberOps folder, with the account that runs FiberOps:
+   `sudo scripts/updater.sh install`.
+3. Check: `scripts/updater.sh status`. Follow it with `journalctl -u fiberops-updater -f`.
+
+### Check it worked
+- In the app, **Updates** no longer says the updater is not running, and **Check now** fills in
+  "Last checked" within a minute.
+- If it says the release list's signature does not match, do not continue: tell ThinkNet.
+- After an update, **Updates** shows it as **Done**, and the version at the bottom of the menu
+  changes. A pre-update backup stays in `BACKUP_DIR` (`pre-update-<from>-to-<to>-<time>.dump`).
+
+### If an update goes wrong
+- **Rolled back**: the new version did not start, so the updater put the previous version and
+  its data back. Nothing needs doing; send ThinkNet the file `.deploy/update-failed-<version>.log`.
+- **Failed, nothing was changed**: the download or the backup did not work. The app kept running.
+- **Failed, the server needs attention** (rare): read `.deploy/ROLLBACK-FAILED`. Restore the
+  named backup with `APP_VERSION=<previous version> bash scripts/move-restore.sh <backup> --replace`
+  (the previous version is in `.deploy/current`), then `APP_VERSION=<previous version> docker compose up -d`.
+- To stop updates altogether: `sudo scripts/updater.sh uninstall`.
 
 ---
 
