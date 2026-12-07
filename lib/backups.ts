@@ -100,7 +100,7 @@ export function failureText(run: Run) {
  * hold the alert until they end.
  */
 export async function sendBackupAlerts(senders: ChannelSenders, now = new Date()) {
-  const result = { sent: 0, failed: 0 };
+  const result = { sent: 0, failed: 0, errors: [] as string[] };
   const failures = await prisma.backupRun.findMany({
     where: { alertedAt: null, finishedAt: { gte: new Date(now.getTime() - ALERT_WINDOW_MS) }, OR: [{ ok: false }, { copyOk: false }] },
     orderBy: { finishedAt: "asc" }, take: 20,
@@ -136,7 +136,11 @@ export async function sendBackupAlerts(senders: ChannelSenders, now = new Date()
     const channel = (prefs?.telegram ?? true) && prefs?.telegramChatId && senders.TELEGRAM ? { send: senders.TELEGRAM, address: prefs.telegramChatId }
       : (prefs?.email ?? true) && user.email && senders.EMAIL ? { send: senders.EMAIL, address: user.email } : null;
     if (!channel) continue;
-    try { await channel.send(channel.address, message); reached++; result.sent++; } catch { result.failed++; }
+    try { await channel.send(channel.address, message); reached++; result.sent++; } catch (error) {
+      result.failed++;
+      // Why it failed (no address or secret in it), so the notifier log says what to fix.
+      result.errors.push(`${channel.send === senders.TELEGRAM ? "Telegram" : "e-mail"}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   // Marked once anyone heard it; held for quiet hours (nobody reached yet) it is tried again later.
   if (reached || (!held && !result.failed)) {

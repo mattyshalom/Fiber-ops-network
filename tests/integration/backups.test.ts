@@ -31,7 +31,7 @@ beforeAll(async () => {
 describe("database backups", () => {
   it("nothing recorded: no alert (backups not set up on this server)", async () => {
     const { sent, senders } = fakeSenders();
-    expect(await sendBackupAlerts(senders, now)).toEqual({ sent: 0, failed: 0 });
+    expect(await sendBackupAlerts(senders, now)).toEqual({ sent: 0, failed: 0, errors: [] });
     expect(sent).toHaveLength(0);
   });
 

@@ -2,8 +2,10 @@
 # ThinkNet FiberOps database backups. Runs inside the "backup" service
 # (postgis image, so pg_dump matches the server version).
 #
-#   (no argument) / loop   back up every day at BACKUP_AT (HH:MM, in TZ); on
-#                          BACKUP_RESTORE_TEST_DAY also restore-test that backup
+#   (no argument) / loop   back up every day at BACKUP_AT (HH:MM, in TZ), or as soon as
+#                          possible after a missed time (computer off or asleep); on
+#                          BACKUP_RESTORE_TEST_DAY (or when the last test is over 7 days
+#                          old) also restore-test that backup
 #   once                   back up now and exit
 #   verify [file]          restore a backup (default: newest) into a scratch
 #                          database, check it, drop the scratch database
@@ -174,25 +176,53 @@ verify() {
   return $status
 }
 
-seconds_until_next_run() {
+# epoch SECONDS of an ISO time stored in a marker file (0 when missing or unreadable).
+marker_time() {
+  [ -f "$1" ] || { echo 0; return; }
+  date -u -d "$(tr -d '
+' < "$1")" +%s 2>/dev/null || echo 0
+}
+
+# The most recent scheduled time: today's BACKUP_AT, or yesterday's when that has not come yet.
+last_scheduled() {
   now=$(date +%s)
-  next=$(date -d "today $AT" +%s)
-  [ "$next" -gt "$now" ] || next=$(date -d "tomorrow $AT" +%s)
-  echo $((next - now))
+  t=$(date -d "today $AT" +%s)
+  [ "$t" -le "$now" ] || t=$(date -d "yesterday $AT" +%s)
+  echo "$t"
+}
+
+# A backup is due when the last good one is older than the most recent scheduled time. This
+# catches up a night missed while the computer was off or asleep (a single long sleep does not).
+backup_due() { [ "$(marker_time "$DIR/last-success")" -lt "$(last_scheduled)" ]; }
+
+# The weekly restore test: on TEST_DAY, or when the last one is more than 7 days old (missed day).
+restore_test_due() {
+  [ "$TEST_DAY" != off ] || return 1
+  [ "$(date +%u)" = "$TEST_DAY" ] && return 0
+  [ $(( $(date +%s) - $(marker_time "$DIR/last-restore-test") )) -gt $((7 * 86400)) ]
 }
 
 loop() {
   case "$AT" in [0-2][0-9]:[0-5][0-9]) ;; *) log "Invalid BACKUP_AT=\"$AT\" (expected HH:MM)"; exit 1 ;; esac
   case "$TEST_DAY" in [1-7]|off) ;; *) log "Invalid BACKUP_RESTORE_TEST_DAY=\"$TEST_DAY\" (1-7 or off)"; exit 1 ;; esac
   log "Scheduled daily at $AT (${TZ:-UTC}); keeping $KEEP_DAILY daily, $KEEP_WEEKLY weekly, $KEEP_MONTHLY monthly in $DIR${COPY_TO:+, copied to $COPY_TO}${BACKUP_COPY_PASSPHRASE:+ (encrypted)}; restore test on day $TEST_DAY."
+  log "Last good backup: $(cat "$DIR/last-success" 2>/dev/null || echo none). A missed backup runs as soon as this service is running again."
   trap 'log "Stopping."; exit 0' TERM INT
+  # Checked every BACKUP_CHECK_S (default 5 min) rather than one long sleep, so the schedule
+  # survives the computer sleeping. A failed attempt is retried after BACKUP_RETRY_S (1 h).
+  check_s=${BACKUP_CHECK_S:-300}; retry_s=${BACKUP_RETRY_S:-3600}; not_before=0
   while :; do
-    wait_s=$(seconds_until_next_run)
-    log "Next backup in $((wait_s / 3600))h $((wait_s % 3600 / 60))m"
-    sleep "$wait_s" & wait $!
-    LAST_FILE=""
-    backup_once || log "Backup not fully done; will try again at the next scheduled time."
-    if [ -n "$LAST_FILE" ] && [ "$(date +%u)" = "$TEST_DAY" ]; then verify "$LAST_FILE" || true; fi
+    if [ "$(date +%s)" -ge "$not_before" ] && backup_due; then
+      LAST_FILE=""
+      if ! backup_once; then
+        not_before=$(( $(date +%s) + retry_s ))
+        log "Backup not fully done; trying again in $((retry_s / 60)) min."
+      fi
+      if [ -n "$LAST_FILE" ] && restore_test_due; then
+        verify "$LAST_FILE" && now_utc > "$DIR/last-restore-test" || true
+      fi
+    fi
+    sleep "$check_s" & wait $!
   done
 }
 
@@ -200,6 +230,6 @@ case "${1:-loop}" in
   plan) plan ;;
   loop) mkdir -p "$DIR"; loop ;;
   once) mkdir -p "$DIR"; LAST_FILE=""; backup_once ;;
-  verify) verify "${2:-}" ;;
+  verify) verify "${2:-}" && now_utc > "$DIR/last-restore-test" ;;
   *) echo "Usage: db-backup.sh [loop|once|verify [file]|plan]" >&2; exit 2 ;;
 esac

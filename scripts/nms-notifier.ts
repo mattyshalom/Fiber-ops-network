@@ -89,7 +89,7 @@ async function main() {
       if (Date.now() - backupsAt >= 60_000) {
         backupsAt = Date.now();
         const b = await sendBackupAlerts(senders).catch((error) => { console.error("[nms-notifier] Backup alerts:", error instanceof Error ? error.message : error); return null; });
-        if (b && (b.sent || b.failed)) console.info(`[nms-notifier] backup alerts: sent ${b.sent}, failed ${b.failed}.`);
+        if (b && (b.sent || b.failed)) console.info(`[nms-notifier] backup alerts: sent ${b.sent}, failed ${b.failed}.${b.errors.length ? ` ${[...new Set(b.errors)].join("; ")}` : ""}`);
       }
       // Technicians told about their jobs: new, taken off them, cancelled, new time (lib/jobs/notices.ts).
       const jobs = await sendJobNotices(senders).catch((error) => { console.error("[nms-notifier] Job notices:", error instanceof Error ? error.message : error); return null; });
