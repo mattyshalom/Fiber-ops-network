@@ -1,0 +1,8 @@
+{
+  "severity": "NORMAL",
+  "notes": [
+    { "type": "feature", "text": "FiberOps can be installed on an ISP's own server with one command, without the source code; later versions install from this screen." },
+    { "type": "improvement", "text": "On servers installed that way, each update also brings that version's settings files, and puts the old ones back if the update is rolled back." },
+    { "type": "fix", "text": "Settings files are kept private to the server's FiberOps account during installation." }
+  ]
+}
